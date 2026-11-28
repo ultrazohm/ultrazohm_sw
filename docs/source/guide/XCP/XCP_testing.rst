@@ -6,7 +6,7 @@ Testing XCP on hardware
 
 This page is the check list for the first start of XCP on an UltraZohm and for the test after a change to the XCP code.
 Every step adds one layer of the data path, so the first step that fails points to the problem.
-The tools are in ``tools/xcp_test``. They need Python 3.7 or newer and no additional packages.
+The tools are in ``tools/xcp_test``. They need Python 3.7 or newer and no additional packages; only the benchmark with pyxcp (:ref:`xcp_testing_pyxcp`) needs pyxcp.
 The examples use the address ``192.168.1.233``; use the one your UltraZohm prints, see :ref:`xcp_usage`.
 
 Before you start
@@ -133,6 +133,63 @@ To check a recording for lost samples, measure ``lifecheck`` on ``DAQ_R5``, see 
 
 - Before changing the CANape configuration because something is missing, check that both applications were built and flashed after the last change. A firmware that is older than the A2L file is the most common cause.
 - After a change of the A2L file that affects the protocol settings, for example the unit of the time stamp, restart CANape. A running CANape keeps the settings it loaded.
+
+.. _xcp_testing_pyxcp:
+
+Benchmark with pyxcp
+--------------------
+
+``tools/xcp_test/xcp_bench_pyxcp.py`` checks the XCP slave with `pyxcp <https://github.com/christoph2/pyxcp>`_, an XCP master that shares no code with the tools of the UltraZohm.
+It is meant for reviews and for comparing two firmware versions:
+
+.. code-block:: bash
+
+    pip install pyxcp
+    python tools/xcp_test/xcp_bench_pyxcp.py --ip 192.168.1.233 --loads 300 938 1200 --seconds 20
+
+The benchmark
+
+- prints what the slave reports: identification, DAQ processor, time stamp resolution and the event channels,
+- measures the round trip of ``SHORT_UPLOAD`` without DAQ,
+- runs DAQ on ``DAQ_R5`` for each load of ``--loads`` (bytes per control cycle) with two DAQ lists: ``uz_xcp_control_cycle_count`` with the time stamp of the event, and a block of the OCM test area as the load.
+
+For each load it checks that the cycle count of consecutive samples steps by exactly 1, that every value of the transport counter arrives once, and that the loss counters of the UltraZohm do not change.
+It also prints the period of the control interrupt from the time stamps.
+The DTOs are checked as raw frames: pyxcp decodes them in Python, which does not keep up with 40,000 samples of 150 values per second, while its receive path does.
+The connection is set in ``tools/xcp_test/pyxcp_conf_uz.py``; ``--ip`` overrides the address.
+pyxcp may warn ``Response wait extended by DAQ traffic``: a response waited behind DAQ data, which is expected.
+
+Exit code 0: passed. 1: no connection, or the DAQ setup failed. 2: data was lost in the UltraZohm, or a check failed. 3: data was lost after the UltraZohm, on the network or in the PC (counter gaps that the loss counters of the UltraZohm do not explain).
+A load above the DAQ budget is refused by the firmware and reported, not counted as a failure.
+
+Result on the test bench (40 kHz, pyxcp 0.30.5, Windows PC with a USB Gigabit Ethernet adapter, 20 s per load):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 25 15 40
+
+   * - Load per cycle
+     - Samples, all present
+     - Counter gaps
+     - Period of ``ISR_Control`` (mean, min, max)
+   * - 300 bytes
+     - 800,038
+     - 0
+     - 25.000 µs, 23.98 µs, 25.97 µs
+   * - 936 bytes (306 Mbit/s)
+     - 800,044
+     - 0
+     - 25.000 µs, 24.23 µs, 25.86 µs
+   * - 1200 bytes (392 Mbit/s)
+     - 800,052
+     - 0
+     - 25.000 µs, 24.16 µs, 25.87 µs
+   * - 1300 bytes
+     - refused by the DAQ budget
+     -
+     -
+
+The round trip of ``SHORT_UPLOAD`` was 0.21 ms median and 0.34 ms at the 99th percentile.
 
 Functional checks
 -----------------

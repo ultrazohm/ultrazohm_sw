@@ -20,7 +20,7 @@ The CANape project in CANape/UZ_XCP uses its own CANape-managed uz.A2L; this
 generator is for a quick stand-alone A2L or for blocks to paste into that file.
 
 Usage:
-    python gen_a2l.py --ip 192.168.1.42 --symbols xcp_r5_cycle_count:u32 --diag
+    python gen_a2l.py --ip 192.168.1.42 --symbols uz_xcp_control_cycle_count:u32 --diag
     python gen_a2l.py --ip 192.168.1.42 --diag --struct Global_Data.av
     python gen_a2l.py --struct Global_Data.av,Global_Data.aa --struct-out blocks.a2l
 
@@ -51,8 +51,8 @@ SYM_TYPEMAP = {
     "f32": ("FLOAT32_IEEE", "-3.4E38", "3.4E38"),
 }
 
-# DAQ rasters of the R5 engine, in the order xcp_r5_init() creates them
-# (xcptl_ocm.c): (name, channel, TIME_CYCLE, TIME_UNIT). The unit codes are
+# DAQ rasters of the R5 engine, in the order uz_xcp_init() creates them
+# (uz/uz_xcp/uz_xcp.c, uz_xcp_daq.c): (name, channel, TIME_CYCLE, TIME_UNIT). The unit codes are
 # the ASAM ones GET_DAQ_EVENT_INFO derives from the event cycle time
 # (0x02 = 100 ns, 0x04 = 10 us, 0x05 = 100 us, 0x06 = 1 ms, 0x07 = 10 ms).
 # Channel 0 follows the ISR rate: 250 x 100 ns = 25 us at the default 40 kHz.
@@ -65,23 +65,23 @@ R5_EVENTS = [
 ]
 
 # A53 gateway counters, mirrored every IPI to fixed OCM addresses
-# (vitis/software/shared/ocm_xcp_ring.h, enum ocm_xcp_gw_diag_slot),
+# (vitis/software/shared/uz_xcp_ocm.h, enum uz_xcp_gateway_diag_slot_t),
 # independent of any build, read by the master through the R5 engine. Keep in
 # sync with that enum.
 A53_DIAG_ADDR = 0xFFFFC008
 A53_DIAG_COUNTERS = [
-    "xcp_gw_ring_bad", "xcp_gw_daq_level_max", "xcp_gw_cmd_dropped",
-    "xcp_gw_drain_capped", "xcp_gw_txq_dropped", "xcp_gw_ctoq_dropped",
-    "xcp_gw_cmd_records", "xcp_gw_daq_records", "xcp_gw_tx_malformed_drop",
-    "xcp_gw_rx_malformed_drop", "xcp_gw_sendto_err", "xcp_gw_sendto_drop",
-    "xcp_gw_ipi_count", "xcp_gw_txq_level", "xcp_gw_master_lost",
+    "uz_xcp_gateway_ring_resync_count", "uz_xcp_gateway_daq_level_max_bytes", "uz_xcp_gateway_command_dropped_count",
+    "uz_xcp_gateway_drain_capped_count", "uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count",
+    "uz_xcp_gateway_command_count", "uz_xcp_gateway_dto_count", "uz_xcp_gateway_tx_malformed_count",
+    "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_error_count", "uz_xcp_gateway_sendto_dropped_count",
+    "uz_xcp_gateway_ipi_count", "uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_master_lost_count",
 ]
-# R5-side loss/health counters (u32 globals in xcptl_ocm.c), added with --diag.
+# R5-side loss/health counters (u32, static in uz/uz_xcp/uz_xcp.c and uz_xcp_transport.c), added with --diag.
 R5_DIAG_SYMBOLS = [
-    "xcp_r5_queue_lost", "xcp_r5_cto_dropped", "xcp_r5_cto_sent",
-    "xcp_r5_cmd_records", "xcp_r5_cmd_waits", "xcp_r5_cmd_oversize_drop",
-    "xcp_r5_cmd_ring_bad", "xcp_r5_daq_ipis", "xcp_r5_rsp_ipis",
-    "xcp_r5_write_denied", "xcp_r5_cycle_count", "xcp_r5_sweep_gap_max_us",
+    "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_lost_count", "uz_xcp_transport_response_count",
+    "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count", "uz_xcp_transport_command_oversize_count",
+    "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count", "uz_xcp_transport_response_notify_count",
+    "uz_xcp_write_denied_count", "uz_xcp_control_cycle_count", "uz_xcp_main_loop_gap_max_us",
 ]
 
 

@@ -13,15 +13,15 @@ run the DAQ throughput stress and print the ECU-side loss counters afterwards.
 Requirements
 ------------
 - Python 3.7+ (standard library only -- no pip installs).
-- Both apps flashed from this branch: Baremetal with XCP_ENGINE_R5_ENABLE 1 and
+- Both apps flashed from this branch: Baremetal with UZ_XCP_ENABLE 1 and
   FreeRTOS with LOGGING_PATH_XCP_R5_GATEWAY 1, board reachable over the network.
 - The board's IP address: the A53 prints the XCP endpoint on the serial console
-  once the network is up (see option_z/TEST_PLAN.md).
+  once the network is up (see docs/source/guide/XCP/XCP_testing.rst).
 
 Usage
 -----
     python xcp_poll.py --ip 192.168.1.42                # connectivity: CONNECT only
-    python xcp_poll.py --ip 192.168.1.42 --watch xcp_r5_cycle_count:u32
+    python xcp_poll.py --ip 192.168.1.42 --watch uz_xcp_control_cycle_count:u32
     python xcp_poll.py --ip 192.168.1.42 --daq          # DAQ smoke test
     python xcp_poll.py --ip 192.168.1.42 --stress       # DAQ throughput stress
     python xcp_poll.py --ip 192.168.1.42 --stress --stress-bytes 4000 --daq-seconds 60
@@ -51,7 +51,7 @@ PID_EV = 0xFD    # event packet (async)
 PID_SERV = 0xFC  # service request packet (async, e.g. SERV_TEXT)
 
 # --- DAQ event channels of the Option Z R5 slave ----------------------------
-# Created in xcp_r5_init() (xcptl_ocm.c) and declared in CANape/UZ_XCP/uz.A2L.
+# Created in uz_xcp_init() (uz/uz_xcp/uz_xcp.c) and declared in CANape/UZ_XCP/uz.A2L.
 # Channel 0 runs at the control-ISR rate, 1..4 are derived time slices.
 R5_EVENT_NAMES = {0: "DAQ_R5", 1: "daq_1ms", 2: "daq_10ms",
                   3: "daq_100ms", 4: "daq_1s"}
@@ -348,36 +348,36 @@ def run_daq(xcp, item, seconds, event=0):
 # from Baremetal.elf). The A53 gateway counters are read through their OCM
 # mirror (A53_DIAG_COUNTERS below).
 R5_DIAG_COUNTERS = [
-    "xcp_r5_cycle_count", "xcp_r5_queue_lost", "xcp_r5_cto_sent",
-    "xcp_r5_cto_dropped", "xcp_r5_cmd_records", "xcp_r5_cmd_waits",
-    "xcp_r5_cmd_oversize_drop", "xcp_r5_cmd_ring_bad", "xcp_r5_daq_ipis",
-    "xcp_r5_rsp_ipis", "xcp_r5_daq_budget_refused",
+    "uz_xcp_control_cycle_count", "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_count",
+    "uz_xcp_transport_response_lost_count", "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count",
+    "uz_xcp_transport_command_oversize_count", "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count",
+    "uz_xcp_transport_response_notify_count", "uz_xcp_daq_refused_count",
 ]
-R5_DIAG_ALARMS = ("xcp_r5_cto_dropped", "xcp_r5_queue_lost", "xcp_r5_cmd_ring_bad")
+R5_DIAG_ALARMS = ("uz_xcp_transport_response_lost_count", "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_command_corrupt_count")
 
 
 # A53 gateway counters, mirrored every IPI to fixed OCM addresses
-# (shared/ocm_xcp_ring.h enum ocm_xcp_gw_diag_slot; keep in sync).
+# (shared/uz_xcp_ocm.h enum uz_xcp_gateway_diag_slot_t; keep in sync).
 # Readable through the R5 engine by absolute address, no ELF needed.
 A53_DIAG_ADDR = 0xFFFFC008
 A53_DIAG_COUNTERS = [
-    "xcp_gw_ring_bad", "xcp_gw_daq_level_max", "xcp_gw_cmd_dropped",
-    "xcp_gw_drain_capped", "xcp_gw_txq_dropped", "xcp_gw_ctoq_dropped",
-    "xcp_gw_cmd_records", "xcp_gw_daq_records", "xcp_gw_tx_malformed_drop",
-    "xcp_gw_rx_malformed_drop", "xcp_gw_sendto_err", "xcp_gw_sendto_drop",
-    "xcp_gw_ipi_count", "xcp_gw_txq_level", "xcp_gw_master_lost",
-    # A53 time profile (gateway XCP_GW_PROFILE): microsecond sums and counts,
+    "uz_xcp_gateway_ring_resync_count", "uz_xcp_gateway_daq_level_max_bytes", "uz_xcp_gateway_command_dropped_count",
+    "uz_xcp_gateway_drain_capped_count", "uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count",
+    "uz_xcp_gateway_command_count", "uz_xcp_gateway_dto_count", "uz_xcp_gateway_tx_malformed_count",
+    "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_error_count", "uz_xcp_gateway_sendto_dropped_count",
+    "uz_xcp_gateway_ipi_count", "uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_master_lost_count",
+    # A53 time profile (gateway UZ_XCP_GATEWAY_PROFILE): microsecond sums and counts,
     # evaluated by print_a53_prof() instead of being listed as counters.
-    "xcp_gw_prof_now_us", "xcp_gw_prof_idle_us", "xcp_gw_prof_ipi_us",
-    "xcp_gw_prof_ipi_max_us", "xcp_gw_prof_chain_us", "xcp_gw_prof_enq_us",
-    "xcp_gw_prof_records", "xcp_gw_prof_tx_us", "xcp_gw_prof_sendto_us",
-    "xcp_gw_prof_sendto_n", "xcp_gw_prof_tx_kb", "xcp_gw_prof_sendto_max_us",
+    "uz_xcp_gateway_profile_now_us", "uz_xcp_gateway_profile_idle_us", "uz_xcp_gateway_profile_ipi_us",
+    "uz_xcp_gateway_profile_ipi_max_us", "uz_xcp_gateway_profile_drain_us", "uz_xcp_gateway_profile_enqueue_us",
+    "uz_xcp_gateway_profile_segments", "uz_xcp_gateway_profile_tx_us", "uz_xcp_gateway_profile_sendto_us",
+    "uz_xcp_gateway_profile_sendto_calls", "uz_xcp_gateway_profile_tx_kib", "uz_xcp_gateway_profile_sendto_max_us",
 ]
-A53_DIAG_GAUGES = ("xcp_gw_txq_level", "xcp_gw_daq_level_max")  # levels: print the value, not a delta
-A53_DIAG_ALARMS = ("xcp_gw_txq_dropped", "xcp_gw_ctoq_dropped", "xcp_gw_tx_malformed_drop",
-                   "xcp_gw_rx_malformed_drop", "xcp_gw_sendto_drop", "xcp_gw_ring_bad",
-                   "xcp_gw_cmd_dropped")
-# OCM DAQ ring size (OCM_XCP_DAQ_DATA_LEN), for xcp_gw_daq_level_max.
+A53_DIAG_GAUGES = ("uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_daq_level_max_bytes")  # levels: print the value, not a delta
+A53_DIAG_ALARMS = ("uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count", "uz_xcp_gateway_tx_malformed_count",
+                   "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_dropped_count", "uz_xcp_gateway_ring_resync_count",
+                   "uz_xcp_gateway_command_dropped_count")
+# OCM DAQ ring size (UZ_XCP_OCM_DAQ_RECORDS_BYTES), for uz_xcp_gateway_daq_level_max_bytes.
 DAQ_RING_BYTES = 0x1C000
 
 # Loss the transport counter cannot show: data dropped in the ECU before the
@@ -385,8 +385,8 @@ DAQ_RING_BYTES = 0x1C000
 # fails if one of these moved, and also if they could not be read (the
 # hidden loss is then unknown). (core, counter, what was lost)
 HIDDEN_LOSS = (
-    ("r5", "xcp_r5_queue_lost", "DTOs refused by the full OCM DAQ ring (R5)"),
-    ("a53", "xcp_gw_txq_dropped", "DAQ segments dropped by the full A53 DAQ queue"),
+    ("r5", "uz_xcp_transport_dto_lost_count", "DTOs refused by the full OCM DAQ ring (R5)"),
+    ("a53", "uz_xcp_gateway_daq_queue_dropped_count", "DAQ segments dropped by the full A53 DAQ queue"),
 )
 
 
@@ -402,7 +402,7 @@ def read_a53_diag(xcp):
 
 
 def print_a53_prof(pre, post):
-    """Where the A53 spends its time (gateway XCP_GW_PROFILE): the idle probe
+    """Where the A53 spends its time (gateway UZ_XCP_GATEWAY_PROFILE): the idle probe
     gives the free CPU; IPI hook, tx task and lwip_sendto are wall times
     (they include interrupts that hit them)."""
     if not pre or not post:
@@ -411,37 +411,37 @@ def print_a53_prof(pre, post):
     def d(name):
         return (post[name] - pre[name]) & 0xFFFFFFFF
 
-    win = d("xcp_gw_prof_now_us")
+    win = d("uz_xcp_gateway_profile_now_us")
     if win == 0:
-        print("    A53 gateway profile: no data (gateway built without XCP_GW_PROFILE?)")
+        print("    A53 gateway profile: no data (gateway built without UZ_XCP_GATEWAY_PROFILE?)")
         return
 
     def pct(us):
         return 100.0 * us / win
 
-    ipis = d("xcp_gw_ipi_count")
-    rec = d("xcp_gw_prof_records")
-    sends = d("xcp_gw_prof_sendto_n")
-    idle, ipi, tx, snd = (d("xcp_gw_prof_idle_us"), d("xcp_gw_prof_ipi_us"),
-                          d("xcp_gw_prof_tx_us"), d("xcp_gw_prof_sendto_us"))
+    ipis = d("uz_xcp_gateway_ipi_count")
+    rec = d("uz_xcp_gateway_profile_segments")
+    sends = d("uz_xcp_gateway_profile_sendto_calls")
+    idle, ipi, tx, snd = (d("uz_xcp_gateway_profile_idle_us"), d("uz_xcp_gateway_profile_ipi_us"),
+                          d("uz_xcp_gateway_profile_tx_us"), d("uz_xcp_gateway_profile_sendto_us"))
     print("    A53 gateway profile while DAQ ran (%.1f s):" % (win / 1e6))
     print("      A53 time split         idle %5.1f %%   IPI hook %5.1f %%   tx task %5.1f %%"
           "   other (lwIP RX, GEM IRQs, other tasks) %5.1f %%"
           % (pct(idle), pct(ipi), pct(tx), 100.0 - pct(idle) - pct(ipi) - pct(tx)))
     if ipis:
         print("      IPI hook               %d/s, avg %5.1f us, max %5.1f us (last full second)"
-              % (ipis / (win / 1e6), ipi / ipis, post["xcp_gw_prof_ipi_max_us"]))
+              % (ipis / (win / 1e6), ipi / ipis, post["uz_xcp_gateway_profile_ipi_max_us"]))
     if rec:
         print("      per DAQ segment        copy out of OCM %5.2f us, into the queue %5.2f us"
               "   (%.1f segments per IPI)"
-              % (d("xcp_gw_prof_chain_us") / rec, d("xcp_gw_prof_enq_us") / rec,
+              % (d("uz_xcp_gateway_profile_drain_us") / rec, d("uz_xcp_gateway_profile_enqueue_us") / rec,
                  rec / ipis if ipis else 0.0))
     if sends:
-        kb = d("xcp_gw_prof_tx_kb")
+        kb = d("uz_xcp_gateway_profile_tx_kib")
         print("      datagrams              %d/s, avg %4.0f B; lwip_sendto avg %5.1f us, max %6.1f us;"
               " tx task per datagram %5.1f us"
               % (sends / (win / 1e6), 1024.0 * kb / sends, snd / sends,
-                 post["xcp_gw_prof_sendto_max_us"], tx / sends))
+                 post["uz_xcp_gateway_profile_sendto_max_us"], tx / sends))
 
 
 def read_r5_diag(xcp, addrs):
@@ -484,8 +484,8 @@ def stress_geometry(target_bytes, max_dto):
     return odts
 
 
-# R5 transport profile (struct xcp_r5_prof, xcp_r5.h XCP_R5_PROFILE). Layout
-# version 3 (OCM rings): 8 x u32, 7 x u64 = 88 bytes. Keep in sync with xcp_r5.h.
+# R5 transport profile (uz_xcp_profile, uz/uz_xcp/uz_xcp_profile.h, UZ_XCP_PROFILE). Layout
+# version 3 (OCM rings): 8 x u32, 7 x u64 = 88 bytes. Keep in sync with uz_xcp_profile.h.
 PROF_FMT = "<8I7Q"
 PROF_FIELDS = ("version cpu_hz reset event_calls event_cyc_max publish_cyc_max ipis "
                "commands elapsed_cyc event_cyc sample_cyc publish_cyc daq_bytes "
@@ -522,7 +522,7 @@ def print_prof(p):
     elapsed = us(p["elapsed_cyc"])
     isr = p["isr_ns_all"] / 1000.0
     print("    R5 transport profile while DAQ ran (%.1f s, %d control cycles):" % (elapsed / 1e6, calls))
-    print("      per control cycle      ISR %5.2f us; xcp_r5_event() avg %5.2f us, max %5.2f us"
+    print("      per control cycle      ISR %5.2f us; uz_xcp DAQ   avg %5.2f us, max %5.2f us"
           % (isr / calls, us(p["event_cyc"]) / calls, us(p["event_cyc_max"])))
     print("        of it                sampling into the ring %5.2f us, publish %5.2f us (max %5.2f us)"
           % (us(p["sample_cyc"]) / calls, us(p["publish_cyc"]) / calls, us(p["publish_cyc_max"])))
@@ -615,13 +615,13 @@ def run_stress(xcp, args, max_dto):
     odts = stress_geometry(args.stress_bytes, max_dto)
     per_cycle = sum(sum(entries) for entries in odts)
     # The OCM DAQ ring holds 112 KB: what the A53 does not take in time is
-    # refused at the source and counted in xcp_r5_queue_lost.
+    # refused at the source and counted in uz_xcp_transport_dto_lost_count.
     print("[i] stress: %d B/cycle in %d ODTs (MAX_DTO %d) @ base 0x%08X, event %d (%s), %gs" %
           (per_cycle, len(odts), max_dto, args.stress_base, args.daq_event,
            R5_EVENT_NAMES.get(args.daq_event, "?"), args.daq_seconds))
     print("[i]         (at 10 kHz control rate = %.0f Mbit/s DAQ payload)" %
           (per_cycle * 10e3 * 8 / 1e6))
-    # What the R5 DAQ budget counts (xcp_r5_daq_start_check): per DTO the
+    # What the R5 DAQ budget counts (uz_xcp_check_daq_start): per DTO the
     # 4-byte TL header, the 4-byte ODT header, the timestamp in the first ODT
     # and the entries, aligned to 4.
     budget_bytes = sum(4 + ((sum(e) + 4 + (4 if i == 0 else 0) + 3) & ~3) for i, e in enumerate(odts))
@@ -632,7 +632,7 @@ def run_stress(xcp, args, max_dto):
     if not pre:
         print("[!] R5 diag counters not resolvable (no Baremetal.elf?) -- skipping deltas")
     pre_a53 = read_a53_diag(xcp)
-    prof_addr = nm_lookup(DEFAULT_ELF_R5, args.nm, ["xcp_r5_prof"]).get("xcp_r5_prof")
+    prof_addr = nm_lookup(DEFAULT_ELF_R5, args.nm, ["uz_xcp_profile"]).get("uz_xcp_profile")
     prof = None
     if prof_addr is not None:
         try:
@@ -662,7 +662,7 @@ def run_stress(xcp, args, max_dto):
         if "START_STOP_SYNCH(start)" not in str(e) or "err=0x2A" not in str(e):
             raise
         # ERR_DAQ_CONFIG at start: the R5 DAQ budget refused the setup.
-        names = ["xcp_r5_daq_budget_bytes", "xcp_r5_daq_cycle_bytes"]
+        names = ["uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes"]
         vals = {}
         for name, addr in nm_lookup(DEFAULT_ELF_R5, args.nm, names).items():
             try:
@@ -670,8 +670,8 @@ def run_stress(xcp, args, max_dto):
             except (TimeoutError, RuntimeError):
                 pass
         print("\n[x] DAQ start refused (ERR_DAQ_CONFIG) by the R5 DAQ budget: %s B per control "
-              "cycle requested (xcp_r5_daq_cycle_bytes), %s B allowed (xcp_r5_daq_budget_bytes)" %
-              (vals.get("xcp_r5_daq_cycle_bytes", "?"), vals.get("xcp_r5_daq_budget_bytes", "?")))
+              "cycle requested (uz_xcp_daq_requested_bytes), %s B allowed (uz_xcp_daq_budget_bytes)" %
+              (vals.get("uz_xcp_daq_requested_bytes", "?"), vals.get("uz_xcp_daq_budget_bytes", "?")))
         return 5
     print("[+] DAQ RUNNING (first_pid=0x%02X, %d ODTs, timestamp tick %g s) -- collecting ...\n" %
           (first_pid, len(odts), tick_s))
@@ -769,12 +769,12 @@ def run_stress(xcp, args, max_dto):
     if pre_a53 and post_a53:
         print("    A53 gateway counter deltas over the run (OCM mirror):")
         for name in A53_DIAG_COUNTERS:
-            if name.startswith("xcp_gw_prof_"):
+            if name.startswith("uz_xcp_gateway_profile_"):
                 continue  # time profile: see print_a53_prof
             if name in pre_a53 and name in post_a53:
                 if name in A53_DIAG_GAUGES:
                     extra = (" (%.1f %% of the DAQ ring)" % (100.0 * post_a53[name] / DAQ_RING_BYTES)
-                             if name == "xcp_gw_daq_level_max" else " (level now)")
+                             if name == "uz_xcp_gateway_daq_level_max_bytes" else " (level now)")
                     print("      %-26s  %d%s" % (name, post_a53[name], extra))
                     continue
                 d = (post_a53[name] - pre_a53[name]) & 0xFFFFFFFF
@@ -782,7 +782,7 @@ def run_stress(xcp, args, max_dto):
                 if d and name in A53_DIAG_ALARMS:
                     flag = "  <-- investigate"
                 print("      %-26s +%d%s" % (name, d, flag))
-        print("    (on missing frames: xcp_gw_sendto_drop > 0 = ECU dropped it after retries, "
+        print("    (on missing frames: uz_xcp_gateway_sendto_dropped_count > 0 = ECU dropped it after retries, "
               "0 = wire/PC-side loss)")
     else:
         print("    (A53 gateway counters not readable)")
@@ -834,7 +834,7 @@ def main():
                          "Baremetal.elf (the Option Z R5 engine, arbitrary addressing).")
     ap.add_argument("--daq", action="store_true",
                     help="DAQ smoke test: stream the first --watch item (default "
-                         "xcp_r5_cycle_count:u32) via a real DAQ list on --daq-event")
+                         "uz_xcp_control_cycle_count:u32) via a real DAQ list on --daq-event")
     ap.add_argument("--daq-seconds", type=float, default=None,
                     help="capture duration (default: 3s for --daq, 10s for --stress)")
     ap.add_argument("--daq-event", type=int, default=0, choices=sorted(R5_EVENT_NAMES),
@@ -847,9 +847,9 @@ def main():
                          "(CP7 batching), transport-CTR gaps (= lost records) and "
                          "the R5/A53 counter deltas. Exit 0 = passed, 1 = no data, "
                          "2 = CTR gaps or duplicates, 3 = ECU-side loss the CTR cannot "
-                         "show (xcp_r5_queue_lost, xcp_gw_txq_dropped), 4 = those "
+                         "show (uz_xcp_transport_dto_lost_count, uz_xcp_gateway_daq_queue_dropped_count), 4 = those "
                          "counters not readable, 5 = DAQ start refused by the R5 DAQ "
-                         "budget (xcp_r5_daq_budget_bytes per control cycle).")
+                         "budget (uz_xcp_daq_budget_bytes per control cycle).")
     ap.add_argument("--stress-bytes", type=int, default=2000,
                     help="target DAQ payload bytes per control cycle (default 2000 "
                          "= 160 Mbit/s at 10 kHz). The R5 DAQ budget refuses a start "
@@ -875,7 +875,7 @@ def main():
             return run_stress(xcp, args, info["max_dto"])
 
         if args.daq:
-            specs = args.watch if args.watch else ["xcp_r5_cycle_count:u32"]
+            specs = args.watch if args.watch else ["uz_xcp_control_cycle_count:u32"]
             items = parse_watch(specs, args.elf, args.nm)
             if not items:
                 print("[x] cannot resolve a DAQ target (use --watch NAME:TYPE or 0xADDR:TYPE)")
@@ -902,7 +902,7 @@ def main():
 
         # No mode flag: connectivity test only (already proved the full path:
         # UDP -> gateway -> OCM -> engine -> response). Next: --watch or --daq.
-        print("[i] connect-only OK. Try:  --watch xcp_r5_cycle_count:u32   or  --daq")
+        print("[i] connect-only OK. Try:  --watch uz_xcp_control_cycle_count:u32   or  --daq")
     except KeyboardInterrupt:
         print("\n[i] stopping")
     except (TimeoutError, RuntimeError) as e:

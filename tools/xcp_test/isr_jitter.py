@@ -55,11 +55,11 @@ PMU_NAMES = {0x01: "I-cache miss", 0x03: "D-cache miss", 0x04: "D-cache access",
              0x40: "instr stall cyc", 0x41: "data stall cyc", 0x42: "D-cache write-back",
              0x43: "ext mem request", 0x44: "LSU stall cyc", 0x45: "store buf drain",
              0x58: "I-cache access", 0x11: "cycles"}
-OCM_GW_DIAG = (0xFFFFC008, 60)  # xcp_gw_* slots 0..14 of the A53 counter mirror (ocm_xcp_ring.h)
+OCM_GW_DIAG = (0xFFFFC008, 60)  # xcp_gw_* slots 0..14 of the A53 counter mirror (uz_xcp_ocm.h)
 # The 8 R5 counters of the CANape project (uz.A2L names since the OCM rings).
-CANAPE_1MS_R5 = ["xcp_r5_write_denied", "xcp_r5_cmd_records", "xcp_r5_sweep_gap_max_us",
-                 "xcp_r5_queue_lost", "xcp_r5_cmd_ring_bad", "xcp_r5_daq_ipis",
-                 "xcp_r5_cto_dropped", "xcp_r5_cmd_waits"]
+CANAPE_1MS_R5 = ["uz_xcp_write_denied_count", "uz_xcp_transport_command_count", "uz_xcp_main_loop_gap_max_us",
+                 "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count",
+                 "uz_xcp_transport_response_lost_count", "uz_xcp_transport_command_wait_count"]
 REC = struct.Struct("<IIff%ds" % DIAG_LEN)  # ts, counter low word, period, exec, diag
 MAGIC = b"ISRJITTER1\n"
 MAX_ENTRY = 240
@@ -176,7 +176,7 @@ def record(args):
             write_u32(x, syms["uz_isr_diag"][0] + DIAG_PMU_EVENTS_OFF, ev[0] | ev[1] << 8 | ev[2] << 16)
         pmu_events = struct.unpack("<I", x.short_upload(syms["uz_isr_diag"][0] + DIAG_PMU_EVENTS_OFF, 4))[0] \
             if have_diag else 0
-        ql_addr = syms.get("xcp_r5_queue_lost", (None,))[0]
+        ql_addr = syms.get("uz_xcp_transport_dto_lost_count", (None,))[0]
         ql0 = struct.unpack("<I", x.short_upload(ql_addr, 4))[0] if ql_addr else 0
         daq_lists = [(ev, group_odts(ent, info["max_dto"])) for ev, _n, ent in lists]
         per_cycle = sum(s for _a, s in entries)

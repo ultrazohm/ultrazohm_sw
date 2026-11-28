@@ -52,3 +52,49 @@ bool uz_xcp_frame_is_valid_chain(const uz_xcp_datagram_t *datagram, uint32_t max
     }
     return (valid);
 }
+
+uint16_t uz_xcp_frame_get_counter(const uz_xcp_datagram_t *datagram, uint32_t offset)
+{
+    return ((uint16_t)((uint16_t)datagram->bytes[offset + 2U] | (uint16_t)((uint16_t)datagram->bytes[offset + 3U] << 8U)));
+}
+
+uint32_t uz_xcp_frame_count_lost_messages(const uz_xcp_datagram_t *datagram)
+{
+    uint32_t lost_messages = 0U;
+    uint32_t offset = 0U;
+    uint16_t dlc = uz_xcp_frame_get_dlc(datagram, offset);
+    while (dlc != 0U)
+    {
+        lost_messages += 1U + (uint32_t)uz_xcp_frame_get_counter(datagram, offset);
+        offset = uz_xcp_frame_get_next_offset(offset, dlc);
+        dlc = uz_xcp_frame_get_dlc(datagram, offset);
+    }
+    return (lost_messages);
+}
+
+uint32_t uz_xcp_frame_add_lost_messages(uint8_t *message, uint32_t lost_messages)
+{
+    const uint16_t reported = (uint16_t)((uint16_t)message[2] | (uint16_t)((uint16_t)message[3] << 8U));
+    uint32_t added = 0U;
+    if (reported < UZ_XCP_CTR_SKIP_MAX)
+    {
+        added = UZ_XCP_CTR_SKIP_MAX - (uint32_t)reported;
+        if (lost_messages < added)
+        {
+            added = lost_messages;
+        }
+    }
+    const uint32_t field = (uint32_t)reported + added;
+    message[2] = (uint8_t)(field & 0xFFU);
+    message[3] = (uint8_t)(field >> 8U);
+    return (lost_messages - added);
+}
+
+uint16_t uz_xcp_frame_stamp_counter(uint8_t *message, uint16_t counter)
+{
+    const uint16_t reported = (uint16_t)((uint16_t)message[2] | (uint16_t)((uint16_t)message[3] << 8U));
+    const uint16_t stamped = (uint16_t)(counter + reported);
+    message[2] = (uint8_t)(stamped & 0xFFU);
+    message[3] = (uint8_t)(stamped >> 8U);
+    return ((uint16_t)(stamped + 1U));
+}

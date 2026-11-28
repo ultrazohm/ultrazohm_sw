@@ -326,11 +326,12 @@ Measurement data
       A->>O: hook packs the DTOs<br>into 1400-byte segments
       A->>O: publishes the read position,<br>the space is free again
       Note over A: tx task sends the segments<br>and stamps the transport counter
-      Note over I,A: the R5 never waits: in a full ring<br>the DTO is dropped and counted
+      Note over I,A: the R5 never waits: in a full ring the DTO is dropped,<br>counted and reported by the next DTO
 
 The A53 stamps the XCP transport counter when it sends a datagram.
-Data that was lost before this point, in one of the buffers of the UltraZohm, is therefore **not** visible as a counter error in the master.
-Such losses are counted instead, see :ref:`xcp_diagnostics`.
+A DTO lost before this point is reported by the next one: the record header of the DAQ ring is the transport layer header, and its counter field carries the number of DTOs lost before this one.
+The A53 adds the DTOs it drops itself and advances the counter by that number when it stamps, so the master sees every lost DTO as a counter error.
+The losses are counted as well, see :ref:`xcp_diagnostics`.
 
 Memory access rules
 -------------------
@@ -408,7 +409,9 @@ The numbers come from the test bench, see :ref:`xcp_performance`.
    * - One IPI per 4 KB or 1 ms of measurement data
      - An IPI in every control cycle would run the interrupt hook of the A53 40,000 times per second. With the thresholds it runs about 8000 times per second at 300 Mbit/s, and once per millisecond with little data. Responses have an IPI of their own, so the thresholds do not delay commands.
    * - The A53 stamps the transport counter
-     - Responses overtake waiting measurement data in the gateway, so only the sender knows the order on the wire. The counter therefore only shows losses behind the A53, and the buffers before it have counters of their own (:ref:`xcp_diagnostics`).
+     - Responses overtake waiting measurement data in the gateway, so only the sender knows the order on the wire.
+   * - Lost messages are reported in the counter field of the next message
+     - A message lost before the stamp (full DAQ ring on the R5, full queue on the A53) would leave no gap. The next message therefore carries the number of lost messages in its counter field, and the A53 advances the counter by it: the master sees the real number of lost messages, without an extra message or byte. The engine reports the DTOs it skips after a refused one (hook ``XCP_DAQ_LOST``), and the losses at the end of a measurement go with the next response. While DTOs are lost, the R5 keeps notifying the A53 every millisecond, because a full ring publishes nothing new.
    * - A new transmit buffer for every datagram
      - lwIP sends without copying the data (``LWIP_NETIF_TX_SINGLE_PBUF`` is 0): ``lwip_sendto()`` returns before the Ethernet controller has read the buffer. With one reused buffer, datagrams that waited in the controller, for example after a pause frame of the network adapter of the PC, were sent with the content of a later datagram: repeated and lost datagrams, with correct checksums. CANape reported invalid counters, time stamps that went backwards and a command timeout. The gateway takes its buffers from a ring with one buffer more than the controller has transmit descriptors (``UZ_XCP_GATEWAY_TX_BUFFERS``), so a buffer is reused only after its datagram has left. Copying in lwIP would also work, but changes the lwIP settings of the whole application.
    * - The transmit task lets the other tasks run after every datagram

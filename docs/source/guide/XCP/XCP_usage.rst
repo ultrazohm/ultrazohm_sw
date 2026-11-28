@@ -103,6 +103,7 @@ A variable can also be given by its address (``0x...``) instead of its name.
 The default of 2000 bytes per cycle is meant for a control rate of 10 kHz.
 At 40 kHz it exceeds the DAQ budget of the R5 (1250 bytes per cycle, see :ref:`xcp_architecture_budget`) and the start is refused, so choose the load with ``--stress-bytes``, for example 938 bytes for 300 Mbit/s.
 The stress test prints at the start how many bytes per cycle the budget counts for the chosen load.
+For overload tests, ``--daq-budget`` raises the budget for one run and restores it afterwards.
 The data rate it prints at the start assumes 10 kHz; the summary at the end shows the real one.
 
 The stress test prints the data rate, the gaps in the transport counter and the change of the counters of :ref:`xcp_diagnostics` during the run.
@@ -120,11 +121,11 @@ Its exit code tells the result:
    * - 1
      - no measurement data received
    * - 2
-     - gaps or duplicates in the transport counter
+     - gaps in the transport counter that no loss counter of the UltraZohm explains (lost after sending: lwIP, wire, PC), or duplicates
    * - 3
-     - data dropped inside the UltraZohm before the transport counter was stamped (``uz_xcp_transport_dto_lost_count`` or ``uz_xcp_gateway_daq_queue_dropped_count`` increased); the master cannot see such a loss as a counter gap
+     - data dropped inside the UltraZohm before the transport counter was stamped (``uz_xcp_transport_dto_lost_count``, ``uz_xcp_gateway_daq_queue_dropped_dto_count`` or ``uz_xcp_gateway_response_queue_dropped_count`` increased); these losses are counter gaps as well
    * - 4
-     - these loss counters could not be read, so a hidden loss is unknown; typically the main loop of the R5 had no time to execute commands
+     - these loss counters could not be read; typically the main loop of the R5 had no time to execute commands
    * - 5
      - the start was refused by the DAQ budget of the R5
 

@@ -1680,6 +1680,13 @@ static void XcpTriggerDaqList_(tQueueHandle queue_handle, uint16_t daq, const ui
             // Queue overflow has to be handled and indicated by the transmit queue
             DBG_PRINTF6("DAQ queue overflow, daq=%u, odt=%u\n", daq, odt);
 #endif
+#ifdef XCP_DAQ_LOST
+            // UZ patch (not in upstream V2.3.4): the remaining ODTs of this DAQ list are skipped for this
+            // event; tell the transport how many, so that it can count every lost DTO, not only this one
+            if (odt < DaqListLastOdt(daq)) {
+                XCP_DAQ_LOST((uint16_t)(DaqListLastOdt(daq) - odt));
+            }
+#endif
             return; // Skip rest of this event on queue overrun, to simplify resynchronisation of the client
         }
 

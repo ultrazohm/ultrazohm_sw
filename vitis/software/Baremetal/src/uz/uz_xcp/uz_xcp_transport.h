@@ -21,11 +21,16 @@
  * @brief XCP transport layer of the R5 on the OCM rings (single-instance
  * module, part of uz_xcp). It implements the engine's transmit queue
  * (queue.h) and transport layer (xcptl.h) functions:
- *  - while the control ISR samples DAQ (uz_xcp_transport_set_daq_context()),
- *    the engine writes its DTOs straight into the DAQ ring,
+ *  - while the control ISR samples DAQ (uz_xcp_transport_begin_daq_cycle()
+ *    to uz_xcp_transport_end_daq_cycle()), the engine writes its DTOs
+ *    straight into the DAQ ring,
  *  - otherwise (command context) responses and events go into the response
  *    ring and are signalled to the A53 at once.
  * Each ring has exactly one producer and one consumer, so nothing is locked.
+ *
+ * DTOs lost because the DAQ ring is full are reported to the master as a gap
+ * in the transport layer counter: the next DTO carries their number in its
+ * counter field, and the A53 advances the counter by it (UZ_XCP_CTR_SKIP_MAX).
  */
 
 #include <stdint.h>
@@ -74,5 +79,32 @@ void uz_xcp_transport_end_daq_cycle(uz_xcp_transport_daq_cycle_t *cycle);
  * @return Number of commands executed
  */
 uint32_t uz_xcp_transport_execute_commands(void);
+
+/**
+ * @brief Counts DTOs the engine skipped after the DAQ ring refused a DTO of
+ * the same DAQ list (engine hook XCP_DAQ_LOST, control ISR). They are
+ * reported to the master like the refused DTO.
+ * @param dtos Skipped DTOs
+ */
+void uz_xcp_transport_add_lost_dtos(uint16_t dtos);
+
+/**
+ * @brief DAQ starts (engine callback, no DAQ event runs): losses not reported
+ * yet belong to an earlier measurement and are forgotten.
+ */
+void uz_xcp_transport_start_daq(void);
+
+/**
+ * @brief DAQ stopped (engine callback, no DAQ event runs): the DTO losses
+ * that no DTO has reported yet are reported by the next response, so that
+ * the master sees the losses at the end of a measurement as well.
+ */
+void uz_xcp_transport_stop_daq(void);
+
+/**
+ * @brief A master connects (engine callback): losses of an earlier session
+ * are forgotten.
+ */
+void uz_xcp_transport_connect(void);
 
 #endif /* UZ_XCP_TRANSPORT_H */

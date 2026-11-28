@@ -92,16 +92,22 @@ The meaning of its exit code is given in :ref:`xcp_usage`.
 The A53 stamps the transport counter when it sends a datagram, in the order of sending.
 The check follows every counter value:
 
-- **missing**: the value never arrived. If ``uz_xcp_gateway_sendto_dropped_count`` did not change, the datagram was lost on the wire or in the PC.
+- **missing**: the value never arrived. Messages lost inside the UltraZohm before the counter was stamped are reported as missing values as well (see :ref:`xcp_diagnostics`).
 - **duplicated**: the value arrived twice. This is a defect of the UltraZohm. The former defect of this kind, a transmit buffer reused while the Ethernet controller still read it, also lost the datagrams whose content was overwritten.
 - **late**: the value arrived after a later one. On a direct connection this can only happen in the receive path of the PC. CANape reports every step of the counter other than +1 as an invalid counter, late values included.
 
-Losses before the counter is stamped are not visible in the check. They are in ``uz_xcp_transport_dto_lost_count`` and ``uz_xcp_gateway_daq_queue_dropped_count``, and the test fails with exit code 3 if one of them changed.
+The check follows every message from the start of the measurement to the last counter read after it, so the losses at the end of the measurement are included.
+It then compares the missing values with the loss counters of the UltraZohm: ``counter gaps N = M reported by the ECU + K lost at or after sendto``.
+*M* is the change of ``uz_xcp_transport_dto_lost_count``, ``uz_xcp_gateway_daq_queue_dropped_dto_count`` and ``uz_xcp_gateway_response_queue_dropped_count``; the test fails with exit code 3 if it is not 0.
+*K* was lost after the stamp: in datagrams that could not be sent (``uz_xcp_gateway_sendto_dropped_count``), on the wire or in the PC; the test fails with exit code 2 if it is not 0.
+Fewer gaps than *M* would mean that a loss was not reported; the summary marks it.
 
 Further runs:
 
 - **DAQ budget** at 40 kHz: ``--stress-bytes 1200`` passes (1220 bytes counted by the budget), ``--stress-bytes 1250`` is refused with exit code 5 (1272 bytes counted).
 - **Soak**: ``--daq-seconds 600`` at 938 and at 1200 bytes per cycle, then a run over night.
+- **Loss reporting on the A53**: at 40 kHz, ``--stress-bytes 1400 --daq-budget 1600`` needs two datagrams per control cycle, more than the A53 can send, and its DAQ queue drops segments. ``--daq-budget`` raises the DAQ budget of the R5 for this run only. Expected: exit code 3, and the counter gaps equal the change of ``uz_xcp_gateway_daq_queue_dropped_dto_count`` (*K* = 0 on an otherwise idle PC).
+- **Loss reporting on the R5**: build the A53 with ``UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS`` set to 50 in ``uz_xcp_gateway.h``. The gateway then leaves the DAQ ring alone for 50 ms of every second, the ring runs full and the R5 loses DTOs. ``--stress-bytes 1200`` (two ODTs per cycle, so the engine skips the second ODT after a refused first one) and ``--stress-bytes 938``: exit code 3, and the counter gaps equal the change of ``uz_xcp_transport_dto_lost_count``. Build the A53 with 0 again afterwards.
 - At 10 kHz, the default of 2000 bytes per cycle is 160 Mbit/s, and 3750 bytes per cycle are 300 Mbit/s.
 
 The engine has no DAQ prescaler: ``--prescaler`` values above 1 are refused with ``ERR_OUT_OF_RANGE``.

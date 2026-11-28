@@ -5,8 +5,9 @@ XCP diagnostics
 ===============
 
 The A53 stamps the XCP transport counter when it sends a datagram.
-Data that was lost before this point, in one of the buffers of the UltraZohm, leaves no gap in the counter, so the XCP master cannot see such a loss.
-Both processors count these events instead, and all counters can be read over XCP itself.
+A message that was lost before this point, in one of the buffers of the UltraZohm, is reported by the next message that goes out: its counter field carries the number of messages lost before it, and the A53 advances the counter by that number.
+So the master sees every lost message as a gap in the transport counter, and CANape reports it as an invalid counter with the real number of lost messages.
+Both processors also count every loss, and all counters can be read over XCP itself.
 
 Where data can wait or get lost
 -------------------------------
@@ -21,11 +22,16 @@ Where data can wait or get lost
       q2 --> udp["UDP send"]
       udp --> pc["PC"]
       ring -. "full" .-> c1(["uz_xcp_transport_dto_lost_count"])
-      q2 -. "full" .-> c3(["uz_xcp_gateway_daq_queue_dropped_count"])
+      q2 -. "full" .-> c3(["uz_xcp_gateway_daq_queue_dropped_dto_count"])
       udp -. "failed after<br>all retries" .-> c4(["uz_xcp_gateway_sendto_dropped_count"])
 
-A datagram that could not be sent (``uz_xcp_gateway_sendto_dropped_count``) is the only loss inside the UltraZohm that the master sees as a gap in the transport counter.
-A gap with this counter unchanged was lost on the wire or in the PC.
+A DTO lost in the DAQ ring or the DAQ queue is reported by the next DTO or response that goes out.
+DTOs still unreported when the measurement stops are reported by the response to the stop command, so the losses at the end of a measurement are gaps as well.
+One message reports at most 32766 lost messages (``UZ_XCP_CTR_SKIP_MAX``, less than half of the 16-bit counter range, so that no master can take the step for a late or repeated message); a larger loss is spread over the following messages.
+Losses of a previous measurement or session are not reported in a new one.
+
+A datagram that could not be sent (``uz_xcp_gateway_sendto_dropped_count``) was stamped already, so its messages are gaps by themselves.
+A gap that none of these counters explains was lost on the wire or in the PC.
 
 Commands take the opposite way through the CMD ring.
 A command datagram that does not fit into it is dropped and counted in ``uz_xcp_gateway_command_dropped_count``; the master repeats the command after its timeout.
@@ -65,7 +71,7 @@ R5 counters
      - Longest time between two passes of the main loop through ``uz_xcp_process_commands()`` since start-up, in microseconds, including the commands themselves. It is counted in whole control periods (25 µs steps at 40 kHz). A single slow pass raises it for good. A large value means that something blocks the main loop, and commands wait that long.
    * - ``uz_xcp_transport_dto_lost_count``
      - 0
-     - DTOs dropped because the DAQ ring was full: the A53 did not take the data fast enough. This is the loss counter for measurement data on the R5.
+     - DTOs lost because the DAQ ring was full: the A53 did not take the data fast enough. After a refused DTO the engine skips the remaining DTOs of that DAQ list for this event; they are counted here as well. This is the loss counter for measurement data on the R5; each loss is also a gap in the transport counter.
    * - ``uz_xcp_transport_daq_notify_count``
      - counts up
      - IPIs from the control interrupt that announced measurement data.
@@ -133,11 +139,11 @@ A53 gateway counters
    * - ``uz_xcp_gateway_daq_queue_dropped_count``
      - ``0xFFFFC018``
      - 0
-     - DAQ queue of the A53 full, a segment was dropped. The A53 or the network is slower than the measurement.
+     - DAQ queue of the A53 full, a segment was dropped. The A53 or the network is slower than the measurement. ``uz_xcp_gateway_daq_queue_dropped_dto_count`` counts the DTOs in these segments.
    * - ``uz_xcp_gateway_response_queue_dropped_count``
      - ``0xFFFFC01C``
      - 0
-     - Response queue full. A response or an event was lost.
+     - Response queue full. A response or an event was lost; it is reported as a gap in the transport counter like a lost DTO.
    * - ``uz_xcp_gateway_command_count``
      - ``0xFFFFC020``
      - counts up
@@ -161,7 +167,7 @@ A53 gateway counters
    * - ``uz_xcp_gateway_sendto_dropped_count``
      - ``0xFFFFC034``
      - 0
-     - Datagrams dropped after all retries. The only source of transport counter gaps inside the UltraZohm.
+     - Datagrams dropped after all retries. Their messages were stamped already and are gaps in the transport counter.
    * - ``uz_xcp_gateway_ipi_count``
      - ``0xFFFFC038``
      - counts up
@@ -174,6 +180,10 @@ A53 gateway counters
      - ``0xFFFFC040``
      - 0
      - Sessions that the gateway closed because the master was unreachable.
+   * - ``uz_xcp_gateway_daq_queue_dropped_dto_count``
+     - ``0xFFFFC074``
+     - 0
+     - DTOs in the segments that the full DAQ queue dropped (``uz_xcp_gateway_daq_queue_dropped_count`` counts the segments). The master sees each of them as a gap in the transport counter.
 
 Time profile of the R5
 ----------------------
@@ -231,6 +241,8 @@ Troubleshooting
      - The A2L file needs a structure description, see :ref:`xcp_usage`.
    * - Values are plausible but shifted or wrong
      - The addresses are stale. Load the CANape project again after building, or generate the A2L file again. For a complete structure also check that its description matches the current layout, see :ref:`xcp_usage`.
+   * - CANape reports invalid counters
+     - Messages were lost. Compare their number with the change of ``uz_xcp_transport_dto_lost_count`` and ``uz_xcp_gateway_daq_queue_dropped_dto_count`` (lost before the counter was stamped) and ``uz_xcp_gateway_sendto_dropped_count`` (datagrams lost after it). What these counters do not explain was lost in the network or in the PC.
    * - Gaps in the measurement, no counter of the UltraZohm changed
      - Loss in the network or in the PC. Increase the receive buffer of the PC or reduce the data rate with a slower raster.
    * - ``uz_xcp_gateway_daq_queue_dropped_count`` increases

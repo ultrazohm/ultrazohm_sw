@@ -34,7 +34,10 @@
  *   never tail-dropped with it (a lost or late response kills the session).
  * - T3: the transport layer counter (CTR) is owned HERE and stamped at
  *   transmission time in transmission order, so reordering (response bypass)
- *   and tail-drops are invisible to the master.
+ *   is invisible to the master. Losses are not: a message lost before the
+ *   stamp (full DAQ ring on the R5, full queue here) is reported by the next
+ *   message in its counter field, and stamping advances the counter by it
+ *   (uz_xcp_frame_stamp_counter()), so the master sees a gap of the real size.
  * - B1: messages are batched into one UDP datagram per sendto() (XCP-on-UDP
  *   allows several transport layer messages per datagram): socket calls limit
  *   the throughput, not bytes.
@@ -184,6 +187,12 @@ static uz_xcp_gateway_t gateway = {.udp_socket = -1};
 /* DAQ segment being packed. IPI handler only (not re-entrant); a segment is
  * too big for an ISR stack. */
 static uz_xcp_gateway_frame_t isr_daq_segment = {0};
+/* DTOs in isr_daq_segment. */
+static uint32_t isr_daq_segment_dtos = 0U;
+/* Messages lost before the counter stamp that no queued message reports yet
+ * (dropped segments and responses, with the R5 losses they reported). The
+ * next queued message carries them in its counter field. IPI handler only. */
+static uint32_t isr_unreported_losses = 0U;
 
 /*
  * Measurement variables, mirrored to the OCM at every IPI (see
@@ -206,6 +215,10 @@ static volatile uint32_t uz_xcp_gateway_command_dropped_count = 0U;
 static volatile uint32_t uz_xcp_gateway_drain_capped_count = 0U;
 /** DAQ queue full: segment tail-dropped */
 static volatile uint32_t uz_xcp_gateway_daq_queue_dropped_count = 0U;
+/** DTOs in the segments dropped because the DAQ queue was full (the counter
+ * above counts segments). The master sees them as a gap in the transport
+ * layer counter. */
+static volatile uint32_t uz_xcp_gateway_daq_queue_dropped_dto_count = 0U;
 /** Response queue full: response dropped (must stay 0) */
 static volatile uint32_t uz_xcp_gateway_response_queue_dropped_count = 0U;
 /** Command datagrams handed to the R5 */
@@ -233,6 +246,10 @@ static volatile uint32_t uz_xcp_gateway_master_lost_count = 0U;
 // cppcheck-suppress-end misra-c2012-8.9
 
 /* IPI handler */
+static void uz_xcp_gateway_follow_session(void);
+#if UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS > 0U
+static bool uz_xcp_gateway_is_daq_paused_for_test(void);
+#endif
 static uint16_t uz_xcp_gateway_copy_message(uint8_t *destination, const uz_ocmRing_record_t *record);
 static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken);
 static bool uz_xcp_gateway_drain_responses(BaseType_t *higher_priority_task_woken);
@@ -299,8 +316,16 @@ void uz_xcp_gateway_handle_ipi(BaseType_t *higher_priority_task_woken)
     {
         const uint64_t start = uz_xcp_gateway_profile_now();
         uz_xcp_gateway_ipi_count++;
+        uz_xcp_gateway_follow_session();
         bool enqueued = uz_xcp_gateway_drain_responses(higher_priority_task_woken);
-        if (uz_xcp_gateway_drain_daq(higher_priority_task_woken))
+#if UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS > 0U
+        if (uz_xcp_gateway_is_daq_paused_for_test())
+        {
+            /* test switch: the DAQ ring is left alone */
+        }
+        else
+#endif
+            if (uz_xcp_gateway_drain_daq(higher_priority_task_woken))
         {
             enqueued = true;
         }
@@ -317,6 +342,29 @@ void uz_xcp_gateway_handle_ipi(BaseType_t *higher_priority_task_woken)
  * IPI handler: responses and DAQ from the rings into the queues
  *--------------------------------------------------------------------------*/
 
+/* Losses of the previous session are not reported in a new one; without a
+ * master everything is discarded anyway. */
+static void uz_xcp_gateway_follow_session(void)
+{
+    static uint32_t losses_generation = 0U; /* master generation the losses belong to */
+    const uint32_t generation = gateway.master.generation;
+    const bool master_valid = gateway.master.is_valid;
+    if ((generation != losses_generation) || (!master_valid))
+    {
+        losses_generation = generation;
+        isr_unreported_losses = 0U;
+    }
+}
+
+#if UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS > 0U
+/* Test switch UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS (uz_xcp_gateway.h). */
+static bool uz_xcp_gateway_is_daq_paused_for_test(void)
+{
+    const TickType_t tick = xTaskGetTickCountFromISR();
+    return ((tick % pdMS_TO_TICKS(1000U)) < pdMS_TO_TICKS(UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS));
+}
+#endif
+
 /* Copies one ring record (header + payload = one transport layer message). */
 static uint16_t uz_xcp_gateway_copy_message(uint8_t *destination, const uz_ocmRing_record_t *record)
 {
@@ -331,6 +379,10 @@ static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_wo
     const bool master_valid = gateway.master.is_valid;
     if ((isr_daq_segment.length != 0U) && master_valid) /* no master yet: drop */
     {
+        if (isr_unreported_losses != 0U)
+        {
+            isr_unreported_losses = uz_xcp_frame_add_lost_messages(&isr_daq_segment.bytes[0], isr_unreported_losses);
+        }
         if (xQueueSendToBackFromISR(gateway.daq_queue, &isr_daq_segment, higher_priority_task_woken) == pdTRUE)
         {
             enqueued = true;
@@ -338,12 +390,18 @@ static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_wo
         else
         {
             /* The UDP drain stalled for longer than the queue depth covers:
-             * tail-drop and count. Never block, delay or print here (hedrive F1). */
+             * tail-drop and count. Never block, delay or print here (hedrive F1).
+             * The next queued message reports the dropped DTOs, and the
+             * losses they reported themselves. */
+            const uz_xcp_datagram_t segment = {.bytes = &isr_daq_segment.bytes[0], .length = isr_daq_segment.length};
+            isr_unreported_losses += uz_xcp_frame_count_lost_messages(&segment);
             uz_xcp_gateway_daq_queue_dropped_count++;
+            uz_xcp_gateway_daq_queue_dropped_dto_count += isr_daq_segment_dtos;
         }
         uz_xcp_gateway_profile_count_segment();
     }
     isr_daq_segment.length = 0U;
+    isr_daq_segment_dtos = 0U;
     return (enqueued);
 }
 
@@ -358,12 +416,18 @@ static bool uz_xcp_gateway_drain_responses(BaseType_t *higher_priority_task_woke
         while (uz_ocmRing_read_next(&gateway.rings.response, &record))
         {
             isr_response_frame.length = uz_xcp_gateway_copy_message(&isr_response_frame.bytes[0], &record);
+            if (isr_unreported_losses != 0U)
+            {
+                isr_unreported_losses = uz_xcp_frame_add_lost_messages(&isr_response_frame.bytes[0], isr_unreported_losses);
+            }
             if (xQueueSendToBackFromISR(gateway.response_queue, &isr_response_frame, higher_priority_task_woken) == pdTRUE)
             {
                 enqueued = true;
             }
             else
             {
+                const uz_xcp_datagram_t response = {.bytes = &isr_response_frame.bytes[0], .length = isr_response_frame.length};
+                isr_unreported_losses += uz_xcp_frame_count_lost_messages(&response);
                 uz_xcp_gateway_response_queue_dropped_count++;
             }
         }
@@ -388,6 +452,7 @@ static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
         uint32_t taken_bytes = 0U;
         uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
         isr_daq_segment.length = 0U;
+        isr_daq_segment_dtos = 0U;
         bool has_record = uz_ocmRing_read_next(&gateway.rings.daq, &record);
         while (has_record)
         {
@@ -403,6 +468,7 @@ static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
             }
             const uint16_t copied_bytes = uz_xcp_gateway_copy_message(&isr_daq_segment.bytes[isr_daq_segment.length], &record);
             isr_daq_segment.length = (uint16_t)(isr_daq_segment.length + copied_bytes);
+            isr_daq_segment_dtos++;
             taken_bytes += uz_ocmRing_record_bytes(record.payload_bytes);
             uz_xcp_gateway_dto_count++;
             has_record = false;
@@ -452,6 +518,7 @@ static void uz_xcp_gateway_publish_diagnostics(void)
     mirror[UZ_XCP_GATEWAY_DIAG_TXQ_LEVEL] = (uint32_t)uxQueueMessagesWaitingFromISR(gateway.daq_queue);
     mirror[UZ_XCP_GATEWAY_DIAG_MASTER_LOST] = uz_xcp_gateway_master_lost_count;
     uz_xcp_gateway_profile_publish(mirror);
+    mirror[UZ_XCP_GATEWAY_DIAG_TXQ_DROPPED_DTOS] = uz_xcp_gateway_daq_queue_dropped_dto_count;
     uz_ocmRing_clean_cache(mirror, 4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_COUNT);
 }
 
@@ -748,9 +815,10 @@ static uint32_t uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *sel
     return (new_fill);
 }
 
-/* Stamps the transmission-order counter into every frame of self->frame. An
- * item whose frames do not chain up exactly is counted and dropped:
- * impossible unless memory is corrupt. */
+/* Stamps the transmission-order counter into every frame of self->frame,
+ * advanced by the losses each frame reports (gap on the wire). An item whose
+ * frames do not chain up exactly is counted and dropped: impossible unless
+ * memory is corrupt. */
 static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self)
 {
     const uz_xcp_datagram_t item = {.bytes = &self->frame.bytes[0], .length = self->frame.length};
@@ -761,9 +829,7 @@ static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self)
         uint16_t dlc = uz_xcp_frame_get_dlc(&item, offset);
         while (dlc != 0U)
         {
-            self->frame.bytes[offset + 2U] = (uint8_t)(self->counter & 0xFFU);
-            self->frame.bytes[offset + 3U] = (uint8_t)(self->counter >> 8U);
-            self->counter++;
+            self->counter = uz_xcp_frame_stamp_counter(&self->frame.bytes[offset], self->counter);
             offset = uz_xcp_frame_get_next_offset(offset, dlc);
             dlc = uz_xcp_frame_get_dlc(&item, offset);
         }

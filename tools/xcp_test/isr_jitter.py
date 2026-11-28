@@ -55,7 +55,7 @@ PMU_NAMES = {0x01: "I-cache miss", 0x03: "D-cache miss", 0x04: "D-cache access",
              0x40: "instr stall cyc", 0x41: "data stall cyc", 0x42: "D-cache write-back",
              0x43: "ext mem request", 0x44: "LSU stall cyc", 0x45: "store buf drain",
              0x58: "I-cache access", 0x11: "cycles"}
-OCM_GW_DIAG = (0xFFFFC008, 60)  # xcp_gw_* slots 0..14 of the A53 counter mirror (uz_xcp_ocm.h)
+OCM_GW_DIAG = (0xFFFFC008, 60)  # slots 0..14 of the A53 counter mirror (uz_xcp_ocm.h)
 # The 8 R5 counters of the CANape project (uz.A2L names since the OCM rings).
 CANAPE_1MS_R5 = ["uz_xcp_write_denied_count", "uz_xcp_transport_command_count", "uz_xcp_main_loop_gap_max_us",
                  "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count",

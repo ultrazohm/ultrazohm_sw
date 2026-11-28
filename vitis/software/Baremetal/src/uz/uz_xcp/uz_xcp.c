@@ -100,6 +100,9 @@ static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz);
 static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks);
 static void uz_xcp_update_main_loop_health(void);
 static uint8_t uz_xcp_check_memory_access(uint8_t extension, uint32_t address, uint8_t size);
+static bool uz_xcp_connect(uint8_t mode);
+static uint8_t uz_xcp_start_daq(void);
+static void uz_xcp_stop_daq(void);
 
 void uz_xcp_init(void)
 {
@@ -114,6 +117,9 @@ void uz_xcp_init(void)
     uz_xcp_transport_init(isr_frequency_Hz);
     ApplXcpSetBaseAddr(NULL); /* XCP address = R5 address */
     ApplXcpRegisterCheckCallback(uz_xcp_check_memory_access);
+    ApplXcpRegisterConnectCallback(uz_xcp_connect);
+    ApplXcpRegisterStartDaqCallback(uz_xcp_start_daq);
+    ApplXcpRegisterStopDaqCallback(uz_xcp_stop_daq);
     const bool engine_ready = XcpInit(UZ_XCP_PROJECT_NAME, UZ_XCP_EPK, XCP_MODE_LOCAL);
     uz_assert(engine_ready);
     XcpStart(queueInit(0U), false);
@@ -300,4 +306,25 @@ static uint8_t uz_xcp_check_memory_access(uint8_t extension, uint32_t address, u
         result = CRC_CMD_OK;
     }
     return (result);
+}
+
+/* Engine callbacks at CONNECT and at DAQ start and stop (command context, no
+ * DAQ event runs at start and stop): the transport reports every DTO loss in
+ * the transport layer counter, within one measurement and one session. */
+static bool uz_xcp_connect(uint8_t mode)
+{
+    (void)mode;
+    uz_xcp_transport_connect();
+    return (true);
+}
+
+static uint8_t uz_xcp_start_daq(void)
+{
+    uz_xcp_transport_start_daq();
+    return (CRC_CMD_OK);
+}
+
+static void uz_xcp_stop_daq(void)
+{
+    uz_xcp_transport_stop_daq();
 }

@@ -69,12 +69,16 @@ R5_EVENTS = [
 # independent of any build, read by the master through the R5 engine. Keep in
 # sync with that enum.
 A53_DIAG_ADDR = 0xFFFFC008
-A53_DIAG_COUNTERS = [
+# (slot, name); slots 15..26 hold the A53 time profile, which only
+# xcp_poll.py --stress reads.
+A53_DIAG_COUNTERS = list(enumerate([
     "uz_xcp_gateway_ring_resync_count", "uz_xcp_gateway_daq_level_max_bytes", "uz_xcp_gateway_command_dropped_count",
     "uz_xcp_gateway_drain_capped_count", "uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count",
     "uz_xcp_gateway_command_count", "uz_xcp_gateway_dto_count", "uz_xcp_gateway_tx_malformed_count",
     "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_error_count", "uz_xcp_gateway_sendto_dropped_count",
     "uz_xcp_gateway_ipi_count", "uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_master_lost_count",
+])) + [
+    (27, "uz_xcp_gateway_daq_queue_dropped_dto_count"),
 ]
 # R5-side loss/health counters (u32, static in uz/uz_xcp/uz_xcp.c and uz_xcp_transport.c), added with --diag.
 R5_DIAG_SYMBOLS = [
@@ -118,7 +122,7 @@ def build_a2l(items, ip, port, struct_blocks=""):
     for name, a, typ in items:
         dtype, lo, hi = SYM_TYPEMAP.get(typ, SYM_TYPEMAP["f32"])
         meas.append(measurement(name, dtype, a, "R5 %s" % name, lo, hi, daq_event))
-    for i, name in enumerate(A53_DIAG_COUNTERS):
+    for i, name in A53_DIAG_COUNTERS:
         meas.append(measurement(name, "ULONG", A53_DIAG_ADDR + 4 * i,
                                 "A53 gateway counter (OCM mirror slot %d)" % i,
                                 "0", "4294967295", daq_event))

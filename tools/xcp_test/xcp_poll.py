@@ -149,6 +149,20 @@ class XcpUdp:
         self.ctr = 0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.settimeout(timeout)
+        # Called with the transport counter of every frame the command and
+        # drain paths receive (DTOs they skip included), so that a CtrCheck
+        # can follow the whole stream, not only the frames of a receive loop.
+        self.frame_observer = None
+
+    def _observe(self, data):
+        if self.frame_observer is not None:
+            off = 0
+            while off + 4 <= len(data):
+                dlc, ctr = struct.unpack_from("<HH", data, off)
+                if dlc == 0 or off + 4 + dlc > len(data):
+                    break
+                self.frame_observer(ctr)
+                off += 4 + dlc
 
     def close(self):
         self.sock.close()
@@ -169,6 +183,7 @@ class XcpUdp:
             try:
                 while True:
                     data, _src = self.sock.recvfrom(4096)
+                    self._observe(data)
                     for pkt in iter_tl_frames(data):
                         if pkt[0] in (PID_RES, PID_ERR):
                             return pkt
@@ -201,6 +216,11 @@ class XcpUdp:
         if resp[0] != PID_RES:
             raise RuntimeError("SHORT_UPLOAD err at 0x%08X (resp=0x%02X)" % (address, resp[0]))
         return resp[1:1 + size]
+
+    def write_u32(self, address, value):
+        """SET_MTA + DOWNLOAD of one 32-bit value (little endian)."""
+        self._cmd_checked("SET_MTA", bytes([0xF6, 0, 0, 0]) + struct.pack("<I", address & 0xFFFFFFFF))
+        self._cmd_checked("DOWNLOAD", bytes([0xF0, 4]) + struct.pack("<I", value & 0xFFFFFFFF))
 
     def _cmd_checked(self, name, packet):
         resp = self._command(packet)
@@ -291,9 +311,10 @@ class XcpUdp:
         try:
             while time.time() < t_end:
                 try:
-                    self.sock.recvfrom(4096)
+                    data, _src = self.sock.recvfrom(4096)
                 except socket.timeout:
                     break
+                self._observe(data)
         finally:
             self.sock.settimeout(old_to)
 
@@ -372,21 +393,26 @@ A53_DIAG_COUNTERS = [
     "uz_xcp_gateway_profile_ipi_max_us", "uz_xcp_gateway_profile_drain_us", "uz_xcp_gateway_profile_enqueue_us",
     "uz_xcp_gateway_profile_segments", "uz_xcp_gateway_profile_tx_us", "uz_xcp_gateway_profile_sendto_us",
     "uz_xcp_gateway_profile_sendto_calls", "uz_xcp_gateway_profile_tx_kib", "uz_xcp_gateway_profile_sendto_max_us",
+    # counters appended after the profile (the enum is append only)
+    "uz_xcp_gateway_daq_queue_dropped_dto_count",
 ]
 A53_DIAG_GAUGES = ("uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_daq_level_max_bytes")  # levels: print the value, not a delta
-A53_DIAG_ALARMS = ("uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count", "uz_xcp_gateway_tx_malformed_count",
+A53_DIAG_ALARMS = ("uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_daq_queue_dropped_dto_count",
+                   "uz_xcp_gateway_response_queue_dropped_count", "uz_xcp_gateway_tx_malformed_count",
                    "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_dropped_count", "uz_xcp_gateway_ring_resync_count",
                    "uz_xcp_gateway_command_dropped_count")
 # OCM DAQ ring size (UZ_XCP_OCM_DAQ_RECORDS_BYTES), for uz_xcp_gateway_daq_level_max_bytes.
 DAQ_RING_BYTES = 0x1C000
 
-# Loss the transport counter cannot show: data dropped in the ECU before the
-# A53 stamps the CTR at sendto time, so the wire has no gap. A stress run
-# fails if one of these moved, and also if they could not be read (the
-# hidden loss is then unknown). (core, counter, what was lost)
-HIDDEN_LOSS = (
-    ("r5", "uz_xcp_transport_dto_lost_count", "DTOs refused by the full OCM DAQ ring (R5)"),
-    ("a53", "uz_xcp_gateway_daq_queue_dropped_count", "DAQ segments dropped by the full A53 DAQ queue"),
+# Messages lost in the ECU before the A53 stamps the transport counter. The
+# next message reports them in its counter field and the A53 advances the
+# counter by them (UZ_XCP_CTR_SKIP_MAX), so every one is also a counter gap on
+# the wire. A stress run fails with exit 3 if one of these moved, and with
+# exit 4 if they could not be read. (core, counter, what was lost)
+ECU_LOSS = (
+    ("r5", "uz_xcp_transport_dto_lost_count", "DTOs lost in the full OCM DAQ ring (R5)"),
+    ("a53", "uz_xcp_gateway_daq_queue_dropped_dto_count", "DTOs dropped with segments by the full A53 DAQ queue"),
+    ("a53", "uz_xcp_gateway_response_queue_dropped_count", "responses dropped by the full A53 response queue"),
 )
 
 
@@ -609,9 +635,9 @@ def run_stress(xcp, args, max_dto):
     """DAQ throughput stress: one wide multi-ODT list on args.daq_event (by
     default the full control rate). Verifies the CP7 gateway path under load: UDP batching
     (frames/datagram), the transport CTR of every frame (CtrCheck), and the
-    R5/A53 drop counters. The CTR is stamped by the A53 at sendto time, so
-    data dropped before that (HIDDEN_LOSS) leaves no gap on the wire: those
-    counters fail the run on their own."""
+    R5/A53 drop counters. Messages lost before the A53 stamps the CTR
+    (ECU_LOSS) are reported as counter gaps as well, so the gaps must equal
+    those counters plus what was lost at or after sendto."""
     odts = stress_geometry(args.stress_bytes, max_dto)
     per_cycle = sum(sum(entries) for entries in odts)
     # The OCM DAQ ring holds 112 KB: what the A53 does not take in time is
@@ -653,6 +679,24 @@ def run_stress(xcp, args, max_dto):
     except OSError:
         pass
 
+    budget_addr = budget_old = None
+    if args.daq_budget is not None:
+        budget_addr = nm_lookup(DEFAULT_ELF_R5, args.nm, ["uz_xcp_daq_budget_bytes"]).get("uz_xcp_daq_budget_bytes")
+        if budget_addr is None:
+            print("[x] uz_xcp_daq_budget_bytes not in the ELF, --daq-budget not possible")
+            return 4
+        budget_old = struct.unpack("<I", xcp.short_upload(budget_addr, 4))[0]
+        xcp.write_u32(budget_addr, args.daq_budget)
+        print("[i] R5 DAQ budget raised for this run: %d -> %d bytes per control cycle" % (budget_old, args.daq_budget))
+    try:
+        return _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53, prof_addr)
+    finally:
+        if budget_addr is not None:
+            xcp.write_u32(budget_addr, budget_old)
+
+
+def _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53, prof_addr):
+    prof = None
     tick_s = xcp.daq_timestamp_tick_s()
     try:
         first_pid = xcp.daq_setup_stress(args.stress_base, odts,
@@ -720,8 +764,12 @@ def run_stress(xcp, args, max_dto):
                     cycles += 1
                 off += 4 + dlc
     finally:
+        # From here on, frames arrive in the command and drain paths: the
+        # observer keeps the CtrCheck complete (losses at the end of the
+        # measurement are reported in the stop response or a later one).
+        xcp.frame_observer = ctr_check.add
         if prof_addr is not None:
-            try:  # while DAQ still runs; skipped DTOs no longer count here
+            try:  # while DAQ still runs
                 prof = prof_read(xcp, prof_addr)
             except (TimeoutError, RuntimeError):
                 prof = None
@@ -732,6 +780,7 @@ def run_stress(xcp, args, max_dto):
     wall_s = max(time.monotonic() - t0, 1e-6)
     post = read_r5_diag(xcp, diag_addrs)
     post_a53 = read_a53_diag(xcp)
+    xcp.frame_observer = None
 
     print("\n[+] stress summary (%.2fs wall):" % wall_s)
     print("    datagrams        %10d   (%.0f/s, %.1f frames/datagram)" %
@@ -745,10 +794,9 @@ def run_stress(xcp, args, max_dto):
         print("    event cycles     %10d   (~%.0f Hz of target time)" %
               (cycles, (cycles - 1) / span_s))
     missing = ctr_check.missing()
-    bad = missing + ctr_check.dup + ctr_check.too_old
     print("    ctr missing      %10d frames (%.5f%%)%s" %
           (missing, 100.0 * missing / frames if frames else 0.0,
-           "  <-- lost at/after sendto (lwIP, wire, PC rx)" if missing else ""))
+           "  <-- counter gaps, compared with the ECU loss counters below" if missing else ""))
     print("    ctr duplicated   %10d frames%s" %
           (ctr_check.dup, "  <-- sent twice: the A53 transmit path" if ctr_check.dup else ""))
     if ctr_check.late:
@@ -789,28 +837,38 @@ def run_stress(xcp, args, max_dto):
     if prof:
         print_prof(prof)
     print_a53_prof(pre_a53, a53_prof_post)
-    hidden, unread = [], []
-    for core, name, what in HIDDEN_LOSS:
+    ecu_lines, unread = [], []
+    ecu_lost = 0
+    for core, name, what in ECU_LOSS:
         a, b = (pre, post) if core == "r5" else (pre_a53, post_a53)
         if a and b and name in a and name in b:
             d = (b[name] - a[name]) & 0xFFFFFFFF
             if d:
-                hidden.append("%d %s (%s)" % (d, what, name))
+                ecu_lines.append("%d %s (%s)" % (d, what, name))
+                ecu_lost += d
         else:
             unread.append(name)
-    if hidden:
-        print("\n[x] dropped in the ECU before the transport counter (no CTR gap on the wire):")
-        for line in hidden:
+    if ecu_lines:
+        print("\n[x] lost in the ECU before the transport counter was stamped:")
+        for line in ecu_lines:
             print("      " + line)
+    if ecu_lost or missing:
+        after = missing - ecu_lost
+        print("    counter gaps %d = %d reported by the ECU %s %d lost at or after sendto (lwIP, wire, PC)%s" %
+              (missing, ecu_lost, "+" if after >= 0 else "-", abs(after),
+               "" if after >= 0 else "  <-- FEWER gaps than ECU losses: a loss was not reported"))
     if frames == 0:
         print("\n[x] no DTOs received -- stress FAILED")
         return 1
-    if bad:
-        print("\n[+] stress completed WITH MISSING OR DUPLICATED FRAMES -- see counters")
+    if ctr_check.dup or ctr_check.too_old:
+        print("\n[+] stress completed WITH DUPLICATED FRAMES -- see counters")
         return 2
-    if hidden:
+    if ecu_lost:
         print("\n[x] stress FAILED: ECU-side DAQ loss (see above)")
         return 3
+    if missing:
+        print("\n[+] stress completed WITH MISSING FRAMES -- see counters")
+        return 2
     if unread:
         print("\n[x] stress FAILED (unverified): %s not readable, ECU-side loss unknown "
               "(a starved R5 main loop takes no commands)" % ", ".join(unread))
@@ -846,8 +904,9 @@ def main():
                          "(default the control rate). Reports Mbit/s, frames/datagram "
                          "(CP7 batching), transport-CTR gaps (= lost records) and "
                          "the R5/A53 counter deltas. Exit 0 = passed, 1 = no data, "
-                         "2 = CTR gaps or duplicates, 3 = ECU-side loss the CTR cannot "
-                         "show (uz_xcp_transport_dto_lost_count, uz_xcp_gateway_daq_queue_dropped_count), 4 = those "
+                         "2 = CTR gaps lost at or after sendto, or duplicates, 3 = loss in "
+                         "the ECU before the CTR stamp (uz_xcp_transport_dto_lost_count, "
+                         "uz_xcp_gateway_daq_queue_dropped_dto_count; reported as CTR gaps too), 4 = those "
                          "counters not readable, 5 = DAQ start refused by the R5 DAQ "
                          "budget (uz_xcp_daq_budget_bytes per control cycle).")
     ap.add_argument("--stress-bytes", type=int, default=2000,
@@ -858,6 +917,10 @@ def main():
     ap.add_argument("--stress-base", type=lambda x: int(x, 0), default=0xFFFC1000,
                     help="measurement block base address (default 0xFFFC1000: OCM bank 0 "
                          "behind the boot handshakes, 60 KB, unused at run time, allow-listed)")
+    ap.add_argument("--daq-budget", type=int, default=None,
+                    help="raise the R5 DAQ budget (uz_xcp_daq_budget_bytes) to this many bytes "
+                         "per control cycle for the --stress run and restore it afterwards; "
+                         "for overload tests only")
     ap.add_argument("--prescaler", type=int, default=1,
                     help="DAQ event prescaler for --stress (default 1 = full rate)")
     args = ap.parse_args()

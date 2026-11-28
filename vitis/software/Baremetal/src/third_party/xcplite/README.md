@@ -27,7 +27,7 @@ The following upstream files carry small changes, each marked `UZ patch`
 | `xcpappl.c` | `_BAREMETAL` accepted as a platform, address base 0 like FreeRTOS |
 | `xcp_cfg.h` | `XCP_ENABLE_DYN_ADDRESSING` only without `OPTION_DISABLE_DYN_ADDRESSING` |
 | `xcptl_cfg.h` | `XCPTL_MAX_DTO_SIZE` and `XCPTL_MAX_SEGMENT_SIZE` may be predefined |
-| `xcplite.c` | range check of every MTA access (`XCP_ENABLE_MTA_RANGE_CHECK`), write check hook `XCP_MTA_WRITE_CHECK`, 8-byte write hook `XCP_WRITE64`, size check and limit of `BUILD_CHECKSUM`, `XcpGetDaqEventLoad()` and the DAQ start hook `XCP_DAQ_START_CHECK` |
+| `xcplite.c` | range check of every MTA access (`XCP_ENABLE_MTA_RANGE_CHECK`), write check hook `XCP_MTA_WRITE_CHECK`, 8-byte write hook `XCP_WRITE64`, size check and limit of `BUILD_CHECKSUM`, `XcpGetDaqEventLoad()`, the DAQ start hook `XCP_DAQ_START_CHECK` and the hook `XCP_DAQ_LOST` for the ODTs skipped after a refused DTO (an upstream candidate) |
 | `xcplite.h` | prototype of `XcpGetDaqEventLoad()` |
 
 All other files are unchanged upstream files. Upstream's `util.c`,

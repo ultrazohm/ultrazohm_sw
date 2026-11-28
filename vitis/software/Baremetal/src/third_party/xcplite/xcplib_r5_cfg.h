@@ -70,6 +70,13 @@ extern void uz_xcp_memory_write64(uint8_t *destination, const uint8_t *source);
  * uz_xcp_daq_budget_bytes (UZ_XCP_DAQ_BUDGET_BYTES_PER_S). */
 extern uint8_t uz_xcp_check_daq_start(void);
 #define XCP_DAQ_START_CHECK() uz_xcp_check_daq_start()
+/* Lost DTOs (UZ patch in xcplite.c XcpTriggerDaqList_, not in upstream
+ * V2.3.4): when the DAQ ring refuses a DTO, the engine skips the remaining
+ * ODTs of that DAQ list for this event. uz_xcp_transport_add_lost_dtos()
+ * (uz/uz_xcp/uz_xcp_transport.c) counts them, so that the gap the master sees
+ * in the transport layer counter is the exact number of lost DTOs. */
+extern void uz_xcp_transport_add_lost_dtos(uint16_t dtos);
+#define XCP_DAQ_LOST(dtos) uz_xcp_transport_add_lost_dtos(dtos)
 /* No event-relative (DYN, ext 2..15) addressing (UZ patch in xcp_cfg.h): the
  * R5 samples DAQ with the plain XcpEvent(), which never executes the commands
  * the engine would park for an XcpEventExt() context. SET_MTA/SHORT_UPLOAD/

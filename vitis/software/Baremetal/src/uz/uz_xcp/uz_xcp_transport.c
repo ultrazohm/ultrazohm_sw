@@ -68,7 +68,7 @@ extern XIpiPsu IPI_instance;
  * although most are used in one function only (MISRA 8.9): a function-scope
  * static gets a compiler-made symbol name, and the master finds them by name. */
 // cppcheck-suppress-begin misra-c2012-8.9
-static volatile uint32_t uz_xcp_transport_dto_lost_count = 0U;         /**< DTOs refused because the DAQ ring was full: the only R5-side DAQ loss */
+static volatile uint32_t uz_xcp_transport_dto_lost_count = 0U;         /**< DTOs lost because the DAQ ring was full, with the ODTs the engine skips after a refused one: the only R5-side DAQ loss */
 static volatile uint32_t uz_xcp_transport_response_count = 0U;         /**< responses and events written to the response ring */
 static volatile uint32_t uz_xcp_transport_response_lost_count = 0U;    /**< responses refused by the response ring (must stay 0) */
 static volatile uint32_t uz_xcp_transport_command_count = 0U;          /**< command datagrams executed */
@@ -95,11 +95,14 @@ struct Queue
     uint32_t unsignalled_bytes;   /* DAQ bytes published since the last notification */
     uint32_t unsignalled_periods; /* control cycles the oldest of them waits */
     uint32_t notify_periods;      /* UZ_XCP_DAQ_NOTIFY_US in control cycles, >= 1 */
+    uint32_t daq_lost_pending;    /* DTOs lost since the last DTO that got into the ring (control ISR) */
+    uint32_t response_lost_report; /* DTO losses left when DAQ stopped, for the next response (main loop) */
     uz_xcp_transport_command_t command;
 };
 
 static struct Queue transport = {0};
 
+static uint16_t uz_xcp_transport_get_reportable(uint32_t losses);
 static void uz_xcp_transport_notify_a53(void);
 static void uz_xcp_transport_notify_daq(uint32_t published_bytes);
 static void uz_xcp_transport_publish_response(void);
@@ -195,20 +198,35 @@ tQueueBuffer queueAcquire(tQueueHandle queue_handle, uint16_t payload_size)
     tQueueBuffer buffer = {.handle = NULL, .buffer = NULL, .size = size};
     if (queue_handle->sampling_daq)
     {
+        /* The record header is the transport layer header: its counter field
+         * reports the DTOs lost before this one (UZ_XCP_CTR_SKIP_MAX), the
+         * A53 stamps the counter. */
+        const uint32_t lost = queue_handle->daq_lost_pending;
+        const uint16_t reported = uz_xcp_transport_get_reportable(lost);
         buffer.handle = &queue_handle->rings.daq;
-        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.daq, size, 0U);
+        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.daq, size, reported);
         if (buffer.buffer == NULL)
         {
             uz_xcp_transport_dto_lost_count++;
+            queue_handle->daq_lost_pending = lost + 1U;
+        }
+        else
+        {
+            queue_handle->daq_lost_pending = lost - reported; /* a larger loss goes on with the next DTOs */
         }
     }
     else
     {
+        const uint16_t reported = uz_xcp_transport_get_reportable(queue_handle->response_lost_report);
         buffer.handle = &queue_handle->rings.response;
-        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.response, size, 0U);
+        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.response, size, reported);
         if (buffer.buffer == NULL)
         {
             uz_xcp_transport_response_lost_count++;
+        }
+        else
+        {
+            queue_handle->response_lost_report -= reported;
         }
     }
     if (buffer.buffer == NULL)
@@ -230,18 +248,46 @@ void queuePush(tQueueHandle queue_handle, const tQueueBuffer *queue_buffer, bool
     }
 }
 
+/* Engine hook XCP_DAQ_LOST (xcplib_r5_cfg.h), control ISR: after a refused
+ * DTO the engine skips the remaining ODTs of that DAQ list for this event. */
+void uz_xcp_transport_add_lost_dtos(uint16_t dtos)
+{
+    uz_xcp_transport_dto_lost_count += dtos;
+    transport.daq_lost_pending += dtos;
+}
+
+void uz_xcp_transport_start_daq(void)
+{
+    transport.daq_lost_pending = 0U;
+    transport.response_lost_report = 0U;
+}
+
+void uz_xcp_transport_stop_daq(void)
+{
+    transport.response_lost_report += transport.daq_lost_pending;
+    transport.daq_lost_pending = 0U;
+}
+
+void uz_xcp_transport_connect(void)
+{
+    transport.response_lost_report = 0U;
+}
+
 /*----------------------------------------------------------------------------
  * Engine transport layer (xcptl.h)
  *--------------------------------------------------------------------------*/
 
 /* Command response (XcpCommand, main loop). Room for it was checked before
  * the command ran (uz_xcp_transport_execute_frames). The A53 stamps the
- * transport counter, so aux (ctr) is 0 here. */
+ * transport counter; the counter field reports DTO losses left from the end
+ * of a measurement (uz_xcp_transport_stop_daq). */
 void XcpTlSendCrm(const uint8_t *data, uint8_t size)
 {
-    uint8_t *const payload = uz_ocmRing_reserve(&transport.rings.response, size, 0U);
+    const uint16_t reported = uz_xcp_transport_get_reportable(transport.response_lost_report);
+    uint8_t *const payload = uz_ocmRing_reserve(&transport.rings.response, size, reported);
     if (payload != NULL)
     {
+        transport.response_lost_report -= reported;
         (void)memcpy(payload, data, size);
         uz_xcp_transport_publish_response();
     }
@@ -284,6 +330,18 @@ bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
  * Internal
  *--------------------------------------------------------------------------*/
 
+/* Losses one message can report in its counter field; a larger loss goes on
+ * with the next messages (UZ_XCP_CTR_SKIP_MAX). */
+static uint16_t uz_xcp_transport_get_reportable(uint32_t losses)
+{
+    uint16_t reportable = (uint16_t)UZ_XCP_CTR_SKIP_MAX;
+    if (losses < UZ_XCP_CTR_SKIP_MAX)
+    {
+        reportable = (uint16_t)losses;
+    }
+    return (reportable);
+}
+
 static void uz_xcp_transport_notify_a53(void)
 {
     (void)XIpiPsu_TriggerIpi(&IPI_instance, XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK);
@@ -292,7 +350,10 @@ static void uz_xcp_transport_notify_a53(void)
 static void uz_xcp_transport_notify_daq(uint32_t published_bytes)
 {
     transport.unsignalled_bytes += published_bytes;
-    if (transport.unsignalled_bytes != 0U)
+    /* While DTOs are lost the ring is full and nothing new is published, but
+     * the A53 empties the ring only when it is notified: keep notifying it at
+     * the pace for old data until a DTO gets into the ring again. */
+    if ((transport.unsignalled_bytes != 0U) || (transport.daq_lost_pending != 0U))
     {
         transport.unsignalled_periods++;
         const bool enough_data = (transport.unsignalled_bytes >= UZ_XCP_DAQ_NOTIFY_BYTES);

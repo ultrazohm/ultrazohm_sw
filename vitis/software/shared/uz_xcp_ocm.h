@@ -68,6 +68,17 @@
  * uz_xcp_gateway.c.
  */
 #define UZ_XCP_DATAGRAM_MAX_BYTES 1400U
+/**
+ * Largest loss one message reports in its transport layer counter field.
+ * Messages lost before the A53 stamps the counter (full DAQ ring on the R5,
+ * full DAQ queue on the A53) are reported by the next message that goes out:
+ * its counter field carries their number, and the A53 advances the counter
+ * by it before stamping, so the master sees a gap of that size. A field of s
+ * makes the counter step by s + 1; up to 0x7FFF the step is unambiguous for a
+ * master that judges steps within half the 16-bit range (tools/xcp_test/
+ * xcp_poll.py). A larger loss is reported over the following messages.
+ */
+#define UZ_XCP_CTR_SKIP_MAX 0x7FFEU
 
 /*----------------------------------------------------------------------------
  * OCM map
@@ -146,8 +157,13 @@ typedef enum
     UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_CALLS,  /**< lwip_sendto calls (count)          */
     UZ_XCP_GATEWAY_DIAG_PROFILE_TX_KIB,        /**< datagram bytes handed to lwIP, KiB */
     UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_MAX_US, /**< longest sendto, last second        */
+    /* Counters appended after the profile (append only). */
+    UZ_XCP_GATEWAY_DIAG_TXQ_DROPPED_DTOS, /**< DTOs in the dropped DAQ segments */
     UZ_XCP_GATEWAY_DIAG_COUNT
 } uz_xcp_gateway_diag_slot_t;
+
+_Static_assert((UZ_XCP_OCM_GATEWAY_DIAG_ADDR + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_COUNT)) <= UZ_XCP_OCM_DAQ_PRODUCER_LINE_ADDR,
+               "uz_xcp_ocm.h: the gateway counters overlap the ring position lines");
 
 /*----------------------------------------------------------------------------
  * The three rings

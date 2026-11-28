@@ -203,5 +203,7 @@ Interfaces of Cabinet
    XCP/XCP_usage
    XCP/XCP_architecture
    XCP/XCP_diagnostics
+   XCP/XCP_testing
+   XCP/XCP_performance
    XCP/CANape
 

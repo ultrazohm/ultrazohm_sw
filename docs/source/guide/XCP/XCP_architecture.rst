@@ -45,8 +45,8 @@ What runs where on the R5
 The control interrupt writes the measurement data into the OCM itself.
 The main loop only executes commands.
 
-- **In** ``ISR_Control``, ``xcp_r5_event()`` triggers the measurement rasters of the cycle. The engine writes every DAQ message (DTO) straight into the DAQ ring in the OCM; there is no queue in between and no copy. At the end of the call, the DTOs of the cycle are cleaned from the data cache and published to the A53 together, with one write of the ring position. An IPI tells the A53 when 4 KB have been published since the last IPI or when the oldest of them is 1 ms old (``XCP_R5_DAQ_NOTIFY_BYTES`` and ``XCP_R5_DAQ_NOTIFY_US`` in ``xcptl_ocm.c``). At 300 Mbit/s that is about 8000 interrupts per second; with little data it is one per millisecond.
-- **In the main loop**, ``xcp_r5_background()`` looks at the CMD ring on every pass. When nothing is new, this costs the read of one cache line. A new command is executed at once with ``XcpCommand()``. Its response is written into the RSP ring, published and signalled to the A53 with an IPI. A command runs only when the RSP ring has room for two responses of maximum size; otherwise it waits for the next pass.
+- **In** ``ISR_Control``, ``uz_xcp_trigger_daq_events()`` triggers the measurement rasters of the cycle. The engine writes every DAQ message (DTO) straight into the DAQ ring in the OCM; there is no queue in between and no copy. At the end of the call, the DTOs of the cycle are cleaned from the data cache and published to the A53 together, with one write of the ring position. An IPI tells the A53 when 4 KB have been published since the last IPI or when the oldest of them is 1 ms old (``UZ_XCP_DAQ_NOTIFY_BYTES`` and ``UZ_XCP_DAQ_NOTIFY_US`` in ``uz_xcp_transport.c``). At 300 Mbit/s that is about 8000 interrupts per second; with little data it is one per millisecond.
+- **In the main loop**, ``uz_xcp_process_commands()`` looks at the CMD ring on every pass. When nothing is new, this costs the read of one cache line. A new command is executed at once with ``XcpCommand()``. Its response is written into the RSP ring, published and signalled to the A53 with an IPI. A command runs only when the RSP ring has room for two responses of maximum size; otherwise it waits for the next pass.
 
 Commands never run in the interrupt, and measurement data never waits for the main loop.
 
@@ -57,19 +57,19 @@ Commands never run in the interrupt, and measurement data never waits for the ma
     flowchart TB
       subgraph ISR["ISR_Control"]
         direction TB
-        a["control algorithm"] --> b["xcp_r5_event()<br>every control cycle"]
+        a["control algorithm"] --> b["uz_xcp_trigger_daq_events()<br>every control cycle"]
         b --> c["the engine writes the DTOs<br>into the DAQ ring"]
         c --> d["clean the cache,<br>publish the write position"]
         d --> e["IPI when 4 KB or 1 ms<br>are waiting"]
       end
       subgraph ML["main loop"]
         direction TB
-        f["xcp_r5_background()<br>on every pass"] --> g["new command<br>in the CMD ring?"]
+        f["uz_xcp_process_commands()<br>on every pass"] --> g["new command<br>in the CMD ring?"]
         g --> h["XcpCommand()"]
         h --> i["response into the RSP ring,<br>publish, IPI"]
       end
 
-The run time of ``xcp_r5_event()`` was measured on the test bench at a control rate of 40 kHz (November 2026, ODT entries of up to 240 bytes):
+The run time of ``uz_xcp_trigger_daq_events()`` was measured on the test bench at a control rate of 40 kHz (November 2026, ODT entries of up to 240 bytes):
 
 .. list-table::
    :header-rows: 1
@@ -87,10 +87,11 @@ The run time of ``xcp_r5_event()`` was measured on the test bench at a control r
 Every ODT (object descriptor table, one packet of a DAQ list) becomes one DAQ message.
 An ODT holds at most ``MAX_DTO`` minus 8 bytes, that is 1016 bytes.
 A raster without a running DAQ list costs only two checks, so the unused rasters are free.
-At 938 bytes per cycle (300 Mbit/s at 40 kHz), ``xcp_r5_event()`` took 3.6 µs on average, and the control interrupt as a whole took 73 % of the time of the R5.
+At 938 bytes per cycle (300 Mbit/s at 40 kHz), ``uz_xcp_trigger_daq_events()`` took 3.6 µs on average, and the control interrupt as a whole took 73 % of the time of the R5.
 
 Compared with the former exchange, in which the main loop copied the data into the OCM, the interrupt takes 0.4 to 0.8 µs longer at up to 1 KB per cycle.
 In return it varies much less (0.7 µs instead of up to 2.3 µs between the median and the 99.9th percentile), and at 300 Mbit/s the R5 has 13 percentage points more free time.
+All measurements are collected in :ref:`xcp_performance`.
 
 DAQ rasters
 ***********
@@ -139,7 +140,7 @@ The R5 therefore checks a measurement before it starts it:
 
 - When the master starts the selected DAQ lists (``START_STOP_SYNCH``), the engine adds up, for every raster, the bytes that one trigger produces with all DAQ lists that run or are about to start. Every DTO counts with its 4-byte transport header, its 4-byte ODT header, the 4-byte time stamp in the first ODT and the measured bytes, rounded up to a multiple of 4.
 - The worst control cycle carries the lists of ``DAQ_R5`` and those of the largest slow raster, because two slow rasters never fire in the same cycle. Below 4 kHz, all slow rasters count.
-- If the worst cycle exceeds the budget, the start is refused with ``ERR_DAQ_CONFIG``, which CANape reports as an invalid DAQ configuration. ``xcp_r5_daq_budget_refused`` counts refused starts, and ``xcp_r5_daq_cycle_bytes`` holds the worst cycle of the last start request, accepted or not.
+- If the worst cycle exceeds the budget, the start is refused with ``ERR_DAQ_CONFIG``, which CANape reports as an invalid DAQ configuration. ``uz_xcp_daq_refused_count`` counts refused starts, and ``uz_xcp_daq_requested_bytes`` holds the worst cycle of the last start request, accepted or not.
 
 The default budget is 50,000,000 bytes per second (400 Mbit/s), divided by the control rate:
 
@@ -158,11 +159,11 @@ The default budget is 50,000,000 bytes per second (400 Mbit/s), divided by the c
 
 At 40 kHz the full budget costs the interrupt about 5 µs per cycle, a fifth of the period, and the A53 carried up to 1350 bytes per cycle without loss.
 Because the budget is a data rate, the share of the R5 spent on the measured bytes stays about the same at every control rate.
-The budget per cycle is set at build time with ``XCP_R5_DAQ_BUDGET_BYTES`` (the rate with ``XCP_R5_DAQ_BUDGET_BYTES_PER_S``, both in ``xcptl_ocm.c``).
-``xcp_r5_daq_budget_bytes`` is a global variable, so a master can also raise the budget at run time.
+The budget is set at build time as a data rate with ``UZ_XCP_DAQ_BUDGET_BYTES_PER_S`` (``uz/uz_xcp/uz_xcp.c``) and divided by the control rate at start-up.
+``uz_xcp_daq_budget_bytes`` is a variable in the data memory of the R5, so a master can also raise the budget at run time by writing it.
 
 .. warning::
-   A larger budget can starve the main loop of the R5. The measurement then can no longer be stopped over XCP, and only a reset of the board ends it. Raise the budget only deliberately and check ``xcp_r5_sweep_gap_max_us`` (see :ref:`xcp_diagnostics`).
+   A larger budget can starve the main loop of the R5. The measurement then can no longer be stopped over XCP, and only a reset of the board ends it. Raise the budget only deliberately and check ``uz_xcp_main_loop_gap_max_us`` (see :ref:`xcp_diagnostics`).
 
 The budget protects the R5.
 It does not guarantee that the A53 keeps up with every configuration, see the next section.
@@ -194,11 +195,11 @@ The DAQ queue is deep (65536 segments of up to 1400 bytes, about 92 MB) to bridg
 
 The A53 sends about 60,000 to 70,000 datagrams per second at most.
 At 40 kHz that is one datagram per control cycle, but not two.
-The DTOs of one control cycle should therefore fit into one datagram of 1400 bytes: on the test bench, 1350 bytes per cycle (432 Mbit/s) ran without loss, while at 1400 bytes per cycle every cycle needed two datagrams and the A53 dropped data in its DAQ queue (``xcp_gw_txq_dropped``).
+The DTOs of one control cycle should therefore fit into one datagram of 1400 bytes: on the test bench, 1350 bytes per cycle (432 Mbit/s) ran without loss, while at 1400 bytes per cycle every cycle needed two datagrams and the A53 dropped data in its DAQ queue (``uz_xcp_gateway_daq_queue_dropped_count``).
 
 The datagrams are kept at 1400 bytes, below the 1472 bytes that a 1500-byte MTU allows without IP fragmentation.
 1472 bytes were measured: from 1464 bytes on, one ``lwip_sendto()`` took 13 µs instead of 5.9 µs, so full datagrams would cost the A53 twice as much time.
-The cause was not found; see the comment at ``XCP_GW_BATCH_BUF_SIZE`` in ``xcp_gateway_a53.c``.
+The cause was not found; see the comment on the datagram size in ``uz_xcp_gateway.c``.
 
 The OCM
 -------
@@ -261,7 +262,7 @@ The XCP rings use banks 2 and 3:
      - 4 KB
      - command datagrams, from the rx task of the A53 to the main loop of the R5
 
-The map is defined in ``shared/APU_RPU_shared.h``, the XCP rings in ``shared/ocm_xcp_ring.h`` and the ring buffer itself in ``shared/uz_ocm_ring.h``.
+The map is defined in ``shared/APU_RPU_shared.h``, the XCP rings in ``shared/uz_xcp_ocm.h`` and the ring buffer itself in ``shared/uz_ocmRing.h``.
 Both applications include the same files.
 
 .. warning::
@@ -275,7 +276,7 @@ Every ring has exactly one producer and one consumer, so nothing is locked and n
 - A **record** is a 4-byte header with the length and the transport counter, followed by the message, padded to 4 bytes. DAQ and RSP records are XCP-on-Ethernet messages as they go on the wire. A CMD record is a whole received datagram. A record never wraps around the end of the ring.
 - The **producer** writes its records, cleans them from its data cache and only then publishes the new write position. The **consumer** reads the write position, invalidates the new records in its cache, reads them and publishes its read position, which frees the space.
 - Each position lies in a cache line of its own, and no processor ever writes a line that the other one writes. Cache maintenance is therefore enough to keep both views consistent; the OCM stays cacheable for both processors. On the R5 the cache is cleaned line by line without masking interrupts.
-- A ring is **full** when the next record would reach the read position. A full DAQ ring refuses the DTO and counts it in ``xcp_r5_queue_lost``. The RSP ring cannot overflow, because a command runs only when its response fits. A full CMD ring drops the datagram and counts it in ``xcp_gw_cmd_dropped``; the master repeats the command after its timeout.
+- A ring is **full** when the next record would reach the read position. A full DAQ ring refuses the DTO and counts it in ``uz_xcp_transport_dto_lost_count``. The RSP ring cannot overflow, because a command runs only when its response fits. A full CMD ring drops the datagram and counts it in ``uz_xcp_gateway_command_dropped_count``; the master repeats the command after its timeout.
 - At **start-up** each side sets its own position to the one of the other side, so the ring starts empty, whichever processor starts first. A position outside the ring, for example the content of the OCM after power-up, counts as 0.
 
 Every record is written once and read once.
@@ -345,12 +346,12 @@ The XCP master sends plain addresses, so the R5 checks every access before it to
      - Write (calibrate, download)
    * - ``.data``, ``.sdata``, ``.sbss``, ``.bss``: all global and ``static`` variables
      - yes
-     - yes, unless ``XCP_R5_READ_ONLY`` is set
+     - yes, unless ``UZ_XCP_READ_ONLY`` is set
    * - rest of the DDR memory of the R5 (``0x40000000`` to ``0x47FF0000``): code, constants, heap, stacks
      - yes
      - no
    * - TCM (``0x0`` and ``0x20000``, 64 KB each), contains the exception vectors
-     - yes
+     - yes, except address 0 itself
      - no
    * - OCM (``0xFFFC0000`` to ``0xFFFFFFFF``)
      - yes
@@ -360,6 +361,7 @@ The XCP master sends plain addresses, so the R5 checks every access before it to
      - no
 
 A refused read is answered with ``ERR_ACCESS_DENIED``.
+Address 0 itself is refused by the engine, which treats it as a null pointer.
 A refused write is answered with ``ERR_WRITE_PROTECTED`` if the address is readable and with ``ERR_ACCESS_DENIED`` if it is not.
 Without the read check, a wrong address in the A2L file would raise a data abort on the control core.
 
@@ -379,9 +381,62 @@ The next ``CONNECT`` starts a new session.
 The A53 prints ``APU: XCP session closed, ...`` on the serial console with the reason and the address of the master.
 
 - Always active: 20 datagrams in a row could not be handed to the network, each after five retries. This is the case when the Ethernet link of the UltraZohm is down, and it takes one to two seconds. It does **not** detect a master that crashed or was unplugged behind a switch, because sending still succeeds then.
-- Optional: the master did not send anything for ``XCP_GATEWAY_MASTER_TIMEOUT_MS`` (``xcp_gateway_a53.h``) while the gateway was sending. This covers the second case. It is switched off by default (value 0), because the XCP standard does not oblige a master to send anything during a measurement.
+- Optional: the master did not send anything for ``UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS`` (``uz_xcp_gateway.h``) while the gateway was sending. This covers the second case. It is switched off by default (value 0), because the XCP standard does not oblige a master to send anything during a measurement.
 
 Neither of the two has been tested on hardware yet.
+
+Design decisions
+----------------
+
+The reasons for the following decisions are not visible in the code alone.
+The numbers come from the test bench, see :ref:`xcp_performance`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Decision
+     - Reason
+   * - The control interrupt writes the measurement data into rings in the OCM
+     - Before, the main loop copied the measurement data from a queue in the DDR memory into one fixed region of the OCM and waited for an acknowledge of the A53 for every chain. This copy limited the throughput to about 1000 bytes per cycle at 40 kHz. Near that limit the R5 was unstable: data that had waited too long was no longer in the data cache, its copy cost twice as much (about 7.5 instead of 3.6 µs per KB), and the R5 fell behind for good. Interrupts that hit the copy also took longer. With the rings every DTO is written once, in the cycle in which it is sampled.
+   * - Commands run in the main loop, never in the interrupt
+     - A command can take milliseconds: ``BUILD_CHECKSUM`` over the largest allowed block (64 KB, ``XCP_CHECKSUM_MAX_SIZE`` in ``xcplib_r5_cfg.h``) takes about 3 ms. In the interrupt this would break the control timing.
+   * - A command runs only when the RSP ring has room for two responses
+     - A command can cause an event or a service message in addition to its response. So the RSP ring never overflows; the command waits for the next pass of the main loop instead (``uz_xcp_transport_command_wait_count``).
+   * - The cache is cleaned line by line, not with ``Xil_DCacheFlushRange()``
+     - The BSP function masks the interrupts for the whole range and its final barrier, which delayed the control interrupt by up to 2 µs. On the R5, ``uz_ocmRing_clean_cache()`` and ``uz_ocmRing_invalidate_cache()`` use the CP15 line operations with interrupts enabled and one barrier at the end.
+   * - One IPI per 4 KB or 1 ms of measurement data
+     - An IPI in every control cycle would run the interrupt hook of the A53 40,000 times per second. With the thresholds it runs about 8000 times per second at 300 Mbit/s, and once per millisecond with little data. Responses have an IPI of their own, so the thresholds do not delay commands.
+   * - The A53 stamps the transport counter
+     - Responses overtake waiting measurement data in the gateway, so only the sender knows the order on the wire. The counter therefore only shows losses behind the A53, and the buffers before it have counters of their own (:ref:`xcp_diagnostics`).
+   * - A new transmit buffer for every datagram
+     - lwIP sends without copying the data (``LWIP_NETIF_TX_SINGLE_PBUF`` is 0): ``lwip_sendto()`` returns before the Ethernet controller has read the buffer. With one reused buffer, datagrams that waited in the controller, for example after a pause frame of the network adapter of the PC, were sent with the content of a later datagram: repeated and lost datagrams, with correct checksums. CANape reported invalid counters, time stamps that went backwards and a command timeout. The gateway takes its buffers from a ring with one buffer more than the controller has transmit descriptors (``UZ_XCP_GATEWAY_TX_BUFFERS``), so a buffer is reused only after its datagram has left. Copying in lwIP would also work, but changes the lwIP settings of the whole application.
+   * - The transmit task lets the other tasks run after every datagram
+     - See the gateway section above. Running the task one priority lower had the same effect on commands, but showed rare delays of 5 to 29 ms next to the priority-1 tasks of the application (polled I2C, CAN).
+   * - DTOs of up to 1024 bytes, ODT entries of up to 240 bytes
+     - Every ODT is one DAQ message with a fixed cost in the interrupt, so large DTOs need fewer ODTs for the same data. CANape merges neighbouring members of a structure into one ODT entry up to the size the slave allows. 240 bytes (``XCP_MAX_ODT_ENTRY_SIZE``) is a multiple of 4 below the protocol limit of 255.
+   * - Every sample carries the start of its control interrupt in 10 ns
+     - All samples of a cycle get the same time stamp, read from the 100 MHz timer of ``uz_SystemTime``. A time stamp in whole microseconds made the steps between consecutive samples 23 to 27 µs instead of 25 µs.
+   * - Values of 8 bytes are written with the interrupts masked
+     - The R5 writes 8 bytes with two stores. Without the mask, the control interrupt could see one half new and the other half old.
+   * - The consistency checks of the engine stay active
+     - They cost about 0.2 µs per control cycle while a DAQ list runs. A failing check stops the R5. ``XCP_R5_ENGINE_ASSERTS`` in ``xcplib_r5_cfg.h`` switches them off.
+   * - A deep DAQ queue on the A53
+     - 65536 segments, about 2 s at 320 Mbit/s, bridge stalls of the network stack. UDP has no flow control, so pauses on the PC must be absorbed by the receive buffer of the PC instead; ``xcp_poll.py`` sets 32 MB.
+
+.. _xcp_architecture_coding_rules:
+
+Coding rules
+------------
+
+The UltraZohm code of XCP follows the :ref:`software_development_guidelines`, with these agreed exceptions:
+
+- **Third-party engine.** The XCPlite engine in ``Baremetal/src/third_party/xcplite`` is code of Vector under the MIT license. It keeps the style of its upstream project, so that a newer release can be taken over file by file, and the static code check of the CI pipeline skips ``third_party``. The ``README.md`` in that folder names the upstream version and lists the local changes, and ``LICENSE`` is the license of the upstream project.
+- **Casts and inline assembly.** Fixed OCM addresses, cache maintenance by address and the bounds of the linker sections need casts between integers and pointers (rule 31). Every such cast carries a ``cppcheck-suppress`` comment with the reason. Inline assembly is used where C has no means: the CP15 cache line operations (through the BSP macros ``mtcp()`` and ``dsb()``), the cycle counter of the R5 and masking the interrupts.
+- **Dynamic memory.** The R5 side allocates no memory: the engine, the rings and all buffers are static. The gateway on the A53 creates its FreeRTOS tasks, queues and semaphore at start-up from the FreeRTOS heap (rule 36). This is accepted for the A53 only.
+- **Measurement variables.** Counters and other variables that the master reads are ``static volatile`` in the module that owns them and carry its prefix (``uz_xcp_``, ``uz_xcp_transport_``, ``uz_xcp_gateway_``). The master reads them by their address, so no other module needs access to them. They are ``volatile`` because the master reads and writes them without the knowledge of the compiler. They stay at file scope even where only one function uses them (MISRA rule 8.9, suppressed in the source): a ``static`` variable inside a function gets a symbol name made up by the compiler, and the master finds the variables by name.
+
+The ring buffer, the frame walker, the memory access rules and the time slices are unit-tested with Ceedling, see ``Baremetal/test/uz/uz_xcp``.
 
 Files
 -----
@@ -396,18 +451,26 @@ Files
      - the switch between JavaScope and XCP
    * - ``shared/APU_RPU_shared.h``
      - map of the OCM
-   * - ``shared/uz_ocm_ring.h``
+   * - ``shared/uz_ocmRing.c``, ``uz_ocmRing.h``
      - ring buffer in the OCM, used by both processors
-   * - ``shared/ocm_xcp_ring.h``
-     - the three XCP rings and the addresses of the A53 counters
-   * - ``Baremetal/src/sw/xcp_engine/xcplite.c`` and other upstream files
+   * - ``shared/uz_xcp_ocm.c``, ``uz_xcp_ocm.h``
+     - the three XCP rings, the XCP sizes both processors use and the addresses of the A53 counters
+   * - ``shared/uz_xcp_frame.c``, ``uz_xcp_frame.h``
+     - walk through the XCP frames of a datagram, used by both processors
+   * - ``Baremetal/src/third_party/xcplite/xcplite.c`` and other upstream files
      - XCPlite engine, upstream files with a few marked ``UZ patch`` changes
-   * - ``Baremetal/src/sw/xcp_engine/xcplib_r5_cfg.h``
+   * - ``Baremetal/src/third_party/xcplite/xcplib_r5_cfg.h``
      - all configuration of the engine for the R5
-   * - ``Baremetal/src/sw/xcp_engine/xcptl_ocm.c``, ``xcp_r5.h``
-     - transport layer on the rings, the functions called by ``main.c`` and ``isr.c``, memory access rules, DAQ budget, 8-byte writes
-   * - ``FreeRTOS/sw/xcp_gateway/xcp_gateway_a53.c``
-     - UDP gateway: two tasks and the hook in ``APU_IPI_ISR``
+   * - ``Baremetal/src/uz/uz_xcp/uz_xcp.c``, ``uz_xcp.h``
+     - the functions called by ``main.c`` and ``isr.c``, DAQ events, memory access checks and DAQ budget for the engine
+   * - ``Baremetal/src/uz/uz_xcp/uz_xcp_transport.c``
+     - transport layer of the engine on the rings, command execution
+   * - ``Baremetal/src/uz/uz_xcp/uz_xcp_daq.c``, ``uz_xcp_memory.c``
+     - time slices and DAQ budget arithmetic, readable and writable memory, 8-byte writes (unit-tested)
+   * - ``Baremetal/src/uz/uz_xcp/uz_xcp_platform.c``, ``uz_xcp_profile.c``
+     - mutex and clock for the engine, transport profile
+   * - ``FreeRTOS/sw/xcp_gateway/uz_xcp_gateway.c``, ``uz_xcp_gateway_profile.c``
+     - UDP gateway: two tasks and the hook in ``APU_IPI_ISR``; its time profile
 
 Changes to the upstream engine files are kept minimal, are marked with ``UZ patch`` in the source and are activated through ``xcplib_r5_cfg.h``, so that a newer XCPlite release can be taken over file by file.
 Among them are the memory access checks, the DAQ budget and the 8-byte write.

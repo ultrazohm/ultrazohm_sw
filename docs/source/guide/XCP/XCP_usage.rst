@@ -92,7 +92,7 @@ A variable can also be given by its address (``0x...``) instead of its name.
     python tools/xcp_test/xcp_poll.py --ip 192.168.1.233
 
     # read any R5 variable by name (type u8, i8, u16, i16, u32, i32, f32 or f64)
-    python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --watch xcp_r5_cycle_count:u32
+    python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --watch uz_xcp_control_cycle_count:u32
 
     # stream one variable with a real DAQ list, on raster 1 (daq_1ms)
     python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --daq --daq-event 1
@@ -106,6 +106,7 @@ The stress test prints at the start how many bytes per cycle the budget counts f
 The data rate it prints at the start assumes 10 kHz; the summary at the end shows the real one.
 
 The stress test prints the data rate, the gaps in the transport counter and the change of the counters of :ref:`xcp_diagnostics` during the run.
+The complete test procedure is described in :ref:`xcp_testing`.
 Its exit code tells the result:
 
 .. list-table::
@@ -121,7 +122,7 @@ Its exit code tells the result:
    * - 2
      - gaps or duplicates in the transport counter
    * - 3
-     - data dropped inside the UltraZohm before the transport counter was stamped (``xcp_r5_queue_lost`` or ``xcp_gw_txq_dropped`` increased); the master cannot see such a loss as a counter gap
+     - data dropped inside the UltraZohm before the transport counter was stamped (``uz_xcp_transport_dto_lost_count`` or ``uz_xcp_gateway_daq_queue_dropped_count`` increased); the master cannot see such a loss as a counter gap
    * - 4
      - these loss counters could not be read, so a hidden loss is unknown; typically the main loop of the R5 had no time to execute commands
    * - 5
@@ -160,7 +161,7 @@ Without CANape
     .. code-block:: bash
 
         python tools/xcp_test/gen_a2l.py --ip 192.168.1.233 --diag --struct Global_Data.av \
-               --symbols xcp_r5_cycle_count:u32
+               --symbols uz_xcp_control_cycle_count:u32
 
     The addresses in this file are those of the ELF file it was generated from.
     Generate it again after every build.
@@ -210,6 +211,7 @@ In November 2026 the current version, with the ring buffers in the OCM, was meas
 At 40 kHz, keep the data on ``DAQ_R5`` so small that the DTOs of one cycle fit into one datagram of 1400 bytes, which is about 1350 bytes in one DAQ list, and put everything else on a slower raster.
 The DAQ budget of 1250 bytes per cycle stays below this.
 Each ODT also costs time in the interrupt, see :ref:`xcp_architecture`.
+All measurements, the limits and the open points are collected in :ref:`xcp_performance`.
 
 Calibrate
 ---------
@@ -232,7 +234,7 @@ Larger blocks, for example arrays, are not, and a set of several variables that 
 A calibrated value is kept until the next reset.
 It is not stored permanently.
 
-To build a firmware that can only be measured, set ``XCP_R5_READ_ONLY`` to ``1`` in ``vitis/software/Baremetal/src/sw/xcp_engine/xcp_r5.h``.
+To build a firmware that can only be measured, set ``UZ_XCP_READ_ONLY`` to ``1`` in ``vitis/software/Baremetal/src/uz/uz_xcp/uz_xcp.h``.
 Every write is then answered with ``ERR_WRITE_PROTECTED``.
 
 Limits

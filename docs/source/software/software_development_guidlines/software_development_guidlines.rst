@@ -157,11 +157,13 @@ Usage with the :ref:`vscode_remote_container` in a terminal to check all files i
 
 ::
 
-    cppcheck vitis/software/Baremetal/src/
-    cppcheck --addon=misra vitis/software/Baremetal/src/
-    cppcheck --addon=cert vitis/software/Baremetal/src/
+    cppcheck -i vitis/software/Baremetal/src/third_party vitis/software/Baremetal/src/
+    cppcheck -i vitis/software/Baremetal/src/third_party --addon=misra vitis/software/Baremetal/src/
+    cppcheck -i vitis/software/Baremetal/src/third_party --addon=cert vitis/software/Baremetal/src/
 
 You can specify a path to only check your currently developed files.
+Code taken over from other projects is kept in ``third_party`` folders, together with its license and a ``README.md`` that names the upstream version and lists the local changes.
+It keeps the style of its upstream project, so that newer releases can be taken over, and is excluded from the static code analysis (``-i``).
 Adding ``--addon=misra`` checks for violations of [#MISRA]_ coding rules.
 The output only gives the number of the violated rule; you have to obtain a copy to get readable information.
 Adding ``--addon=cert`` checks for violations of [#CERT]_ coding rules.

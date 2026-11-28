@@ -19,6 +19,8 @@ On the UltraZohm the XCPlite protocol engine runs on the R5, next to the control
 - :doc:`XCP_usage` shows how to switch from the JavaScope to XCP, test the connection and get an A2L file.
 - :doc:`XCP_architecture` explains the implementation with block diagrams.
 - :doc:`XCP_diagnostics` lists the counters and typical problems.
+- :doc:`XCP_testing` is the check list for testing XCP on the hardware.
+- :doc:`XCP_performance` collects the measured throughput, run times and latencies, and the open points.
 - :doc:`CANape` is a step-by-step tutorial for the A2L file and the CANape project.
 
 There are several XCP master tools available:

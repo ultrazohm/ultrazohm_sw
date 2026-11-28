@@ -10,7 +10,8 @@ Universities can obtain free licenses, while licenses for industrial use are sub
 
 .. note::
    The repository already contains a CANape project with a matching A2L file in ``CANape/UZ_XCP``.
-   It updates its addresses from ``vitis/workspace/Baremetal/Debug/Baremetal.elf`` and contains the measurement rasters, the counters of the gateway, the loss counters of the R5 and structure descriptions for ``Global_Data``.
+   It updates its addresses from ``vitis/workspace/Baremetal/Debug/Baremetal.elf`` and contains the measurement rasters and structure descriptions for ``Global_Data``.
+   Problems with CANape are listed in the troubleshooting of :doc:`XCP_diagnostics`.
    See :doc:`XCP_usage` for the settings an A2L file for the UltraZohm needs. The tutorial below shows how to create such a project from scratch.
 
 .. warning::

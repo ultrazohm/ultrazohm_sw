@@ -493,6 +493,92 @@ Sweep at 40 kHz with `xcp_poll.py --stress` (STATUS, bench run 2026-11-27):
   datagram, e.g. MAX_DTO ~692, cost more ODTs on the R5); the `lwip_sendto`
   step at 1464 bytes is unexplained.
 
+### 2.12 Lost DTOs visible to the master — RESOLVED 2026-11-27 (`d3a75b296`)
+The A53 stamps the transport counter (CTR) when it sends, so the master saw
+only losses behind the A53; DTOs that the full DAQ ring on the R5 refused or
+the full DAQ queue on the A53 dropped showed in the ECU counters only. Now
+the counter field of a message that is not stamped yet carries the number of
+messages lost just before it, and stamping advances the CTR by that number
+(`shared/uz_xcp_frame.c`):
+- R5: a refused DTO counts, and the engine reports the remaining ODTs of the
+  same DAQ list that it skips (UZ patch, hook `XCP_DAQ_LOST`). Losses at the
+  end of a measurement ride on the next response (STOP).
+- A53: dropped DAQ segments and dropped responses are added to the next
+  message; new counter `uz_xcp_gateway_daq_queue_dropped_dto_count`.
+- The number per message is capped at `UZ_XCP_CTR_SKIP_MAX` = 0x7FFE and the
+  rest is carried over, so a checker that judges the counter in a half
+  window (`xcp_poll.py` takes steps below 0x8000 as gaps) stays unambiguous;
+  a step of 0x10000 would look like no loss at all.
+- Measured: gaps == ECU loss counters exactly (STATUS, 2026-11-27).
+- Open: how CANape reacts to the gaps.
+
+### 2.13 Many separate signals lock out the R5 — OPEN (measured 2026-11-28)
+Every ODT entry costs about 0.088 us in `XcpTriggerDaqList_` on top of its
+bytes. At 40 kHz about 75 separate 4-byte variables on DAQ_R5 lock out the
+main loop (STOP never runs, reprogramming needed), and the DAQ budget, which
+counts bytes, lets it pass (300 B of 1250 B). The test tools use 240-byte
+entries and never showed it. CANape merges adjacent variables, so it hits
+the "measure every global" use case. XCP_usage warns about it.
+Options (STATUS, bench run 2026-11-27/28):
+- **LA**: drop the two asserts per entry in the copy loop (`assert(n != 0)`
+  and the address-extension check, both under `XCP_ENABLE_TEST_CHECKS` and
+  `!NDEBUG`). `XcpCheckDaqLists()` checks every entry at START_STOP_SYNCH
+  already, and `XcpAddOdtEntry` refuses size 0. 0.088 -> 0.065 us per entry.
+- **FC**: copy aligned 1/2/4/8-byte entries without the memcpy call (GCC
+  inlines memcpy with a constant size). 0.059 us per entry; with LA
+  0.037 us (-58 %), 100 signals 20.6 us. Both are upstream candidates. The
+  tested variant, in the entry loop of `XcpTriggerDaqList_` instead of
+  `memcpy(dst, src, n);`:
+  ```c
+  { // small aligned entries without the memcpy call (constant sizes are inlined)
+      uintptr_t mis = ((uintptr_t)dst | (uintptr_t)src) & 3u;
+      if ((n == 4u) && (mis == 0u)) {
+          memcpy(dst, src, 4u);
+      } else if ((n == 8u) && (mis == 0u)) {
+          memcpy(dst, src, 8u);
+      } else if ((n == 2u) && ((mis & 1u) == 0u)) {
+          memcpy(dst, src, 2u);
+      } else if (n == 1u) {
+          *dst = *src;
+      } else {
+          memcpy(dst, src, n);
+      }
+  }
+  ```
+- **A budget that counts entries** (recommended before develop): estimate the
+  ISR time from what a DAQ setup asks for, roughly 1.5 us + 0.5 us per
+  further ODT + 2.2 us per KB + 0.088 us per entry (0.037 us with FC + LA),
+  and refuse above about 20 % of the control period, next to the byte limit
+  for the A53. `XcpGetDaqEventLoad()` would have to return the entry count
+  too.
+
+### 2.14 DAQ records in the BTCM — measured 2026-11-28, OPEN (own change)
+Test variant: the DAQ ring records in the BTCM of R5_0 (48 KB at R5 `0x21000`
+/ A53 `0xFFE21000`; the R5 skips the cache cleaning for TCM addresses).
+-0.86 us ISR p50 at 938 B per cycle beyond the link-order noise, p99
+-1.37 us, the R5 4-5 points less busy, the A53 1 point busier, the same
+throughput limit. The whole saving is the publish (cache cleaning) of the
+ring lines (STATUS, bench run 2026-11-27/28). Open before adopting it: the
+ring size (48 KB bridge ~1 ms of A53 stall at 1200 B instead of 2.4 ms; about
+60 KB of the BTCM are free), lockstep mode, a soak, real code instead of the
+test patch. It does not fix 2.13.
+
+### 2.15 Diagnostics switches — measured 2026-11-28, they stay on
+The profile (`UZ_XCP_PROFILE`), the engine asserts (`XCP_R5_ENGINE_ASSERTS`)
+and `XCP_ENABLE_TEST_CHECKS` each cost no more than relinking the same code;
+all three together 0.35 us at 938 B (240-byte entries). Only the two asserts
+per entry matter (2.13, LA). `XCP_ENABLE_TEST_CHECKS` also checks the length
+of every command from the network, so it stays.
+
+### 2.16 Code placement moves the ISR time — method (2026-11-28)
+Linking the same code in another order moves the ISR median by up to 0.7 us
+(I-cache conflict misses, 0-5.5 per ISR); the same ELF repeats within
+0.03 us. Judge a change only against several relinks (reorder the
+`-include src/.../subdir.mk` lines in `Debug/makefile`, delete the ELF, make)
+and only above ~0.5 us. The loss reporting (2.12) looked like +0.5 us until
+it was relinked. Idea, not tried: the ISR code in the ATCM would remove the
+I-cache misses and with them the dependence on the link order.
+
 ## 3. Safety scope — required before live calibration (Z5)
 
 ### 3.1 `DOWNLOAD` could write anywhere in the allow-list — including code
@@ -592,6 +678,18 @@ symbols unchanged: libc, `Xil_DCacheFlushRange`, `uz_SystemTime`); it has
 **not** run on hardware yet — rerun TEST_PLAN.md §1–§3 (connect, DAQ, stress)
 before trusting it.
 
+**Since 2026-11-27** the engine lives in `Baremetal/src/third_party/xcplite/`.
+Its `README.md` holds the table of the UZ patches; keep that table current
+rather than the list above. New since the list above: `XCP_DAQ_LOST` in
+`XcpTriggerDaqList_` (2.12). Upstream has moved on to `52c3d13` ("Dev 2.4.3",
+2026-11-27: #149 unaligned reads in `XcpWriteMta`, #152 zero-size checksum,
+#150 `COPY_CAL_PAGE`); upgrading is a follow-up.
+The engine has 10 `-Wformat` warnings under `-Wall` (`%u`/`%X` with
+`uint32_t`, which is `unsigned long` with newlib; `PRIu32`/`PRIX32` from
+`<inttypes.h>` would be portable), all in `XcpPrintCmd()`/`XcpPrintRes()` and
+the macro in `dbg_print.h`. They never run at `OPTION_FIXED_DBG_LEVEL` 1 (the
+prints need level 4): fix upstream, accept them meanwhile.
+
 ## 4c. CANape: complete structures in measurement windows (2026-11-16)
 
 Symptom: a struct such as `Global_Data.aa` cannot be added to a watch /
@@ -651,3 +749,32 @@ at a concrete type.
   compiles its own copy; `ARMR5` selects the side). Keep the two copies
   byte-identical — or teach both Vitis projects to link one shared folder
   (like `vitis/software/shared/`) to remove the duplication entirely.
+- 2026-11-28, the A2L item above: `tools/xcp_test/UltraZohm_XCP_R5.a2l` was
+  stale and is deleted; `gen_a2l.py` writes `UltraZohm_XCP.a2l` from the ELF.
+  `CANape/UZ_XCP/uz.A2L` still has the names from before the refactor.
+- 2026-11-28, the `ocm_xcp_fifo` item above: gone with the OCM rings
+  (2026-11-26); code both cores use is in `vitis/software/shared/*.c` since
+  the refactor, linked into both apps by the workspace script.
+- **The CI MISRA step is always green** (checked 2026-11-28 in image
+  `2f93599`, cppcheck 2.20.0). `drone-pipeline.drone.yml` runs
+  `cppcheck -i .../third_party --addon=misra --inline-suppr vitis/software/Baremetal/src/`
+  on pushes to main and develop only. The addon reports violations with
+  severity "style", which the step does not enable (`--enable=style`), and
+  without `--error-exitcode` it would exit 0 anyway. On a copy of `uz_xcp`:
+  the CI command printed 0 lines, exit 0; with `--enable=style` 103 lines (71
+  of them rule 17.3, because the step passes no include paths); with
+  `--error-exitcode=1` exit 1. develop `6037dd263`: 5087 findings in 220
+  files (addon run directly). The XCP code with include paths: R5 83 (27 in
+  XCP files), A53 16. Fix as its own PR to develop: `--enable=style` and the
+  include paths, `--error-exitcode=1` only on the files a PR changes, run it
+  on PRs too. Gotchas: cppcheck must be able to write the `.dump` next to
+  the source (a read-only mount crashes the addon), and the reason of an
+  inline suppression must not contain `;`.
+- **The CANape project has absolute paths**: `CANape.ini` `FileNameAbsolute`
+  and `WorkingDirectory` (lines 15-16) and `MAPFILE_DIR` (line 2223), and the
+  first two in `uz_xcp.cna`. CANape writes them, so they were not edited by
+  hand; set the map file directory to `..\..\vitis\workspace\Baremetal\Debug\`
+  in CANape and save the project.
+- After pulling the refactor: regenerate the Vitis workspace (files moved)
+  and flash both ELFs. The test tools take the symbols from the workspace
+  ELF, which must be the flashed one.

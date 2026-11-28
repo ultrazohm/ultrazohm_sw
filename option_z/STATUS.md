@@ -12,6 +12,190 @@ on 2026-11-16; both are in git history up to commit c51d06c.
 User documentation: `docs/source/guide/XCP/` (usage, architecture with block
 diagrams, diagnostics). This file and its neighbours are the development log.
 
+## Names and files since the refactor (2026-11-27/28)
+
+The XCP code was refactored to the UZ coding standards on `feature/xcp_lite`
+(`66a9e8437`..`53b8beb69`; the commit messages have the details). The
+entries further down use the names from before. The user documentation
+(`docs/source/guide/XCP/`, file table in XCP_architecture) describes the
+current code; its pages XCP_performance and XCP_testing summarise the
+measurements and test steps of these notes.
+
+| Before | Now |
+|--------|-----|
+| engine in `Baremetal/src/sw/xcp_engine/` | `Baremetal/src/third_party/xcplite/`, with `README.md` (upstream version, UZ patches, upgrade steps) and `LICENSE` |
+| `sw/xcp_engine/xcptl_ocm.c` | `uz/uz_xcp/uz_xcp_transport.c/.h` |
+| `sw/xcp_engine/platform_baremetal.c` | `uz/uz_xcp/uz_xcp_platform.c/.h` |
+| `xcp_r5.h`: `xcp_r5_init()`, `xcp_r5_event()`, `xcp_r5_background()` | `uz/uz_xcp/uz_xcp.h`: `uz_xcp_init()`, `uz_xcp_trigger_daq_events()` (ISR_Control), `uz_xcp_process_commands()` (main loop) |
+| parts of `xcptl_ocm.c` | `uz_xcp_daq.c` (time slices, budget arithmetic), `uz_xcp_memory.c` (read/write gate, 8-byte writes), `uz_xcp_profile.c` |
+| `shared/uz_ocm_ring.h` (header only) | `shared/uz_ocmRing.c/.h` |
+| `shared/ocm_xcp_ring.h` | `shared/uz_xcp_ocm.c/.h` |
+| a frame walk on each core | `shared/uz_xcp_frame.c/.h` |
+| `FreeRTOS/sw/xcp_gateway/xcp_gateway_a53.c/.h` | `uz_xcp_gateway.c/.h`, `uz_xcp_gateway_profile.c/.h` |
+| ISR diagnostics inside `sw/isr.c` | `sw/isr_diag.c`, hooks in `isr.c` (`UZ_ISR_DIAG`, default 0) |
+| `XCP_ENGINE_R5_ENABLE` | `UZ_XCP_ENABLE` |
+| `XCP_R5_READ_ONLY`, `XCP_R5_PROFILE`, `XCP_R5_DAQ_NOTIFY_BYTES/_US` | `UZ_XCP_READ_ONLY`, `UZ_XCP_PROFILE`, `UZ_XCP_DAQ_NOTIFY_BYTES/_US` |
+| `XCP_R5_DAQ_BUDGET_BYTES` | `UZ_XCP_DAQ_BUDGET_BYTES_PER_S` (a data rate, divided by the control rate at start-up) |
+| gateway switches `XCP_GW_*` | `UZ_XCP_GATEWAY_*` |
+
+Unchanged: the engine switches in `xcplib_r5_cfg.h` (`XCP_R5_ENGINE_ASSERTS`,
+`XCP_CHECKSUM_MAX_SIZE`, ...), `LOGGING_PATH_XCP_R5_GATEWAY` in
+`FreeRTOS/defines.h`, the OCM addresses.
+
+Measurement variables (the names in the A2L; `CANape/UZ_XCP/uz.A2L` and the
+CANape project still have the old ones and must be generated again):
+
+| Before | Now |
+|--------|-----|
+| `xcp_r5_cycle_count` | `uz_xcp_control_cycle_count` |
+| `xcp_r5_write_denied` | `uz_xcp_write_denied_count` |
+| `xcp_r5_sweep_gap_max_us` | `uz_xcp_main_loop_gap_max_us` |
+| `xcp_r5_daq_budget_bytes` | `uz_xcp_daq_budget_bytes` |
+| `xcp_r5_daq_cycle_bytes` | `uz_xcp_daq_requested_bytes` |
+| `xcp_r5_daq_budget_refused` | `uz_xcp_daq_refused_count` |
+| `xcp_r5_queue_lost` | `uz_xcp_transport_dto_lost_count` |
+| `xcp_r5_cto_sent` | `uz_xcp_transport_response_count` |
+| `xcp_r5_cto_dropped` | `uz_xcp_transport_response_lost_count` |
+| `xcp_r5_cmd_records` | `uz_xcp_transport_command_count` |
+| `xcp_r5_cmd_waits` | `uz_xcp_transport_command_wait_count` |
+| `xcp_r5_cmd_oversize_drop` | `uz_xcp_transport_command_oversize_count` |
+| `xcp_r5_cmd_ring_bad` | `uz_xcp_transport_command_corrupt_count` |
+| `xcp_r5_daq_ipis` | `uz_xcp_transport_daq_notify_count` |
+| `xcp_r5_rsp_ipis` | `uz_xcp_transport_response_notify_count` |
+| `xcp_r5_prof` | `uz_xcp_profile` |
+| `xcp_r5_init_result` | removed |
+| `xcp_gw_ring_bad` | `uz_xcp_gateway_ring_resync_count` |
+| `xcp_gw_daq_level_max` | `uz_xcp_gateway_daq_level_max_bytes` |
+| `xcp_gw_cmd_dropped` | `uz_xcp_gateway_command_dropped_count` |
+| `xcp_gw_drain_capped` | `uz_xcp_gateway_drain_capped_count` |
+| `xcp_gw_txq_dropped` | `uz_xcp_gateway_daq_queue_dropped_count` |
+| `xcp_gw_ctoq_dropped` | `uz_xcp_gateway_response_queue_dropped_count` |
+| `xcp_gw_cmd_records` | `uz_xcp_gateway_command_count` |
+| `xcp_gw_daq_records` | `uz_xcp_gateway_dto_count` |
+| `xcp_gw_tx_malformed_drop` | `uz_xcp_gateway_tx_malformed_count` |
+| `xcp_gw_rx_malformed_drop` | `uz_xcp_gateway_rx_malformed_count` |
+| `xcp_gw_sendto_err` | `uz_xcp_gateway_sendto_error_count` |
+| `xcp_gw_sendto_drop` | `uz_xcp_gateway_sendto_dropped_count` |
+| `xcp_gw_ipi_count` | `uz_xcp_gateway_ipi_count` |
+| `xcp_gw_txq_level` | `uz_xcp_gateway_daq_queue_level` |
+| `xcp_gw_master_lost` | `uz_xcp_gateway_master_lost_count` |
+| (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
+| `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
+
+## Bench run 2026-11-27/28: ISR load of the XCP code (variants, not merged)
+
+Question: what do the diagnostics of the XCP code cost in `ISR_Control`, and
+does a DAQ ring in the BTCM of R5_0 help? Variants of `4471aed80` (before the
+refactor, so the old names) built in a separate worktree (local branch
+`test/xcp_isr_load`, not pushed; raw data not kept). 40 kHz, `UZ_ISR_DIAG 1`,
+`isr_jitter.py` 30 s per load, `xcp_poll.py --stress` 30 s at 500, 938 and
+1200 B per cycle, functional checks. HEAD was flashed five times between the
+variants.
+
+**Noise floor first.** The same ELF repeats within +-0.03 us (once 0.12 us
+at 0 B). The same code linked in another order (the order of the
+`-include src/.../subdir.mk` lines in `Debug/makefile`) moves the ISR median
+by up to 0.7 us: 0 to 5.5 I-cache conflict misses per ISR. A difference
+below ~0.5 us between two single builds is placement, not code (IMPROVEMENTS
+2.16).
+
+ISR_Control at 938 B per cycle, the tools' 240-byte entries:
+
+| Variant | p50 / p99 (us) | vs HEAD (vs best relink) | R5 in the ISR | A53 idle |
+|---------|----------------|--------------------------|---------------|----------|
+| HEAD | 19.24 / 19.85 | - | 76.0 % | 40.1 % |
+| HEAD relinked in 3 other orders | 18.98-19.69 | -0.26 .. +0.45 | | |
+| `XCP_R5_PROFILE 0` | 18.95 / 19.49 | -0.29 (-0.03) | n/a | 40.2 % |
+| `XCP_R5_ENGINE_ASSERTS 0` | 18.95 / 19.52 | -0.29 (-0.03) | 75.1 % | 40.1 % |
+| `XCP_ENABLE_TEST_CHECKS` off | 18.81 / 19.27 | -0.43 (-0.17) | 74.5 % | 40.2 % |
+| all three off | 18.63 / 19.19 | -0.61 (-0.35) | n/a | 40.2 % |
+| DAQ records in the BTCM | 18.12 / 18.48 | -1.12 (-0.86) | 71.8 % | 39.1 % |
+
+No variant lost data at 500, 938 or 1200 B; all passed the functional checks
+(26/26).
+
+**BTCM variant** (two flashes, within 0.01 us of each other under load): the
+DAQ ring records at R5 `0x21000` / A53 `0xFFE21000`, 48 KB (`uz_dataMover`
+uses the first 48 B at `0x20000`); the R5 skips the cache maintenance for TCM
+addresses. The A53 BSP maps `0xFFE00000-0xFFFFFFFF` as one cacheable 2 MB
+block, so the A53 keeps its invalidates.
+
+| Load per cycle | HEAD, 5 flashes (p50 / p99, us) | BTCM, 2 flashes |
+|---|---|---|
+| 0 B | 16.90-16.91 / 17.29-17.31 | 16.64-16.76 / 16.96-17.10 |
+| 500 B | 18.16-18.19 / 18.68-18.73 | 17.52-17.53 / 17.87-17.88 |
+| 938 B | 19.21-19.26 / 19.81-19.95 | 18.12 / 18.47-18.48 |
+| 1100 B | 19.92-19.99 / 20.38-20.61 | 18.83-18.84 / 19.21-19.22 |
+
+- Where it comes from (R5 profile of `xcp_poll.py`): sampling into the ring
+  is unchanged (2.46 us at 938 B); the publish drops from 1.18 to 0.19 us at
+  938 B and from 1.41 to 0.19 us at 1200 B. The publish cleans the cache
+  lines of the ring, which the uncached TCM does not need, so the saving
+  grows with the bytes. D-cache misses per ISR 1 instead of 4-6.
+- The A53 reads the TCM more slowly: IPI hook 12.5 instead of 11.5 us at
+  938 B, A53 idle 39.1 instead of 40.1 %. Same throughput limit (clean up to
+  1350 B per cycle, A53 queue overflow from 1400 B).
+- The ring is smaller: 48 KB bridge about 1 ms of A53 stall at 1200 B per
+  cycle, the 112 KB OCM ring 2.4 ms (computed, not tested).
+- Not tested: runs longer than 30 s, lockstep mode, a full ring, CANape.
+
+**Many separate signals** (`isr_jitter.py` with `MAX_ENTRY = 4` instead of
+240, i.e. the load split into 4-byte entries; ISR p50 in us):
+
+| Variant | 10 entries | 25 | 50 | 75 | 100 | per entry |
+|---|---|---|---|---|---|---|
+| HEAD | 17.8 | 19.1 | 21.3 | locked out | - | 0.088 us |
+| LA: without the two asserts per entry in the copy loop | 17.4 | 18.4 | 20.1 | 21.7 | 23.2 | 0.065 us |
+| FC: aligned 1/2/4/8-byte entries without the memcpy call | 17.7 | 18.7 | 20.3 | 21.7 | 23.1 | 0.059 us |
+| FC + LA | 17.3 | 17.8 | 18.8 | 19.8 | 20.6 | 0.037 us |
+| BTCM | 17.6 | 18.9 | 21.0 | 23.0 | - | 0.083 us |
+
+- From about 75 separate 4-byte signals on DAQ_R5 at 40 kHz (ISR about
+  23.2-23.5 us) the main loop of the R5 locks out: commands time out, STOP
+  included, and only reprogramming ends the measurement. The DAQ budget
+  counts bytes (75 x 4 B = 300 B of 1250 B) and lets it pass (IMPROVEMENTS
+  2.13).
+- BTCM survived 75 entries by a hair: the cost per entry is in the sampling,
+  which the TCM does not change.
+- The tools' 240-byte entries hide this. CANape and pyxcp merge adjacent
+  variables into one entry, so it hits scattered scalars.
+
+## Bench run 2026-11-27: lost DTOs as gaps in the transport counter
+
+Refactor build with the loss reporting (code of `d3a75b296`), 40 kHz,
+`xcp_poll.py --stress`. The R5 cases ran with an A53 built with
+`UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS 50` (the gateway leaves the DAQ ring alone
+for 50 ms of every second).
+
+| Case | Run | CTR gaps | ECU loss counters | after sendto |
+|---|---|---|---|---|
+| A53 queue full, 1400 B per cycle, budget raised to 1600 | 30 s | 167,463 (7.7 %) | 167,463 | 0 |
+| A53 queue full, 1800 B per cycle, budget raised to 2000 | 30 s | 242,691 (11.6 %) | 242,691 | 0 |
+| R5 ring full, 1200 B per cycle | 30 s | 115,230 (5.0 %) | 115,230 | 0 |
+| R5 ring full, 938 B per cycle | 30 s | 57,541 (5.0 %) | 57,541 | 0 |
+
+- Without loss: 938 B per cycle 4 x 60 s (two link orders) and a 300 s soak
+  PASSED, budget 1200 B PASSED, functional checks 26/26, Ceedling 1627
+  tested, 0 failed.
+- One 60 s run of the build before the loss reporting (the code of
+  `66a9e8437`) lost 1 frame after sendto (PC or wire); its repeat was clean.
+- ISR time: a first A/B showed +0.5 us, but that was placement. The build
+  relinked in five orders took 16.12-16.76 us at 0 B and 18.26-18.90 us at
+  900 B per cycle, the build before it 16.25 us and 18.28-18.38 us
+  (`UZ_ISR_DIAG 0`); two of the relinks were faster than the build without
+  the feature.
+- Not tested: how CANape reacts to the gaps.
+
+## pyxcp benchmark 2026-11-27 (`tools/xcp_test/xcp_bench_pyxcp.py`)
+
+An independent master for reviews (pyxcp 0.30.5), same build: 300, 936 and
+1200 B per cycle for 20 s each gave 800,038, 800,044 and 800,052 samples, all
+present (the cycle count steps by 1), no counter gaps, period of
+ISR_Control 25.000 us mean; 1300 B was refused by the budget as intended;
+SHORT_UPLOAD round trip 0.21 ms median, 0.34 ms p99. The script checks the
+raw frames, because the Python decoder of pyxcp cannot keep up with 40,000
+samples of 150 values per second.
+
 ## Bench run 2026-11-27: throughput limit, datagram size, DAQ budget (feature/ocm_ring)
 
 Ring build, 40 kHz, `UZ_ISR_DIAG 0`, `xcp_poll.py --stress` (one list on
@@ -584,6 +768,11 @@ What remains is Vitis assembly + on-hardware bring-up (see "Integration").
 Verified with `armr5-none-eabi-gcc` / `aarch64-none-elf-gcc` 11.2.0.
 
 ## Files (in-tree — these are what the Vitis projects link and build)
+
+> Out of date: this section and the next three (data path, integration,
+> standalone verify) describe the code before the OCM rings (2026-11-26) and
+> the refactor (2026-11-27/28). See "Names and files since the refactor" at
+> the top and the file table in `docs/source/guide/XCP/XCP_architecture.rst`.
 
 > The `option_z/{shared,r5_engine,a53_gateway}` reference copies were removed
 > on 2026-07-04 — they were unbuilt duplicates that had to be hand-synced. The

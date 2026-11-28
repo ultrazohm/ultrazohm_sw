@@ -8,6 +8,12 @@ to the exchange, repeat tests 1 to 4 with both apps flashed. Test incrementally:
 each step isolates one layer so a failure points at a specific place. If you get
 stuck, the **fallback** (bottom) returns you to JavaScope.
 
+> **2026-11-28: new names.** The refactor of 2026-11-27/28 renamed files,
+> functions, switches and measurement variables (map in `STATUS.md`, "Names
+> and files since the refactor"); the steps below still use the old names.
+> The current step-by-step procedure is `docs/source/guide/XCP/XCP_testing.rst`.
+> Added since: Test 3d, Test 3e and "Measuring the ISR cost of a change".
+
 > **2026-07-04 hardening pass (pre-hardware audit).** A code audit of the whole
 > untested path found and fixed 8 defects before this test plan was ever run:
 > (1) A53 boot crash — IPI ISR ran up to ~7.5 s before the gateway queues
@@ -192,6 +198,49 @@ Zähler" warnings were most likely this defect, not the PC NIC. A 10 min
 capture after the fix showed no late frames; on a direct link they could
 only come from the PC's receive path. CANape logs every counter step other
 than +1 as "Ungültiger Zähler", late frames included.
+
+## Test 3d — lost DTOs as counter gaps (2026-11-27)
+
+Every DTO lost in the ECU must show as a gap in the transport counter, as
+many as the ECU loss counters say (IMPROVEMENTS 2.12).
+
+1. A53 queue overflow: `python xcp_poll.py --ip <ip> --stress --stress-bytes 1400
+   --stress-base 0xFFFC1000 --daq-seconds 30 --daq-budget 1600` (two datagrams
+   per cycle are more than the A53 sends). Expected: exit 3 and
+   `counter gaps N = N reported by the ECU + 0 lost at or after sendto`.
+2. R5 ring overflow: build the A53 with `UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS 50`
+   (`uz_xcp_gateway.h`), flash, run the same with `--stress-bytes 1200` and
+   without `--daq-budget`: about 5 % lost, same expectation. Set the switch
+   back to 0 afterwards.
+3. A run without loss (938 B, 60 s) must still pass with exit 0.
+
+## Test 3e — benchmark with pyxcp (for pull requests, 2026-11-27)
+
+`pip install pyxcp` (tested with 0.30.5), then
+`python tools/xcp_test/xcp_bench_pyxcp.py --ip <ip> --loads 300 938 1200 --seconds 20`.
+An independent master: CONNECT, command round trips, DAQ per load with the
+cycle count (must step by 1) and every counter value once; a load above the
+budget is reported as refused. Exit 0 passed, 1 no connection or setup
+failed, 2 loss in the ECU or a failed check, 3 loss after the ECU. Expected
+at 40 kHz: 800,000 samples per 20 s and load, no gaps, period 25.000 us.
+
+## Measuring the ISR cost of a change (2026-11-28)
+
+- The same ELF flashed again repeats within +-0.03 us; the same code in
+  another link order moves the ISR time by up to 0.7 us. Relink the baseline
+  and the change in a few orders (reorder the `-include src/.../subdir.mk`
+  lines in `Debug/makefile`, delete the ELF, make) and interleave the flashes
+  (A B B A ...). Below ~0.5 us between two single builds the difference is
+  placement (IMPROVEMENTS 2.16).
+- `isr_jitter.py` and `xcp_poll.py --stress` use ODT entries of 240 bytes, so
+  they show the cost per byte. For the cost per signal, set
+  `isr_jitter.MAX_ENTRY = 4` (a small wrapper that imports `isr_jitter`, sets
+  it and calls `main()`) and go up in steps: from about 75 entries at 40 kHz
+  the R5 locks out, and only reprogramming helps (IMPROVEMENTS 2.13).
+- The test tools take the symbols from the workspace ELF: copy the flashed
+  ELF there before measuring.
+- Keep the PC quiet: no docs builds, browsers or other sessions on the bench
+  while measuring.
 
 ## Test 4 — CANape (optional)
 

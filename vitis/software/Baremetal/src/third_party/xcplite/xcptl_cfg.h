@@ -42,7 +42,7 @@
 // DTO size
 // Maximum size of a XCP data packet (DAQ,STIM)
 // UZ: may be predefined by the platform config (xcplib_r5_cfg.h sets 1024; the
-// OCM DAQ ring carries up to OCM_XCP_DAQ_MAX_LEN = 1024 bytes per record).
+// OCM DAQ ring carries up to UZ_XCP_MAX_DTO_BYTES = 1024 bytes per record, shared/uz_xcp_ocm.h).
 #ifndef XCPTL_MAX_DTO_SIZE
 #ifdef OPTION_QUEUE_64_FIX_SIZE
 // Must be %8, must result in a queue entry size (including header) that is a multiple of the cache line size for optimal performance

@@ -109,7 +109,7 @@ int JavaScope_initialize(DS_Data* data)
 /* lifecheck = control cycles since start modulo 1000. A recording that
  * misses samples shows a jump (javascope/check_lifecheck.py). JavaScope
  * builds refresh it in JavaScope_update(), XCP builds in ISR_Control right
- * before the DAQ sampling (xcp_r5_event()). The 64-bit cycle count is
+ * before the DAQ sampling (uz_xcp_trigger_daq_events()). The 64-bit cycle count is
  * reduced with 32-bit arithmetic (2^32 mod 1000 = 296), because a 64-bit
  * modulo calls the library division __aeabi_uldivmod on the R5. */
 void JavaScope_update_lifecheck(void){

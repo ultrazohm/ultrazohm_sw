@@ -15,7 +15,7 @@
  * prints a warning on the serial console if the two builds disagree.
  *
  * The per-application switches are derived from this value:
- *   Baremetal/src/defines.h : XCP_ENGINE_R5_ENABLE
+ *   Baremetal/src/defines.h : UZ_XCP_ENABLE
  *   FreeRTOS/defines.h      : LOGGING_PATH_JAVASCOPE, LOGGING_PATH_XCP_R5_GATEWAY
  ******************************************************************************/
 #ifndef UZ_LOGGING_PATH_H_

@@ -15,9 +15,8 @@
 
 // Includes from own files
 #include "main.h"
-#if XCP_ENGINE_R5_ENABLE
-#include "sw/xcp_engine/xcp_r5.h"
-extern XIpiPsu IPI_instance; // defined in sw/isr.c; one instance for ALL IPIs
+#if UZ_XCP_ENABLE
+#include "uz/uz_xcp/uz_xcp.h"
 #endif
 
 // Initialize the global variables
@@ -125,8 +124,8 @@ int main(void)
             break;
         case init_interrupts:
             uz_axigpio_enable_datamover();
-#if XCP_ENGINE_R5_ENABLE
-            xcp_r5_init("UltraZohm_XCP", "1.0");
+#if UZ_XCP_ENABLE
+            uz_xcp_init();
 #endif
             Initialize_ISR();
             Global_Data.objects.mux_axi = initialize_uz_mux_axi(); // Initialize the Interrupt-Mux - last line of code before infinite loop
@@ -134,10 +133,8 @@ int main(void)
             break;
         case infinite_loop:
             ultrazohm_state_machine_step();
-#if XCP_ENGINE_R5_ENABLE
-            /* Option Z: XCP commands (CMD ring -> XcpCommand -> RSP ring).
-             * DAQ goes from the control ISR straight to the A53. */
-            xcp_r5_background();
+#if UZ_XCP_ENABLE
+            uz_xcp_process_commands();
 #endif
             break;
         default:

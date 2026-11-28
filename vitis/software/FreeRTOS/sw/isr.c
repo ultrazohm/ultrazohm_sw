@@ -25,7 +25,7 @@
 #include "APU_RPU_shared.h"
 #include "xil_cache.h"
 #if LOGGING_PATH_XCP_R5_GATEWAY
-#include "xcp_gateway/xcp_gateway_a53.h"
+#include "xcp_gateway/uz_xcp_gateway.h"
 #endif
 
 // Cache ranges for optional A53/R5 accelerator user-data exchange.
@@ -61,14 +61,14 @@ static void uz_a53_gic_reset_active_ipi_interrupts(XScuGic *Gic);
 void APU_IPI_ISR(void *data)
 {
 #if LOGGING_PATH_XCP_R5_GATEWAY
-	/* Option Z gateway mode: ferry OCM <-> UDP only (no JavaScope/MEAS).
+	/* XCP logging path: ferry OCM <-> UDP only (no JavaScope).
 	 * Clear the IPI status FIRST: a trigger arriving while we handle this one
 	 * then stays pending and re-fires. A wiped trigger would leave a response
 	 * in the OCM ring until the next IPI. */
 	BaseType_t gw_woken = pdFALSE;
 	(void)data;
 	XIpiPsu_ClearInterruptStatus(&IPI_instance, XPAR_XIPIPS_TARGET_PSU_CORTEXR5_0_CH0_MASK);
-	xcp_gateway_a53_on_ipi(&gw_woken);
+	uz_xcp_gateway_handle_ipi(&gw_woken);
 	portYIELD_FROM_ISR(gw_woken);
 #else
 	// create pointer to javascope_data_t named javascope_data located at MEM_SHARED_START_OCM_BANK_3_JAVASCOPE

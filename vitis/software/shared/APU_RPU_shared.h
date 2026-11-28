@@ -7,7 +7,7 @@
 //               0xFFFD8000  a53->r5 user data (second half)
 //   bank 2 + 3  0xFFFE0000  logging path, either
 //                           JavaScope: one sample at 0xFFFF0000 (MEM_SHARED_START_OCM_BANK_3_JAVASCOPE)
-//                           XCP: the R5 <-> A53 rings (ocm_xcp_ring.h)
+//                           XCP: the R5 <-> A53 rings (uz_xcp_ocm.h)
 // Every address that one core writes and the other reads starts its own
 // 64-byte cache line (A53 line size; the R5 uses 32 bytes).
 #define MEM_SHARED_START_OCM_HANDSHAKE 	        0xFFFC0000 // bank 0: boot handshakes

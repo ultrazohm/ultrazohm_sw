@@ -29,10 +29,6 @@
 #include "defines.h"
 #include "include/isr.h"
 
-#if LOGGING_PATH_XCP_R5_GATEWAY
-#include "sw/xcp_gateway/xcp_gateway_a53.h"
-#endif
-
 #include "uz/uz_PLATFORM/uz_platform.h"
 #include "uz/uz_PHY_reset/uz_phy_reset.h"
 
@@ -282,13 +278,7 @@ void network_bringup_thread(void *p)
 			THREAD_STACKSIZE,
 			THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
 #elif LOGGING_PATH_XCP_R5_GATEWAY
-    print_xcp_app_header(&(server_netif.ip_addr));
-    {
-        int xcp_gw_status = xcp_gateway_a53_init(2048U, THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
-        if (xcp_gw_status != 0) {
-            uz_printf("APU: Error: XCP R5 gateway init failed (%d)\r\n", xcp_gw_status);
-        }
-    }
+    start_xcp_gateway(&(server_netif.ip_addr));
 #endif /* LOGGING_PATH_* */
 #endif /* LWIP_DHCP */
 
@@ -460,13 +450,7 @@ int main_thread()
 			THREAD_STACKSIZE,
 			THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
 #elif LOGGING_PATH_XCP_R5_GATEWAY
-	print_xcp_app_header(&(server_netif.ip_addr));
-	{
-		int xcp_gw_status = xcp_gateway_a53_init(2048U, THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
-		if (xcp_gw_status != 0) {
-			uz_printf("APU: Error: XCP R5 gateway init failed (%d)\r\n", xcp_gw_status);
-		}
-	}
+	start_xcp_gateway(&(server_netif.ip_addr));
 #endif /* LOGGING_PATH_* */
 #endif /* LWIP_DHCP */
 

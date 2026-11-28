@@ -254,6 +254,6 @@
 
 // UltraZohm: always apply the UZ override so the R5 (Option Z) build is correct
 // even when the Vitis project does not pass -DXCPLIB_CFG_OVERRIDE (command-line macro
-// quoting for an #include argument is fragile in the .cproject). Selects the OCM FIFO
-// transport (no sockets), OPTION_QUEUE_32, the 1 us arbitrary-epoch clock, etc.
+// quoting for an #include argument is fragile in the .cproject). Selects the OCM ring
+// transport (no sockets), OPTION_QUEUE_32, the 10 ns arbitrary-epoch clock, etc.
 #include "xcplib_r5_cfg.h"

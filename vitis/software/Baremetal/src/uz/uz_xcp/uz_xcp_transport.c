@@ -1,0 +1,362 @@
+/******************************************************************************
+ * Copyright 2024 Eyke Liegmann
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ******************************************************************************/
+#include "uz_xcp_transport.h"
+#include <string.h>
+#include "xparameters.h" /* XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK */
+#include "xipipsu.h"
+#include "uz_xcp_ocm.h"
+#include "uz_xcp_frame.h"
+#include "uz_xcp_platform.h"
+#include "../uz_HAL.h"
+#include "../../include/isr_diag.h"
+#include "../../third_party/xcplite/xcplite.h" /* XcpCommand */
+#include "../../third_party/xcplite/xcptl.h"   /* XcpTlSendCrm, XcpTlWaitForTransmitQueueEmpty */
+#include "../../third_party/xcplite/queue.h"   /* queueInit, queueAcquire, queuePush */
+
+#if XCPTL_MAX_CTO_SIZE != UZ_XCP_MAX_CTO_BYTES
+#error "XCPTL_MAX_CTO_SIZE (engine) must be UZ_XCP_MAX_CTO_BYTES (uz_xcp_ocm.h)"
+#endif
+#if XCPTL_MAX_DTO_SIZE != UZ_XCP_MAX_DTO_BYTES
+#error "XCPTL_MAX_DTO_SIZE (xcplib_r5_cfg.h) must be UZ_XCP_MAX_DTO_BYTES (uz_xcp_ocm.h)"
+#endif
+#if XCPTL_MAX_SEGMENT_SIZE != UZ_XCP_DATAGRAM_MAX_BYTES
+#error "XCPTL_MAX_SEGMENT_SIZE (xcplib_r5_cfg.h) must be UZ_XCP_DATAGRAM_MAX_BYTES (uz_xcp_ocm.h)"
+#endif
+#if XCPTL_TRANSPORT_LAYER_HEADER_SIZE != UZ_XCP_TL_HEADER_BYTES
+#error "XCPTL_TRANSPORT_LAYER_HEADER_SIZE (engine) must be UZ_XCP_TL_HEADER_BYTES (uz_xcp_ocm.h)"
+#endif
+
+/* DAQ notification: the A53 empties the DAQ ring at every IPI. The ISR
+ * signals when UZ_XCP_DAQ_NOTIFY_BYTES were published since the last IPI
+ * (sets the size of the A53's bursts; 4 KB = about three full datagrams), or
+ * when the oldest unsignalled data is UZ_XCP_DAQ_NOTIFY_US old (sets the
+ * latency at low data rates; counted in whole control periods). */
+#ifndef UZ_XCP_DAQ_NOTIFY_BYTES
+#define UZ_XCP_DAQ_NOTIFY_BYTES 4096U
+#endif
+#ifndef UZ_XCP_DAQ_NOTIFY_US
+#define UZ_XCP_DAQ_NOTIFY_US 1000U
+#endif
+
+/* Longest wait for the A53 to take the DAQ data before a DAQ stop or
+ * DISCONNECT response (main loop: commands wait meanwhile). */
+#define UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS 20U
+
+/* A command runs only if the response ring has room for two maximal
+ * responses (the response and an event or SERV_TEXT it may cause). */
+#define UZ_XCP_RESPONSE_SPACE_BYTES (2U * (UZ_XCP_TL_HEADER_BYTES + UZ_XCP_MAX_CTO_BYTES))
+
+/* sw/isr.c: one instance for all IPIs. */
+extern XIpiPsu IPI_instance;
+
+/* Measurement variables. The XCP master reads them by address (A2L, tools/
+ * xcp_test), so they are volatile: the master accesses them without the
+ * compiler knowing. static: no other file uses them. They stay at file scope
+ * although most are used in one function only (MISRA 8.9): a function-scope
+ * static gets a compiler-made symbol name, and the master finds them by name. */
+// cppcheck-suppress-begin misra-c2012-8.9
+static volatile uint32_t uz_xcp_transport_dto_lost_count = 0U;         /**< DTOs refused because the DAQ ring was full: the only R5-side DAQ loss */
+static volatile uint32_t uz_xcp_transport_response_count = 0U;         /**< responses and events written to the response ring */
+static volatile uint32_t uz_xcp_transport_response_lost_count = 0U;    /**< responses refused by the response ring (must stay 0) */
+static volatile uint32_t uz_xcp_transport_command_count = 0U;          /**< command datagrams executed */
+static volatile uint32_t uz_xcp_transport_command_wait_count = 0U;     /**< main-loop passes that left a command waiting for room in the response ring */
+static volatile uint32_t uz_xcp_transport_command_oversize_count = 0U; /**< frames with dlc > MAX_CTO refused before XcpCommand (non-zero: gateway bug) */
+static volatile uint32_t uz_xcp_transport_command_corrupt_count = 0U;  /**< corrupt command records skipped (must stay 0) */
+static volatile uint32_t uz_xcp_transport_daq_notify_count = 0U;       /**< DAQ notifications (IPIs) from the control ISR */
+static volatile uint32_t uz_xcp_transport_response_notify_count = 0U;  /**< response notifications (IPIs) from the main loop */
+// cppcheck-suppress-end misra-c2012-8.9
+
+typedef struct
+{
+    uz_xcp_datagram_t datagram; /* stays valid until the record is released */
+    uint32_t offset;            /* next frame                               */
+    bool in_progress;
+} uz_xcp_transport_command_t;
+
+/* The engine's opaque transmit queue (queue.h) is this transport. */
+struct Queue
+{
+    bool is_ready;
+    uz_xcp_rings_t rings;
+    volatile bool sampling_daq;   /* set only while the control ISR runs the DAQ events */
+    uint32_t unsignalled_bytes;   /* DAQ bytes published since the last notification */
+    uint32_t unsignalled_periods; /* control cycles the oldest of them waits */
+    uint32_t notify_periods;      /* UZ_XCP_DAQ_NOTIFY_US in control cycles, >= 1 */
+    uz_xcp_transport_command_t command;
+};
+
+static struct Queue transport = {0};
+
+static void uz_xcp_transport_notify_a53(void);
+static void uz_xcp_transport_notify_daq(uint32_t published_bytes);
+static void uz_xcp_transport_publish_response(void);
+static bool uz_xcp_transport_take_next_command_datagram(void);
+static bool uz_xcp_transport_execute_frames(uint32_t *executed);
+
+void uz_xcp_transport_init(uint32_t isr_frequency_Hz)
+{
+    uz_assert(isr_frequency_Hz > 0U);
+    uz_assert_false(transport.is_ready);
+    /* Rounded up, at least one control period. */
+    const uint64_t notify_periods = (((uint64_t)UZ_XCP_DAQ_NOTIFY_US * isr_frequency_Hz) + 999999U) / 1000000U;
+    transport.notify_periods = (notify_periods > 0U) ? (uint32_t)notify_periods : 1U;
+    uz_xcp_ocm_setup_rings(&transport.rings);
+    uz_ocmRing_producer_init(&transport.rings.daq);
+    uz_ocmRing_producer_init(&transport.rings.response);
+    uz_ocmRing_consumer_init(&transport.rings.command);
+    transport.is_ready = true;
+}
+
+void uz_xcp_transport_begin_daq_cycle(void)
+{
+    transport.sampling_daq = true;
+}
+
+void uz_xcp_transport_end_daq_cycle(uz_xcp_transport_daq_cycle_t *cycle)
+{
+    transport.sampling_daq = false;
+    const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
+    cycle->published_bytes = uz_ocmRing_publish(&transport.rings.daq);
+    cycle->publish_cycles = uz_xcp_platform_read_cpu_cycles() - start_cycles;
+    uz_xcp_transport_notify_daq(cycle->published_bytes);
+    cycle->daq_notifications = uz_xcp_transport_daq_notify_count;
+}
+
+uint32_t uz_xcp_transport_execute_commands(void)
+{
+    uint32_t executed = 0U;
+    const bool has_work = transport.command.in_progress || (uz_ocmRing_poll(&transport.rings.command) != 0U);
+    if (has_work)
+    {
+        uz_isr_diag_set_main_phase(UZ_ISR_DIAG_MAIN_XCP_COMMANDS);
+        bool waiting = false;
+        bool more_datagrams = true;
+        while (more_datagrams && (!waiting))
+        {
+            if (!transport.command.in_progress)
+            {
+                transport.command.in_progress = uz_xcp_transport_take_next_command_datagram();
+            }
+            if (transport.command.in_progress)
+            {
+                waiting = !uz_xcp_transport_execute_frames(&executed);
+                if (!waiting)
+                {
+                    transport.command.in_progress = false;
+                    uz_xcp_transport_command_count++;
+                    uz_ocmRing_release(&transport.rings.command); /* the A53 may reuse the space */
+                }
+            }
+            else
+            {
+                more_datagrams = false; /* everything up to the last poll is done */
+            }
+        }
+        if (waiting)
+        {
+            uz_xcp_transport_command_wait_count++;
+        }
+        uz_xcp_transport_command_corrupt_count = uz_ocmRing_get_resync_count(&transport.rings.command);
+        uz_isr_diag_set_main_phase(UZ_ISR_DIAG_MAIN_OTHER);
+    }
+    return (executed);
+}
+
+/*----------------------------------------------------------------------------
+ * Engine transmit queue (queue.h). The engine uses queueAcquire/queuePush for
+ * DTOs (control ISR) and for events and SERV_TEXT (command context); the
+ * consumer functions belong to the A53.
+ *--------------------------------------------------------------------------*/
+
+tQueueHandle queueInit(size_t queue_buffer_size)
+{
+    (void)queue_buffer_size; /* the rings have fixed sizes (uz_xcp_ocm.h) */
+    return (&transport);
+}
+
+tQueueBuffer queueAcquire(tQueueHandle queue_handle, uint16_t payload_size)
+{
+    /* Rounded up to XCPTL_PACKET_ALIGNMENT (4): the dlc includes the fill,
+     * so the next message in a datagram starts aligned. */
+    const uint16_t size = (uint16_t)(((uint32_t)payload_size + 3U) & ~3U);
+    tQueueBuffer buffer = {.handle = NULL, .buffer = NULL, .size = size};
+    if (queue_handle->sampling_daq)
+    {
+        buffer.handle = &queue_handle->rings.daq;
+        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.daq, size, 0U);
+        if (buffer.buffer == NULL)
+        {
+            uz_xcp_transport_dto_lost_count++;
+        }
+    }
+    else
+    {
+        buffer.handle = &queue_handle->rings.response;
+        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.response, size, 0U);
+        if (buffer.buffer == NULL)
+        {
+            uz_xcp_transport_response_lost_count++;
+        }
+    }
+    if (buffer.buffer == NULL)
+    {
+        buffer.handle = NULL;
+        buffer.size = 0U;
+    }
+    return (buffer);
+}
+
+/* DTOs are published once per control cycle (uz_xcp_transport_publish_daq);
+ * an event from command context goes out at once. */
+void queuePush(tQueueHandle queue_handle, const tQueueBuffer *queue_buffer, bool priority)
+{
+    (void)priority;
+    if (queue_buffer->handle == &queue_handle->rings.response)
+    {
+        uz_xcp_transport_publish_response();
+    }
+}
+
+/*----------------------------------------------------------------------------
+ * Engine transport layer (xcptl.h)
+ *--------------------------------------------------------------------------*/
+
+/* Command response (XcpCommand, main loop). Room for it was checked before
+ * the command ran (uz_xcp_transport_execute_frames). The A53 stamps the
+ * transport counter, so aux (ctr) is 0 here. */
+void XcpTlSendCrm(const uint8_t *data, uint8_t size)
+{
+    uint8_t *const payload = uz_ocmRing_reserve(&transport.rings.response, size, 0U);
+    if (payload != NULL)
+    {
+        (void)memcpy(payload, data, size);
+        uz_xcp_transport_publish_response();
+    }
+    else
+    {
+        uz_xcp_transport_response_lost_count++;
+    }
+}
+
+/* Called by the engine before the response to a DAQ stop or DISCONNECT, so
+ * the master gets the last DTOs first. Everything the ISR reserved is
+ * published at the end of its cycle; signal the A53 and wait until it has
+ * taken the data, at most UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS. */
+bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
+{
+    bool drained = true;
+    if (transport.is_ready)
+    {
+        uint32_t wait_ms = timeout_ms;
+        if (wait_ms > UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS)
+        {
+            wait_ms = UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS;
+        }
+        const uint32_t wait_cycles = wait_ms * 1000U * uz_xcp_platform_get_cpu_cycles_per_us();
+        const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
+        uz_xcp_transport_notify_a53();
+        uz_xcp_transport_response_notify_count++;
+        drained = uz_ocmRing_is_drained(&transport.rings.daq);
+        bool timed_out = false;
+        while ((!drained) && (!timed_out))
+        {
+            timed_out = ((uz_xcp_platform_read_cpu_cycles() - start_cycles) >= wait_cycles);
+            drained = uz_ocmRing_is_drained(&transport.rings.daq);
+        }
+    }
+    return (drained);
+}
+
+/*----------------------------------------------------------------------------
+ * Internal
+ *--------------------------------------------------------------------------*/
+
+static void uz_xcp_transport_notify_a53(void)
+{
+    (void)XIpiPsu_TriggerIpi(&IPI_instance, XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK);
+}
+
+static void uz_xcp_transport_notify_daq(uint32_t published_bytes)
+{
+    transport.unsignalled_bytes += published_bytes;
+    if (transport.unsignalled_bytes != 0U)
+    {
+        transport.unsignalled_periods++;
+        const bool enough_data = (transport.unsignalled_bytes >= UZ_XCP_DAQ_NOTIFY_BYTES);
+        const bool old_data = (transport.unsignalled_periods >= transport.notify_periods);
+        if (enough_data || old_data)
+        {
+            uz_xcp_transport_notify_a53();
+            uz_xcp_transport_daq_notify_count++;
+            transport.unsignalled_bytes = 0U;
+            transport.unsignalled_periods = 0U;
+        }
+    }
+}
+
+static void uz_xcp_transport_publish_response(void)
+{
+    (void)uz_ocmRing_publish(&transport.rings.response);
+    uz_xcp_transport_response_count++;
+    uz_xcp_transport_notify_a53();
+    uz_xcp_transport_response_notify_count++;
+}
+
+/* One command record is one UDP datagram with one or more frames (e.g.
+ * CANape block-mode bursts). */
+static bool uz_xcp_transport_take_next_command_datagram(void)
+{
+    uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
+    const bool found = uz_ocmRing_read_next(&transport.rings.command, &record);
+    if (found)
+    {
+        transport.command.datagram.bytes = &record.message[UZ_OCMRING_HEADER_BYTES];
+        transport.command.datagram.length = record.payload_bytes;
+        transport.command.offset = 0U;
+    }
+    return (found);
+}
+
+/* Executes the frames of the current datagram. Padding or a malformed frame
+ * ends the datagram. Returns false if a frame has to wait for room in the
+ * response ring (the datagram resumes there at the next call). */
+static bool uz_xcp_transport_execute_frames(uint32_t *executed)
+{
+    bool has_room = true;
+    uint16_t dlc = uz_xcp_frame_get_dlc(&transport.command.datagram, transport.command.offset);
+    while ((dlc != 0U) && has_room)
+    {
+        has_room = uz_ocmRing_has_space_for(&transport.rings.response, UZ_XCP_RESPONSE_SPACE_BYTES);
+        if (has_room)
+        {
+            if (dlc > UZ_XCP_MAX_CTO_BYTES)
+            {
+                /* The engine asserts cmdLen <= MAX_CTO (upstream xcpethtl.c checks it too). */
+                uz_xcp_transport_command_oversize_count++;
+            }
+            else
+            {
+                const uint8_t *const packet = &transport.command.datagram.bytes[transport.command.offset + UZ_XCP_TL_HEADER_BYTES];
+                // cppcheck-suppress misra-c2012-11.5 //. the engine API takes the command as uint32_t words, the R5 allows unaligned word loads
+                (void)XcpCommand((const uint32_t *)(const void *)packet, (uint8_t)dlc);
+                (*executed)++;
+            }
+            transport.command.offset = uz_xcp_frame_get_next_offset(transport.command.offset, dlc);
+            dlc = uz_xcp_frame_get_dlc(&transport.command.datagram, transport.command.offset);
+        }
+    }
+    return (has_room);
+}

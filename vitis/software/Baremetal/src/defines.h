@@ -110,14 +110,11 @@
 #define   Q02toF		-Q2
 #define   Q01toF		-Q1
 
-/*===========================================================================
- * Logging path of the R5. Selected for BOTH processors by UZ_LOGGING_PATH in
- * vitis/software/shared/uz_logging_path.h; do not edit the value here.
- * 1 = Option Z: XCPlite protocol engine on the R5 (xcp_r5_event() in
- *     ISR_Control, xcp_r5_background() in the main loop), A53 = UDP gateway.
- * 0 = JavaScope (JavaScope_update() in ISR_Control).
- *=========================================================================*/
+//==============================================================================================================================================================
+// Logging path, selected for BOTH processors by UZ_LOGGING_PATH in vitis/software/shared/uz_logging_path.h
+// 1 = XCP: XCP slave on the R5 (uz/uz_xcp), the A53 forwards XCP-on-UDP
+// 0 = JavaScope (JavaScope_update() in ISR_Control)
 #include "uz_logging_path.h"
-#define XCP_ENGINE_R5_ENABLE    (UZ_LOGGING_PATH == UZ_LOGGING_PATH_XCP)
+#define UZ_XCP_ENABLE (UZ_LOGGING_PATH == UZ_LOGGING_PATH_XCP)
 
 #endif /* DEFINES_H_ */

@@ -130,7 +130,60 @@ The bytes per cycle include the 48 bytes that ``isr_jitter.py`` itself measures.
 - Share of the R5 taken by ``ISR_Control`` (without ``UZ_ISR_DIAG``): 69 % at 500 bytes per cycle and 73 % at 938 bytes per cycle at 40 kHz, 26 % at 3750 bytes per cycle at 10 kHz. The rest is left to the main loop.
 - Idle time of the A53: 69 % at 500 bytes per cycle and 40 % at 938 bytes per cycle at 40 kHz, 43 % at 3750 bytes per cycle at 10 kHz.
 - The DAQ ring was at most 4.6 % full (40 kHz, 938 bytes per cycle) and 6.9 % full (10 kHz, 3750 bytes per cycle). At 300 Mbit/s the A53 received about 8000 IPIs per second.
-- The consistency checks of the engine cost about 0.2 µs per control cycle while a DAQ list runs. This was measured with the former transport; the checks are part of the engine and did not change.
+- The diagnostics cost no more than a different link order of the same code (see the next point), measured with entries of 240 bytes: ``UZ_XCP_PROFILE``, the asserts of the engine and ``XCP_ENABLE_TEST_CHECKS`` each, and 0.35 µs all three together. Only the two checks per ODT entry in the copy loop of the engine matter, with many small entries (see `Many separate signals`_).
+- Two builds of the same code with a different link order differ by up to 0.7 µs at 938 bytes per cycle (median), through conflicts in the instruction cache, while the same build repeats within 0.03 µs. Compare two firmware versions only by differences clearly above 0.5 µs, or link both in several orders (``link_order.py`` of the bench in November 2026 reordered the ``subdir.mk`` includes of ``Debug/makefile``).
+- Example: the loss report in the counter field (see :ref:`xcp_diagnostics`) first seemed to cost 0.5 µs. Linked in five orders, the firmware with it took 16.12 to 16.76 µs at 0 bytes and 18.26 to 18.90 µs at 900 bytes per cycle, the firmware without it 16.25 and 18.28 to 18.38 µs (median, without ``UZ_ISR_DIAG``). The loss report costs no measurable time.
+
+Many separate signals
+---------------------
+
+The time a DAQ list costs grows with its ODT entries, not only with its bytes.
+An entry is one contiguous piece of memory.
+CANape and pyxcp merge adjacent variables into one entry of up to 240 bytes, but every variable on its own is an entry of its own.
+``isr_jitter.py`` and ``xcp_poll.py --stress`` use entries of 240 bytes and show the cost per byte.
+With the load split into entries of 4 bytes, ``ISR_Control`` took (µs, median, ``UZ_ISR_DIAG`` set to 1, ``DAQ_R5`` at 40 kHz):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 12 12 12 12 12
+
+   * - Entries of 4 bytes
+     - 10
+     - 25
+     - 50
+     - 75
+     - 100
+   * - Current engine
+     - 17.8
+     - 19.1
+     - 21.3
+     - locked out
+     - locked out
+   * - Without the two checks per entry in the copy loop
+     - 17.4
+     - 18.4
+     - 20.1
+     - 21.7
+     - 23.2
+   * - Entries of 1, 2, 4 or 8 bytes copied without ``memcpy()``
+     - 17.7
+     - 18.7
+     - 20.3
+     - 21.7
+     - 23.1
+   * - Both changes
+     - 17.3
+     - 17.8
+     - 18.8
+     - 19.8
+     - 20.6
+
+- With the current engine an entry costs 0.088 µs on top of its bytes (4 bytes of data cost about 0.01 µs).
+- Locked out: from about 75 separate signals on ``DAQ_R5`` at 40 kHz, ``ISR_Control`` leaves the main loop too little time. Commands no longer run, the command to stop the measurement included, and only reprogramming the board ends the measurement. The DAQ budget counts bytes only and does not prevent this: 75 entries of 4 bytes are 300 bytes.
+- The two checks per entry are ``assert()`` calls in ``XcpTriggerDaqList_()``. They repeat what ``XcpCheckDaqLists()`` checks for every entry when DAQ starts. Without them an entry costs 0.065 µs.
+- Copying entries of 1, 2, 4 or 8 bytes at aligned addresses without calling ``memcpy()``: 0.059 µs per entry. Both changes together: 0.037 µs per entry.
+- Both are changes to the engine. They were measured on a test branch and are not part of the firmware, see `Open points`_.
+- Moving the DAQ records into the TCM (see `Open points`_) saves time per byte, not per entry: 0.083 µs per entry.
 
 Command round trip
 ------------------
@@ -187,10 +240,16 @@ Do not try these again without a new idea.
      - Commands were as fast as with the current solution, but there were rare delays of 5 to 29 ms next to the priority-1 tasks of the application (polled I2C, CAN).
    * - Former transport: a faster copy of the measurement data in the main loop (software prefetch, dropping old data, shorter chains, interrupting the copy for a command)
      - None of them moved the limit of about 1000 bytes per cycle at 40 kHz, and interrupting the copy lost data. The rings replaced the copy.
+   * - Switching off ``UZ_XCP_PROFILE``, the asserts of the engine or ``XCP_ENABLE_TEST_CHECKS`` to shorten ``ISR_Control``
+     - Each alone changed the run time no more than a different link order of the same code, all three together by 0.35 µs (entries of 240 bytes). The profile shows the load of the R5, and ``XCP_ENABLE_TEST_CHECKS`` also checks the length of every command from the network. Only the two checks per entry in the copy loop cost time, see `Many separate signals`_.
 
 Open points
 -----------
 
+- The DAQ budget counts bytes, not ODT entries, so many separate signals can still lock out the R5 (see `Many separate signals`_). ``XcpGetDaqEventLoad()``, already a change of the engine for the budget, would have to count the entries too, and the budget would have to estimate the time in the interrupt from bytes, ODTs and entries.
+- The two changes of the engine for small entries (no checks per entry in the copy loop, copying small entries without ``memcpy()``) cut the cost per entry by 58 %. Both are candidates for the upstream XCPlite.
+- The DAQ records in the BTCM of the R5 instead of the OCM: ``ISR_Control`` 0.9 µs shorter at 938 bytes per cycle (median, compared with the best of four link orders of the same code), 1.4 µs shorter at the 99th percentile, and the R5 4 to 5 percentage points less busy, because the R5 no longer misses the data cache or cleans it for the records. The A53 was 1 percentage point less idle and carried the same data rate. It was measured with 48 KB in the BTCM, where the OCM ring has 112 KB: at 1200 bytes per cycle the ring then bridges a pause of the A53 of 1 ms instead of 2.4 ms. Not adopted.
+- The code of ``ISR_Control`` in the ATCM of the R5 would remove the misses of the instruction cache (0 to 5.5 per interrupt in four link orders of the same code) and with them the dependence of the run time on the link order (up to 0.7 µs). Not tried.
 - The number of datagrams the A53 can send limits the throughput. Denser packing would raise the limit, for example DTOs whose size fills a datagram, at the price of more ODTs in the interrupt. Not tried.
 - The step of ``lwip_sendto()`` at 1464 bytes is not explained.
 - Publishing the DTOs of a cycle costs about 0.3 µs, even with little data. At low data rates, publishing only every *n*-th cycle would save this.

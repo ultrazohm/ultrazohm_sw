@@ -51,7 +51,8 @@ It defines the following:
 - ``struct javascope_data_t`` which is written by the R5 and read by the A53
 - ``struct APU_to_RPU_t`` for the command path from the A53 back to the R5
 - the number of float channels ``JS_CHANNELS`` inside ``javascope_data_t``
-- the OCM start addresses for the three shared-memory regions used by the R5 and A53
+- the OCM addresses of the shared regions: the start-up handshakes in bank 0, the user data in both directions in bank 1, and the JavaScope sample in bank 3 (the map is in :ref:`the XCP architecture <xcp_architecture>`)
+- the old names of the user-data addresses, ``MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU`` and ``MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU``, which still compile with a warning
 
 
 Current implementation on R5
@@ -68,7 +69,7 @@ The R5-side sequence is:
 - trigger the IPI to the A53
 - read exactly one ``APU_to_RPU_t`` response message from the A53 and pass it to ``ipc_Control_func``
 
-If ``USE_A53_AS_ACCELERATOR_FOR_R5_ISR`` is enabled, the R5 additionally exchanges user data with the A53 via OCM banks 1 and 2 and polls for the IPI acknowledge before continuing.
+If ``USE_A53_AS_ACCELERATOR_FOR_R5_ISR`` is enabled, the R5 additionally exchanges user data with the A53 via OCM bank 1 and polls for the IPI acknowledge before continuing.
 If the accelerator mode is disabled, the R5 still reads the A53 response message but does not block on ``XIpiPsu_PollForAck``.
 
 .. code-block:: c

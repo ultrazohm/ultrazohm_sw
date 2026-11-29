@@ -14,7 +14,7 @@ Before you start
 
 - Select XCP with ``UZ_LOGGING_PATH`` (see :ref:`xcp_usage_select`), build **both** applications and flash both.
   The OCM layout is the protocol between the two applications, and an older image on one processor does not work with a newer one on the other.
-- ``xcp_poll.py``, ``isr_jitter.py`` and ``gen_a2l.py`` take the addresses of the variables from ``vitis/workspace/Baremetal/Debug/Baremetal.elf``.
+- ``xcp_poll.py``, ``xcp_functional_checks.py``, ``isr_jitter.py`` and ``gen_a2l.py`` take the addresses of the variables from ``vitis/workspace/Baremetal/Debug/Baremetal.elf``.
   This must be exactly the build that runs on the R5.
   With another build on the board, the tools read wrong addresses without any error message.
   Pass the matching file with ``--elf`` if needed.
@@ -194,7 +194,18 @@ The round trip of ``SHORT_UPLOAD`` was 0.21 ms median and 0.34 ms at the 99th pe
 Functional checks
 -----------------
 
-After a change to the memory access rules, the DAQ configuration or the gateway, check the behaviour with CANape or another XCP master (``xcp_poll.py`` only reads):
+After a change to the memory access rules, the DAQ configuration, the transport or the gateway, check the rules below with ``xcp_functional_checks.py``:
+
+.. code-block:: bash
+
+    python tools/xcp_test/xcp_functional_checks.py --ip 192.168.1.233
+
+It prints one line per check and ``N of N checks passed`` at the end.
+Exit code 0: all checks passed. 1: a check failed. 2: no connection, or the ELF file does not belong to the firmware on the board.
+Close CANape first: the checks connect and disconnect many times, and the gateway follows the newest master.
+For an R5 built with ``UZ_XCP_READ_ONLY`` set to 1, add ``--read-only``; then every write must be refused.
+The write checks write back the bytes they have just read, so a broken gate cannot change memory.
+Only the 8-byte checks write test patterns, into three counters of ``uz_xcp.c``, and restore them afterwards.
 
 .. list-table::
    :header-rows: 1
@@ -203,9 +214,11 @@ After a change to the memory access rules, the DAQ configuration or the gateway,
    * - Action
      - Expected
    * - Write to a global or ``static`` variable (``.data``, ``.bss``)
-     - accepted
+     - accepted (``ERR_WRITE_PROTECTED`` with ``UZ_XCP_READ_ONLY``)
    * - Write to code, a constant, the heap, the stack, the TCM or the OCM
      - ``ERR_WRITE_PROTECTED``, counted in ``uz_xcp_write_denied_count``
+   * - Write 8 bytes, aligned and unaligned
+     - the bytes read back as written
    * - Read from the PL (``0x80000000``), from the memory of the A53 (``0x10000000``), from ``0x48000000`` or across the end of the DDR memory of the R5
      - ``ERR_ACCESS_DENIED``
    * - Read from address 0
@@ -216,10 +229,14 @@ After a change to the memory access rules, the DAQ configuration or the gateway,
      - ``ERR_OUT_OF_RANGE``
    * - More than about 765 signals in one DAQ list
      - ``ERR_MEMORY_OVERFLOW``
-   * - Datagrams that are too long or have a broken frame structure
+   * - DAQ above the DAQ budget
+     - ``ERR_DAQ_CONFIG`` at the start, counted in ``uz_xcp_daq_refused_count``
+   * - Datagrams with a frame of length 0, a truncated frame or a frame longer than ``MAX_CTO``
      - dropped and counted in ``uz_xcp_gateway_rx_malformed_count``; the session goes on
-   * - 30 times connect, DAQ at 320 Mbit/s, stop, disconnect
-     - no failure, and none of the loss counters changes
+   * - 30 times connect, DAQ of up to 1000 bytes per control cycle (within the budget), stop, disconnect
+     - no failure, and none of the loss counters of the R5 and the A53 changes
+
+On the test bench at 40 kHz, all 41 checks passed, and all 38 with ``--read-only`` on an R5 built with ``UZ_XCP_READ_ONLY``.
 
 Debugging without XCP
 ---------------------

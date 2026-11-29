@@ -224,6 +224,18 @@ budget is reported as refused. Exit 0 passed, 1 no connection or setup
 failed, 2 loss in the ECU or a failed check, 3 loss after the ECU. Expected
 at 40 kHz: 800,000 samples per 20 s and load, no gaps, period 25.000 us.
 
+## Test 3f — functional checks (in the repo since 2026-11-29)
+
+`python tools/xcp_test/xcp_functional_checks.py --ip <ip>` (CANape closed).
+The former scratchpad checks (fc.py, 26 checks, and w64.py) as one script:
+writes accepted/refused and counted, reads refused (address 0 included),
+8-byte writes aligned and unaligned, ODT entry 240/241 B, prescaler 2,
+DAQ table overflow (765 entries), DAQ budget refusal (new), malformed
+datagrams counted on the A53 (new), 30 reconnect cycles with DAQ, then no
+loss counter of the R5 or the A53 moved (A53 counters new). Expected: 41 of
+41, exit 0. `--read-only` for an R5 built with `UZ_XCP_READ_ONLY 1`: 38 of
+38. Exit 1 a check failed, 2 no connection or the ELF does not match.
+
 ## Measuring the ISR cost of a change (2026-11-28)
 
 - The same ELF flashed again repeats within +-0.03 us; the same code in

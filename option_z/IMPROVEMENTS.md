@@ -513,6 +513,15 @@ messages lost just before it, and stamping advances the CTR by that number
 - Open: how CANape reacts to the gaps.
 
 ### 2.13 Many separate signals lock out the R5 — OPEN (measured 2026-11-28)
+2026-11-29, user decision: the lockout is a general problem of the R5 (an
+ISR that leaves the main loop no time also disables STOP and the error
+state), so it gets its own PR from develop (issue #43, "SW: catch real-time
+violation"): a monitor of the main loop that first sheds optional load and
+then trips to the safe state. A design sketch exists (worktree branch
+`feature/issue43_realtime_violation`, not in git yet). The XCP part follows
+on this branch: stop the DAQ lists as the shed step, plus a budget that
+counts entries.
+
 Every ODT entry costs about 0.088 us in `XcpTriggerDaqList_` on top of its
 bytes. At 40 kHz about 75 separate 4-byte variables on DAQ_R5 lock out the
 main loop (STOP never runs, reprogramming needed), and the DAQ budget, which
@@ -778,3 +787,8 @@ at a concrete type.
 - After pulling the refactor: regenerate the Vitis workspace (files moved)
   and flash both ELFs. The test tools take the symbols from the workspace
   ELF, which must be the flashed one.
+- 2026-11-29: **a JavaScope build links the XCP code**, unused: on the R5
+  about 17 KB code and 8 KB bss (`third_party/xcplite` and `uz/uz_xcp`,
+  no file guarded by `UZ_XCP_ENABLE`), on the A53 6.8 KB of the gateway.
+  Harmless; before develop either guard the files with the switch or link
+  with `-ffunction-sections -fdata-sections` and `--gc-sections`.

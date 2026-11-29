@@ -82,6 +82,61 @@ CANape project still have the old ones and must be generated again):
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
 
+## Bench run 2026-11-29: JavaScope after the OCM change, functional checks in the repo
+
+Branch state `6f32ed0e6` (old OCM names as deprecated aliases) and
+`0333fd97e` (functional checks script), 40 kHz bench config, programmed
+through the main tree's workspace. The JavaScope variants were built with
+`UZ_LOGGING_PATH` set to JavaScope locally (not committed). At the end, A
+(`4471aed80` + bench config) went back onto the board and into the main
+tree's workspace.
+
+**Functional checks** (`tools/xcp_test/xcp_functional_checks.py`, TEST_PLAN
+3f): 41 of 41 on the XCP build. With `UZ_XCP_READ_ONLY 1` and `--read-only`:
+38 of 38. `--read-only` against the writable build fails exactly the 4 write
+checks (exit 1); an ELF with the old names exits with 2; with the budget
+raised to 60000 through XCP the budget check is skipped and 39 of 39 pass.
+The read at address 0 is refused by the engine (null MTA pointer), not by
+the gate: the ATCM from `0x0` is readable.
+
+**Final build** of the branch state (clean build; .text and .data identical
+to the builds tested above): functional checks 41 of 41. `xcp_poll.py
+--stress --stress-bytes 938 --daq-seconds 60`: in the first run one
+datagram was missing out of 2.4 M with every UZ loss counter at 0 and
+`sendto_dropped` 0, so it was lost on the wire or in the PC (exit 2); two
+repeats passed with no gap.
+
+**JavaScope** (no hardware run since the OCM map changed on 2026-11-27):
+- Boot: the A53 prints `Connect JavaScope GUI to 192.168.1.233:1000`, the
+  R5 passes the start-up handshake (now in bank 0), no mismatch warning.
+- Test client (session script, speaks the GUI protocol of
+  `javascope/test_server.py`: frames of 1324 bytes, commands of 8 bytes),
+  channels selected like the GUI: ch1 lifecheck, ch2 ISR period, ch3 ISR
+  run time. 10 min: 24,000,285 samples = 40,000 per second, lifecheck +1
+  from every sample to the next (0 gaps, 0 repeats; this also checks the new
+  `JavaScope_update_lifecheck()`), period 25.000 us (24.72 to 25.27), run
+  time 15.68 us median (max 16.63), all 17 slow-data IDs, uptime rising.
+  Commands: ch4 switched to lifecheck and back to zero (visible after the
+  frames already buffered), STOP harmless, the stream goes on.
+- Accelerator mode (`USE_A53_AS_ACCELERATOR_FOR_R5_ISR TRUE`, local): the
+  user data goes R5 -> `0xFFFD0000` -> A53 -> `0xFFFD8000` ->
+  `Global_Data.av.slowDataCounter` (read over JTAG with the R5 halted for a
+  moment, 8 samples: always one behind `js_cnt_slowData`, as the code
+  intends; one sample caught the A53 before its answer). JavaScope 30 s
+  passed; the ISR waits for the A53: 18.78 us median (+3.1 us), max 22.65 us.
+- Logging-path handshake: R5 XCP + A53 JavaScope prints `APU: Warning:
+  logging path mismatch - APU built for JavaScope, RPU built for XCP.` and
+  the rebuild hint; the other way round `APU built for XCP, RPU built for
+  JavaScope`. Both boot.
+- The JavaScope build still links the XCP code: on the R5 about 17 KB code
+  and 8 KB bss of the engine and `uz/uz_xcp` (no file is guarded by
+  `UZ_XCP_ENABLE`), on the A53 6.8 KB of the gateway. Never called
+  (IMPROVEMENTS 5).
+- Tool quirks: the Vitis `armr5-none-eabi-gdb.exe` wrapper passes its
+  arguments through cmd, so a `&` in `-ex` splits the command (use `-x` with
+  a command file). An xsct script that fails between `stop` and `con`
+  leaves the R5 halted (`Already stopped` on the next `stop`).
+
 ## Bench run 2026-11-27/28: ISR load of the XCP code (variants, not merged)
 
 Question: what do the diagnostics of the XCP code cost in `ISR_Control`, and

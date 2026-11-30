@@ -151,8 +151,12 @@
         "title": "ultrazohm-extension: Select serial local echo"
       },
       {
-        "command": "ultrazohm.cpldLaunch",
-        "title": "ultrazohm-extension: Launch CPLD Programmer"
+        "command": "ultrazohm.cpldOpen",
+        "title": "ultrazohm-extension: Open CPLD Programmer"
+      },
+      {
+        "command": "ultrazohm.cpldStandalone",
+        "title": "ultrazohm-extension: Open standalone CPLD app"
       },
       {
         "command": "ultrazohm.cpldDrivers",
@@ -356,7 +360,7 @@
           ],
           "default": "stable",
           "scope": "resource",
-          "description": "CPLD application package channel, independent of DataViewer and firmware selection in the GUI. Select prerelease for this prototype; a stable application is not yet available."
+          "description": "CPLD application package channel (ultrazohm-cpld-user >=0.6.0.dev0,<1), independent of DataViewer and firmware selection in the programmer. Only prereleases exist so far; select prerelease."
         }
       }
     },
@@ -423,7 +427,7 @@
     ]
   },
   "scripts": {
-    "check": "node --check extension.js && node --check tools.js && node --check service.js && node --check cli-capabilities.js && node --check runtime-env.js && node --check vitis-env.js && node --check debug-tools.js && node --check debug-controller.js && node --check debug-rsp.js && node --check serial-controller.js && node --check serial-tools.js",
+    "check": "node --check extension.js && node --check cpld-host.js && node --check cpld-tools.js && node --check lock-holder.js && node --check tools.js && node --check service.js && node --check cli-capabilities.js && node --check runtime-env.js && node --check vitis-env.js && node --check debug-tools.js && node --check debug-controller.js && node --check debug-rsp.js && node --check serial-controller.js && node --check serial-tools.js",
     "test": "node --test test/*.test.js",
     "package": "vsce package --no-dependencies",
     "bundle:launcher": "node tools/bundle-launcher.js",

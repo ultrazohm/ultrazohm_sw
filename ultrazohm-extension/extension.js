@@ -10,9 +10,14 @@ const { bridge } = require('./debug-tools');
 const { controller } = require('./debug-controller');
 const { readHelp } = require('./cli-capabilities');
 const { activateSerial } = require('./serial-controller');
+const { createCpldHost } = require('./cpld-host');
+const { CPLD_REQUIREMENT, uvArgs } = require('./cpld-tools');
+const { holdLock } = require('./lock-holder');
 
 const actions = {
-  cpldLaunch: { label: 'Launch CPLD Programmer', name: 'UltraZohm CPLD Programmer', group: 'cpld', icon: 'circuit-board' },
+  // cpldOpen is an editor tab (no task); cpldStandalone runs the Tk application.
+  cpldOpen: { label: 'Open CPLD Programmer', name: 'UltraZohm CPLD Programmer', group: 'cpld', icon: 'circuit-board', panel: true },
+  cpldStandalone: { label: 'Open standalone CPLD app', name: 'UltraZohm CPLD Standalone', group: 'cpld', icon: 'link-external' },
   cpldDrivers: { label: 'Setup CPLD USB Access', name: 'UltraZohm CPLD USB Setup', group: 'cpld', icon: 'plug' },
   cpldCheck: { label: 'Check CPLD Installation', name: 'UltraZohm CPLD Check', group: 'cpld', icon: 'checklist' },
   updatePackages: { label: 'Update Python packages', name: 'UltraZohm Update Python Packages', group: 'packages', icon: 'cloud-download' },
@@ -37,7 +42,8 @@ function activate(context) {
   context.subscriptions.push(debugOutput);
   const logDebug = message => debugOutput.appendLine(`${new Date().toISOString()} ${message}`);
   const changed = new vscode.EventEmitter();
-  const debuggerControl = controller(context, () => changed.fire());
+  let hardwareLock, hardwareUsers = 0; // Shared uz_cpld hardware lock held for Flash/Debug; see withHardware.
+  const debuggerControl = controller(context, () => { changed.fire(); releaseHardware(); });
   let watcher;
   let settingsCache;
   const config = () => vscode.workspace.getConfiguration('ultrazohm', vscode.workspace.workspaceFolders?.[0]?.uri);
@@ -46,6 +52,38 @@ function activate(context) {
   const visible = () => config().get('dataviewer.terminal', 'visible') !== 'hidden';
   const launcherSource = () => config().get('launcher.source', 'bundled');
   const endpoint = () => config().get('cli.endpoint', '127.0.0.1:19740');
+  const pendingGroup = group => [...pending.keys()].some(key => key.endsWith('\0' + group));
+  const taskGroup = group => vscode.tasks.taskExecutions.some(e => e.task.definition.type === 'ultrazohm' && e.task.definition.action === group);
+  const hardwareTask = () => vscode.tasks.taskExecutions.some(e => e.task.definition.type === 'ultrazohm' && ['flash', 'debug'].includes(e.task.definition.operation));
+  function privateRuntime(inherited = process.env) {
+    const base = path.join(context.extensionPath, 'runtime');
+    const runtime = JSON.parse(fs.readFileSync(path.join(base, 'manifest.json'), 'utf8'));
+    if (runtime.platform !== process.platform || runtime.arch !== process.arch) throw new Error('Install the VSIX for this OS and architecture.');
+    const storage = context.globalStorageUri.fsPath;
+    fs.mkdirSync(path.join(storage, 'tmp'), { recursive: true });
+    fs.mkdirSync(path.join(storage, 'shell'), { recursive: true });
+    const env = environment(base, storage, inherited);
+    env.UZ_BUNDLED_PYTHON = path.join(base, runtime.python);
+    env.UZ_PRIVATE_SHELL_DIR = path.join(storage, 'shell');
+    return { base, storage, env, python: env.UZ_BUNDLED_PYTHON, uv: path.join(base, 'bin', process.platform === 'win32' ? 'uv.exe' : 'uv') };
+  }
+  // Flash UZ, Debug and attached debuggers hold uz_cpld's shared hardware lock so
+  // CPLD programmers in other windows or outside VS Code cannot interleave.
+  async function withHardware(env, fn) {
+    hardwareUsers++;
+    try {
+      if (!hardwareLock) {
+        const lock = await holdLock(env.UZ_BUNDLED_PYTHON, ['-I', '-B', path.join(context.extensionPath, 'hardware-lock.py')],
+          { cwd: context.globalStorageUri.fsPath, env, log: logDebug, busy: 'UltraZohm hardware is in use by a CPLD programmer operation.' });
+        if (hardwareLock) lock.release(); else hardwareLock = lock;
+        hardwareLock.onLost(() => { hardwareLock = undefined; });
+      }
+      return await fn();
+    } finally { hardwareUsers--; releaseHardware(); }
+  }
+  function releaseHardware() {
+    if (hardwareLock && !hardwareUsers && !debuggerControl.active() && !hardwareTask()) { hardwareLock.release(); hardwareLock = undefined; }
+  }
   function requireLocal() {
     if (!vscode.workspace.isTrusted || vscode.env.remoteName || !['linux', 'win32'].includes(process.platform)) {
       throw new Error('Use a trusted local VS Code window on Linux or Windows.');
@@ -168,9 +206,9 @@ function activate(context) {
             command: { command: 'ultrazohm.terminal', title: 'Select terminal visibility' } },
         ];
         if (section === 'cpld') return [
-          { label: 'Application channel: ' + cpldChannel(), tooltip: 'Select prerelease for this prototype. Firmware stable/testing is selected separately inside the GUI.',
+          { label: 'Application channel: ' + cpldChannel(), tooltip: `Package ${CPLD_REQUIREMENT}. Only prereleases exist so far; select prerelease. Firmware stable/testing is selected separately inside the programmer.`,
             command: { command: 'ultrazohm.cpldChannel', title: 'Select CPLD application channel' } },
-          ...['cpldLaunch', 'cpldDrivers', 'cpldCheck'].map(key => {
+          ...['cpldOpen', 'cpldStandalone', 'cpldDrivers', 'cpldCheck'].map(key => {
             try { launchContext(key); return row(key); } catch (error) { return row(key, error.message); }
           }),
         ];
@@ -193,7 +231,30 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(watchRoot), vscode.workspace.onDidChangeWorkspaceFolders(watchRoot),
     vscode.workspace.onDidGrantWorkspaceTrust(watchRoot),
     vscode.window.onDidChangeWindowState(state => { if (state.focused) refresh(); }),
-    vscode.tasks.onDidEndTask(refresh), { dispose: () => watcher?.dispose() });
+    vscode.tasks.onDidEndTask(() => { releaseHardware(); refresh(); }), { dispose: () => { watcher?.dispose(); hardwareLock?.release(); } });
+  const cpldHost = createCpldHost(context, {
+    runtime: () => privateRuntime(),
+    channel: () => cpldChannel(),
+    changed: refresh,
+    standaloneActive: () => pendingGroup('cpld') || taskGroup('cpld'),
+    // Tab hardware jobs (scan, identify, execute): the uz_cpld worker takes the
+    // shared hardware lock itself; this adds the in-window reservations.
+    reserve: async () => {
+      for (const address of unconfirmedFirmware) {
+        if (await portInUse(address)) throw new Error('A Flash/Debug monitor ended without confirming completion. Wait for its firmware job to finish, then close the CLI service.');
+        unconfirmedFirmware.delete(address);
+      }
+      if (debuggerControl.active() || pendingGroup('firmware') || taskGroup('firmware') || taskGroup('debugserver') || hardwareLock) {
+        throw new Error('CPLD needs exclusive hardware access. Finish Vitis tasks and disconnect debugger sessions; close the UltraZohm Hardware Server task before retrying.');
+      }
+      if (pendingGroup('cpld') || taskGroup('cpld')) throw new Error('Close the CPLD USB Setup or Check task first.');
+    },
+  });
+  command('cpldOpen', async () => {
+    requireLocal();
+    if (pending.has('packages') || taskGroup('packages')) throw new Error('Wait for Update Python packages to finish.');
+    await cpldHost.open();
+  });
   command('refresh', () => { settingsCache = undefined; refresh(); });
   command('repository', async () => {
     requireLocal();
@@ -257,7 +318,7 @@ function activate(context) {
     const value = await vscode.window.showQuickPick(['visible', 'hidden'], { placeHolder: 'DataViewer terminal visibility' });
     if (value) await update('dataviewer.terminal', value);
   });
-  for (const [key, action] of Object.entries(actions)) command(key, async () => {
+  for (const [key, action] of Object.entries(actions)) if (!action.panel) command(key, async () => {
     const { root, cwd, launcherRoot, source, scope } = launchContext(key);
     const isCpld = action.group === 'cpld';
     const identity = root || (isCpld ? cwd : '');
@@ -272,6 +333,10 @@ function activate(context) {
     if (key === 'updatePackages' && (pending.size || vscode.tasks.taskExecutions.some(e => e.task.definition.type === 'ultrazohm'))) {
       throw new Error('Close running UltraZohm tasks before updating Python packages.');
     }
+    // Never replace the package environment that an open CPLD tab or its worker uses.
+    if (key === 'updatePackages') cpldHost.invalidate();
+    if (key === 'cpldStandalone' && cpldHost.sessionActive()) throw new Error('Close the CPLD Programmer tab before opening the standalone app.');
+    if (isCpld && cpldHost.hardwareActive()) throw new Error('Wait for the CPLD Programmer operation to finish.');
     if (key !== 'updatePackages' && (pending.has('packages') || packageTask)) {
       throw new Error('Wait for Update Python packages to finish before launching another UltraZohm task.');
     }
@@ -280,13 +345,14 @@ function activate(context) {
     }
     // Reserve synchronously before any runtime preparation or confirmation awaits.
     // Hardware is shared across repositories in this VS Code window.
-    const pendingGroup = group => [...pending.keys()].some(key => key.endsWith('\0' + group));
-    const taskGroup = group => vscode.tasks.taskExecutions.some(e => e.task.definition.type === 'ultrazohm' && e.task.definition.action === group);
     if (isCpld && (debuggerControl.active() || pendingGroup('firmware') || taskGroup('firmware') || taskGroup('debugserver'))) {
       throw new Error('CPLD needs exclusive hardware access. Finish Vitis tasks and disconnect debugger sessions; close the UltraZohm Hardware Server task before retrying.');
     }
+    if (['flash', 'debug', 'attach'].includes(key) && cpldHost.hardwareActive()) {
+      throw new Error('Wait for the CPLD Programmer operation to finish before flashing or debugging.');
+    }
     if (['flash', 'debug', 'attach'].includes(key) && (pendingGroup('cpld') || taskGroup('cpld'))) {
-      throw new Error('Close the CPLD Programmer, USB Setup or Check task before flashing or debugging. The CPLD GUI reserves hardware for its entire lifetime.');
+      throw new Error('Close the standalone CPLD app, USB Setup or Check task before flashing or debugging. The standalone CPLD app reserves hardware for its entire lifetime.');
     }
     if (isCpld && (pendingGroup('cpld') || taskGroup('cpld'))) {
       throw new Error('Close the existing CPLD task before starting another CPLD operation in this window.');
@@ -305,17 +371,10 @@ function activate(context) {
       if (xsct.script && xsct.reason && (key === 'cli' || action.group === 'firmware')) throw new Error(xsct.reason);
       if (xsct.script && xsct.path && root) saveXsct(root, xsct.path);
       if (action.group === 'firmware' && !xsct.path) throw new Error(xsct.reason);
-      const base = path.join(context.extensionPath, 'runtime');
-      const runtime = JSON.parse(fs.readFileSync(path.join(base, 'manifest.json'), 'utf8'));
-      if (runtime.platform !== process.platform || runtime.arch !== process.arch) throw new Error('Install the VSIX for this OS and architecture.');
-      const storage = context.globalStorageUri.fsPath;
-      fs.mkdirSync(path.join(storage, 'tmp'), { recursive: true });
-      fs.mkdirSync(path.join(storage, 'shell'), { recursive: true });
-      const env = environment(base, storage, xsct.env || process.env);
-      env.UZ_BUNDLED_PYTHON = path.join(base, runtime.python);
-      env.UZ_PRIVATE_SHELL_DIR = path.join(storage, 'shell');
+      const { storage, env, uv } = privateRuntime(xsct.env || process.env);
       const windows = process.platform === 'win32';
-      const executable = key === 'updatePackages' || isCpld ? env.UZ_BUNDLED_PYTHON : windows ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/bash';
+      const usesUv = ['flash', 'debug', 'cpldStandalone', 'cpldDrivers'].includes(key);
+      const executable = usesUv ? uv : key === 'updatePackages' || isCpld ? env.UZ_BUNDLED_PYTHON : windows ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/bash';
       const launcher = path.join(launcherRoot, windows ? 'uz.ps1' : 'uz');
       const invoke = args => windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launcher, ...args] : [launcher, ...args];
       if (xsct.path) {
@@ -326,7 +385,7 @@ function activate(context) {
       if (key === 'debug' || key === 'attach') debugTools = await debuggerControl.prepare(xsct, config());
       if (key === 'attach') {
         const choice = await vscode.window.showWarningMessage('Attach to UltraZohm?', { modal: true, detail: 'Connect debuggers to R5 and A53 without building or programming. The cores may pause. Use the ELF files from the exact firmware currently running on the board. Stop acquisition first and use a safe hardware state.' }, 'Attach');
-        if (choice === 'Attach') await attachDebugger(false);
+        if (choice === 'Attach') await withHardware(env, () => attachDebugger(false));
         return;
       }
       async function attachDebugger(atMain) {
@@ -349,13 +408,13 @@ function activate(context) {
       }
       let args;
       if (key === 'updatePackages') args = ['-B', path.join(context.extensionPath, 'update-packages.py'),
-        '--uv', path.join(base, 'bin', windows ? 'uv.exe' : 'uv'), '--channel', selected,
-        '--requirements', path.join(launcherRoot, 'requirements.txt'), '--cpld-channel', cpldChannel()];
+        '--uv', uv, '--channel', selected,
+        '--requirements', path.join(launcherRoot, 'requirements.txt'), '--cpld-channel', cpldChannel(), '--cpld-spec', CPLD_REQUIREMENT];
       else if (isCpld) {
         if (key === 'cpldDrivers') vscode.window.showInformationMessage('CPLD USB setup is usually needed once. Follow the terminal prompts for sudo on Linux or elevation on Windows. Reconnect USB afterward on Linux.');
         args = key === 'cpldCheck'
-          ? ['-B', path.join(context.extensionPath, 'cpld-check.py'), '--uv', path.join(base, 'bin', windows ? 'uv.exe' : 'uv'), '--channel', selected]
-          : ['-B', path.join(launcherRoot, 'uz.py'), 'cpld', selected, '--', key === 'cpldLaunch' ? 'programmer_gui' : 'setup_drivers'];
+          ? ['-B', path.join(context.extensionPath, 'cpld-check.py'), '--uv', uv, '--channel', selected, '--spec', CPLD_REQUIREMENT]
+          : uvArgs(selected, key === 'cpldStandalone' ? 'programmer_gui' : 'setup_drivers');
       }
       else if (key === 'launch') args = ['dataviewer', selected, '--', 'gui', ...(root ? ['--live-repo', root] : [])];
       else if (key === 'venv') args = ['venv', selected];
@@ -390,7 +449,7 @@ function activate(context) {
       const firmwareRun = ['flash', 'debug'].includes(key) ? randomUUID() : undefined;
       const debugRun = key === 'debug' ? firmwareRun : undefined;
       const task = new vscode.Task({ ...(debugRun ? { debugRun } : {}), ...(firmwareRun ? { firmwareRun } : {}), type: 'ultrazohm', action: action.group, operation: key, repository: identity, launcherSource: source, ...(debugBridge ? { debugBridge: debugBridge.config, cliEndpoint: endpoint(), debugXsct: xsct.path } : {}) }, scope,
-        action.name, 'UltraZohm', new vscode.ProcessExecution(key === 'flash' || key === 'debug' ? path.join(base, 'bin', windows ? 'uv.exe' : 'uv') : executable, invocation, { cwd, env }), []);
+        action.name, 'UltraZohm', new vscode.ProcessExecution(executable, invocation, { cwd, env }), []);
       task.presentationOptions = { reveal: show ? vscode.TaskRevealKind.Always : vscode.TaskRevealKind.Never,
         focus: show, panel: vscode.TaskPanelKind.Dedicated, close: false };
       let firmwareListener;
@@ -410,7 +469,7 @@ function activate(context) {
         const listener = vscode.tasks.onDidEndTaskProcess(event => {
           if (event.execution.task.definition.cpldRun !== runId) return;
           listener.dispose();
-          if (event.exitCode !== 0 && event.exitCode !== undefined) vscode.window.showErrorMessage(`UltraZohm: ${action.label} failed (exit ${event.exitCode}). See its terminal for details. Check network access and the CPLD application channel; this prototype requires prerelease.`);
+          if (event.exitCode !== 0 && event.exitCode !== undefined) vscode.window.showErrorMessage(`UltraZohm: ${action.label} failed (exit ${event.exitCode}). See its terminal for details. Check network access and the CPLD application channel (only prereleases exist so far). Exit 3 means another programmer already holds the workspace or hardware.`);
         });
         context.subscriptions.push(listener);
         try { await vscode.tasks.executeTask(task); } catch (error) { listener.dispose(); throw error; }
@@ -430,16 +489,16 @@ function activate(context) {
             return;
           }
           pending.set(token, action.name);
-          try { await attachDebugger(true); }
+          try { await withHardware(env, () => attachDebugger(true)); }
           catch (error) { logDebug(error.stack || error.message); debugOutput.show(true); vscode.window.showErrorMessage('UltraZohm: ' + error.message); }
           finally { pending.delete(token); refresh(); }
         });
         context.subscriptions.push(listener);
-        try { await vscode.tasks.executeTask(task); } catch (error) {
+        try { await withHardware(env, () => vscode.tasks.executeTask(task)); } catch (error) {
           listener.dispose(); firmwareListener?.dispose(); unconfirmedFirmware.delete(hardwareEndpoint); throw error;
         }
       } else {
-        try { await vscode.tasks.executeTask(task); } catch (error) {
+        try { await (key === 'flash' ? withHardware(env, () => vscode.tasks.executeTask(task)) : vscode.tasks.executeTask(task)); } catch (error) {
           firmwareListener?.dispose();
           if (firmwareRun) unconfirmedFirmware.delete(hardwareEndpoint);
           throw error;

@@ -8,7 +8,7 @@ function setup(mode = 'visible') {
   const settings = { 'launcher.source': 'local', 'dataviewer.channel': 'prerelease', 'dataviewer.terminal': mode };
   const commands = {}, errors = [], events = { providers: {} }, updates = [], saved = [];
   const folder = { uri: { scheme: 'file', fsPath: '/checkout with spaces' } };
-  const state = { confirmation: undefined, confirmations: [], capabilities: { local: true, xsct: true, repo: true }, xsct: { reason: 'XSCT not found' }, occupied: false, debugActive: false, attaches: [], picked: undefined, quickPick: 'hidden', validRoots: new Set(['/checkout with spaces', '/selected uz']) };
+  const state = { cpld: { opened: 0, session: false, hardware: false, deps: null }, locks: [], lockBusy: false, confirmation: undefined, confirmations: [], capabilities: { local: true, xsct: true, repo: true }, xsct: { reason: 'XSCT not found' }, occupied: false, debugActive: false, attaches: [], picked: undefined, quickPick: 'hidden', validRoots: new Set(['/checkout with spaces', '/selected uz']) };
   let reveals = 0;
   const disposable = { dispose() {} };
   const watcher = { ...disposable, onDidCreate: () => disposable, onDidChange: () => disposable, onDidDelete: () => disposable };
@@ -44,7 +44,7 @@ function setup(mode = 'visible') {
       executeCommand: async (...args) => { events.executed = args; if (commands[args[0]]) return commands[args[0]](); },
     },
     tasks: {
-      registerTaskProvider: () => disposable, taskExecutions: [], onDidEndTask: () => disposable,
+      registerTaskProvider: () => disposable, taskExecutions: [], onDidEndTask: fn => { events.taskEndSimple = fn; return disposable; },
       onDidEndTaskProcess: fn => {
         const previous = events.taskEnd;
         events.taskEnd = async event => { if (previous) await previous(event); await fn(event); };
@@ -71,8 +71,17 @@ function setup(mode = 'visible') {
   const runtimeModule = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../runtime-env.js'), 'utf8'), { module: runtimeModule, require: () => path.posix });
   const exports = {};
+  const cpldHost = { createCpldHost: (_, deps) => { state.cpld.deps = deps; return {
+    open: async () => { state.cpld.opened++; },
+    invalidate: () => { if (state.cpld.session) throw new Error('Close the CPLD Programmer tab before updating packages.'); },
+    hardwareActive: () => state.cpld.hardware, sessionActive: () => state.cpld.session } } };
+  const lockHolder = { holdLock: async (command, args, options) => {
+    if (state.lockBusy) throw new Error(options.busy);
+    const lock = { command, args, released: false, release() { this.released = true; }, onLost() {} };
+    state.locks.push(lock); return lock;
+  } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../extension.js'), 'utf8'), {
-    exports, require: n => n === './serial-controller' ? { activateSerial() {} } : n === 'vscode' ? v : n === 'node:fs' ? mockFs : n === 'node:path' ? path.posix : n === './debug-controller' ? { controller: () => ({ active: () => state.debugActive, prepare: async () => ({}), attach: async options => state.attaches.push(options) }) } : n === './debug-tools' ? { bridge: () => ({ launcher: '/private/debug/xsct', config: '/private/debug/bridge.json' }) } : n === './vitis-env' ? { settingsEnvironment: async () => ({ PATH: '/Vitis/bin', XILINX_VITIS: '/Vitis', UV_CACHE_DIR: '/bad-cache' }) } : n === './runtime-env' ? runtimeModule.exports : n === './tools' ? tools : n === './cli-capabilities' ? { readHelp: async () => state.capabilities } : n === './service' ? { portInUse: async () => state.occupied } : require(n),
+    exports, require: n => n === './serial-controller' ? { activateSerial() {} } : n === './cpld-host' ? cpldHost : n === './lock-holder' ? lockHolder : n === './cpld-tools' ? require('../cpld-tools') : n === 'vscode' ? v : n === 'node:fs' ? mockFs : n === 'node:path' ? path.posix : n === './debug-controller' ? { controller: () => ({ active: () => state.debugActive, prepare: async () => ({}), attach: async options => state.attaches.push(options) }) } : n === './debug-tools' ? { bridge: () => ({ launcher: '/private/debug/xsct', config: '/private/debug/bridge.json' }) } : n === './vitis-env' ? { settingsEnvironment: async () => ({ PATH: '/Vitis/bin', XILINX_VITIS: '/Vitis', UV_CACHE_DIR: '/bad-cache' }) } : n === './runtime-env' ? runtimeModule.exports : n === './tools' ? tools : n === './cli-capabilities' ? { readHelp: async () => state.capabilities } : n === './service' ? { portInUse: async () => state.occupied } : require(n),
     process: { platform: 'linux', arch: 'x64', env: { PATH: '/usr/bin' } },
   });
   exports.activate({ subscriptions: [], extensionPath: '/extension', globalStorageUri: { fsPath: '/private' } });
@@ -268,7 +277,7 @@ test('Setup package update uses private tooling, selected requirements and visib
   assert.equal(s.tasks().length, 1);
   const task = s.tasks()[0];
   assert.equal(task.execution.command, '/extension/runtime/python/bin/python3');
-  assert.deepEqual(Array.from(task.execution.args), ['-B', '/extension/update-packages.py', '--uv', '/extension/runtime/bin/uv', '--channel', 'stable', '--requirements', '/extension/launcher/requirements.txt', '--cpld-channel', 'stable']);
+  assert.deepEqual(Array.from(task.execution.args), ['-B', '/extension/update-packages.py', '--uv', '/extension/runtime/bin/uv', '--channel', 'stable', '--requirements', '/extension/launcher/requirements.txt', '--cpld-channel', 'stable', '--cpld-spec', 'ultrazohm-cpld-user>=0.6.0.dev0,<1']);
   assert.equal(task.execution.options.env.UV_CACHE_DIR, '/private/cache');
   assert.equal(task.presentationOptions.reveal, 1);
   assert(s.reveals() > 0);
@@ -345,13 +354,13 @@ test('CPLD uses bundled launcher and private runtime independently of local chec
   s.settings['cpld.channel'] = 'prerelease';
   s.settings['dataviewer.channel'] = 'stable';
   s.settings['vitis.settingsScript'] = '/unusable/settings64.sh';
-  await Promise.all([s.run('cpldLaunch'), s.run('cpldLaunch')]);
-  await s.run('cpldLaunch');
+  await Promise.all([s.run('cpldStandalone'), s.run('cpldStandalone')]);
+  await s.run('cpldStandalone');
   assert.deepEqual(s.errors, []);
   assert.equal(s.tasks().length, 1);
   const task = s.tasks()[0];
-  assert.equal(task.execution.command, '/extension/runtime/python/bin/python3');
-  assert.deepEqual(Array.from(task.execution.args), ['-B', '/extension/launcher/uz.py', 'cpld', 'prerelease', '--', 'programmer_gui']);
+  assert.equal(task.execution.command, '/extension/runtime/bin/uv');
+  assert.deepEqual(Array.from(task.execution.args), ['tool', 'run', '--isolated', '--python', '3.12', '--prerelease', 'allow', '--from', 'ultrazohm-cpld-user>=0.6.0.dev0,<1', 'ultrazohm-cpld-user', 'programmer_gui']);
   assert.equal(task.execution.options.env.UV_CACHE_DIR, '/private/cache');
   assert.equal(task.execution.options.env.XILINX_VITIS, undefined);
   assert.equal(task.execution.options.cwd, '/ordinary folder');
@@ -360,37 +369,39 @@ test('CPLD uses bundled launcher and private runtime independently of local chec
   assert.match(s.errors.at(-1), /Close the existing CPLD/);
   assert.equal(s.tasks().length, 1);
   await s.events.taskEnd({ execution: { task }, exitCode: 1 });
-  assert.match(s.errors.at(-1), /requires prerelease/);
+  assert.match(s.errors.at(-1), /only prereleases exist/);
 });
 
 test('CPLD diagnostics and USB setup always show terminals, preserve channels and reject remote windows', async () => {
   const s = setup('hidden');
   await s.run('cpldCheck');
-  assert(s.tasks()[0].execution.args.includes('/extension/cpld-check.py'));
-  assert.equal(s.tasks()[0].execution.args.at(-1), 'stable');
+  const check = Array.from(s.tasks()[0].execution.args);
+  assert(check.includes('/extension/cpld-check.py'));
+  assert.equal(check[check.indexOf('--channel') + 1], 'stable');
+  assert.equal(check[check.indexOf('--spec') + 1], 'ultrazohm-cpld-user>=0.6.0.dev0,<1');
   s.v.tasks.taskExecutions = [];
   await s.run('cpldDrivers');
   assert.equal(s.tasks()[0].execution.args.at(-1), 'setup_drivers');
   assert.equal(s.tasks()[0].presentationOptions.reveal, 1);
   s.v.tasks.taskExecutions = []; s.v.env.remoteName = 'ssh-remote';
-  await s.run('cpldLaunch');
+  await s.run('cpldStandalone');
   assert.equal(s.tasks().length, 0);
   assert.match(s.errors.at(-1), /trusted local/);
 });
 
 test('CPLD and Vitis hardware operations exclude each other including pending starts', async () => {
-  for (const cpld of ['cpldLaunch', 'cpldDrivers', 'cpldCheck']) {
+  for (const cpld of ['cpldStandalone', 'cpldDrivers', 'cpldCheck']) {
     const s = setup(); s.state.xsct = { path: '/Vitis/xsct' };
     await s.run(cpld);
     for (const key of ['flash', 'debug', 'attach']) await s.run(key);
     assert.equal(s.tasks().length, 1);
     assert.equal(s.errors.length, 3);
-    assert(s.errors.every(error => /Close the CPLD/.test(error)));
+    assert(s.errors.every(error => /Close the standalone CPLD app/.test(error)));
   }
   for (const action of ['firmware', 'debugserver']) {
     const s = setup();
     s.v.tasks.taskExecutions.push({ task: { definition: { type: 'ultrazohm', action, repository: '/another checkout' } } });
-    await s.run('cpldLaunch');
+    await s.run('cpldStandalone');
     assert.match(s.errors.at(-1), /exclusive hardware/);
   }
   const s = setup(); s.state.debugActive = true;
@@ -400,9 +411,9 @@ test('CPLD and Vitis hardware operations exclude each other including pending st
   let accept, opened; const ready = new Promise(resolve => opened = resolve);
   s.state.confirmation = () => new Promise(resolve => { accept = resolve; opened(); });
   const flashing = s.run('flash'); await ready;
-  await s.run('cpldLaunch'); assert.match(s.errors.at(-1), /exclusive hardware/);
+  await s.run('cpldStandalone'); assert.match(s.errors.at(-1), /exclusive hardware/);
   accept(undefined); await flashing;
-  await s.run('cpldLaunch'); assert.equal(s.tasks().length, 1);
+  await s.run('cpldStandalone'); assert.equal(s.tasks().length, 1);
 });
 
 test('CPLD channel selector and package update keep application channels independent', async () => {
@@ -423,11 +434,11 @@ test('cancelled firmware monitor keeps CPLD blocked while its service can still 
   await s.run('flash');
   await s.events.taskEnd({ execution: s.v.tasks.taskExecutions[0], exitCode: undefined });
   s.v.tasks.taskExecutions = [];
-  await s.run('cpldLaunch');
+  await s.run('cpldStandalone');
   assert.equal(s.tasks().length, 0);
   assert.match(s.errors.at(-1), /without confirming completion/);
   s.state.occupied = false;
-  await s.run('cpldLaunch'); assert.equal(s.tasks().length, 1);
+  await s.run('cpldStandalone'); assert.equal(s.tasks().length, 1);
 });
 
 test('successful firmware monitor releases CPLD reservation even while CLI remains listening', async () => {
@@ -436,6 +447,75 @@ test('successful firmware monitor releases CPLD reservation even while CLI remai
   await s.run('flash');
   await s.events.taskEnd({ execution: s.v.tasks.taskExecutions[0], exitCode: 0 });
   s.v.tasks.taskExecutions = [];
-  await s.run('cpldLaunch'); assert.equal(s.tasks().length, 1);
+  await s.run('cpldStandalone'); assert.equal(s.tasks().length, 1);
   assert.deepEqual(s.errors, []);
+});
+
+test('CPLD tab opens through the host and is excluded from package updates and the standalone app', async () => {
+  const s = setup();
+  const rows = await s.events.providers['ultrazohm.cpld'].getChildren();
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.slice(1).map(row => row.id))), ['cpldOpen', 'cpldStandalone', 'cpldDrivers', 'cpldCheck']);
+  await s.run('cpldOpen'); assert.equal(s.state.cpld.opened, 1);
+  s.state.cpld.session = true;
+  await s.run('cpldStandalone'); assert.match(s.errors.at(-1), /Close the CPLD Programmer tab/);
+  await s.run('updatePackages'); assert.match(s.errors.at(-1), /Close the CPLD Programmer tab before updating/);
+  assert.equal(s.tasks().length, 0);
+  s.state.cpld.session = false;
+  await s.run('cpldStandalone'); assert.equal(s.tasks().length, 1);
+  await s.run('cpldOpen'); assert.equal(s.state.cpld.opened, 2, 'the host itself refuses while standalone runs');
+  assert.equal(s.state.cpld.deps.standaloneActive(), true);
+  s.v.tasks.taskExecutions = [];
+  assert.equal(s.state.cpld.deps.standaloneActive(), false);
+  s.v.env.remoteName = 'ssh-remote';
+  await s.run('cpldOpen'); assert.equal(s.state.cpld.opened, 2); assert.match(s.errors.at(-1), /trusted local/);
+});
+
+test('CPLD tab hardware jobs and Flash/Debug/Attach exclude each other', async () => {
+  const s = setup(); s.state.xsct = { path: '/Vitis/xsct' };
+  s.state.cpld.hardware = true;
+  for (const key of ['flash', 'debug', 'attach', 'cpldDrivers', 'cpldStandalone']) await s.run(key);
+  assert.equal(s.tasks().length, 0);
+  assert(s.errors.slice(0, 3).every(error => /CPLD Programmer operation to finish/.test(error)));
+  s.state.cpld.hardware = false;
+  const reserve = s.state.cpld.deps.reserve;
+  await reserve();
+  s.state.debugActive = true; await assert.rejects(reserve(), /exclusive hardware/); s.state.debugActive = false;
+  for (const action of ['firmware', 'debugserver', 'cpld']) {
+    s.v.tasks.taskExecutions = [{ task: { definition: { type: 'ultrazohm', action } } }];
+    await assert.rejects(reserve(), action === 'cpld' ? /USB Setup or Check/ : /exclusive hardware/);
+  }
+  s.v.tasks.taskExecutions = [];
+  await reserve();
+});
+
+test('Flash holds the shared hardware lock until its task ends and fails cleanly when a CPLD operation owns it', async () => {
+  const s = setup(); s.state.xsct = { path: '/Vitis/xsct' };
+  s.state.capabilities = { noReconnect: true }; s.state.occupied = true; s.state.confirmation = 'Flash UZ';
+  s.state.lockBusy = true;
+  await s.run('flash');
+  assert.equal(s.tasks().length, 0);
+  assert.match(s.errors.at(-1), /in use by a CPLD programmer operation/);
+  s.state.lockBusy = false;
+  await s.run('flash');
+  assert.deepEqual(s.errors.slice(1), []);
+  assert.equal(s.tasks().length, 1);
+  const [lock] = s.state.locks;
+  assert.equal(lock.command, '/extension/runtime/python/bin/python3');
+  assert.deepEqual(Array.from(lock.args), ['-I', '-B', '/extension/hardware-lock.py']);
+  assert.equal(lock.released, false);
+  await s.events.taskEnd({ execution: s.v.tasks.taskExecutions[0], exitCode: 0 });
+  await assert.rejects(s.state.cpld.deps.reserve(), /exclusive hardware/);
+  s.v.tasks.taskExecutions = [];
+  s.events.taskEndSimple();
+  assert.equal(lock.released, true);
+  await s.state.cpld.deps.reserve();
+});
+
+test('Attach holds the hardware lock while debugger sessions are active', async () => {
+  const s = setup(); s.state.xsct = { path: '/Vitis/xsct' }; s.state.confirmation = 'Attach';
+  await s.run('attach');
+  assert.equal(s.state.attaches.length, 1);
+  assert.equal(s.state.locks.length, 1);
+  // The mocked attach does not activate sessions, so the lock is released afterwards.
+  assert.equal(s.state.locks[0].released, true);
 });

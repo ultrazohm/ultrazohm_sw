@@ -73,7 +73,7 @@ def inspect_archive(target, vsix, unpack):
             raise ValueError('Incorrect extension identity/version')
         if any(name.startswith(('extension/test/', 'extension/node_modules/', 'extension/tools/')) for name in names):
             raise ValueError('Development-only files leaked into VSIX')
-        required = ['extension/serial-terminal.py', 'extension/serial-controller.js', 'extension/serial-tools.js', 'extension/runtime/serial/serial/__init__.py', 'extension/runtime/licenses/pyserial-LICENSE.txt', 'extension/debug-adapter.py', 'extension/debug-controller.js', 'extension/debug-tools.js', 'extension/debug-rsp.js', 'extension/debug-main.tcl', 'extension/debug-xsct.py', 'extension/debug-server.py', 'extension/flash.py', 'extension/update-packages.py', 'extension/cpld-check.py', 'extension/launcher/uz.py', 'extension/launcher/requirements.txt', 'extension/runtime/licenses/LICENSE.cpython.txt', 'extension/runtime/licenses/uv-LICENSE-MIT.txt']
+        required = ['extension/serial-terminal.py', 'extension/serial-controller.js', 'extension/serial-tools.js', 'extension/runtime/serial/serial/__init__.py', 'extension/runtime/licenses/pyserial-LICENSE.txt', 'extension/debug-adapter.py', 'extension/debug-controller.js', 'extension/debug-tools.js', 'extension/debug-rsp.js', 'extension/debug-main.tcl', 'extension/debug-xsct.py', 'extension/debug-server.py', 'extension/flash.py', 'extension/update-packages.py', 'extension/cpld-check.py', 'extension/cpld-host.js', 'extension/cpld-tools.js', 'extension/lock-holder.js', 'extension/hardware-lock.py', 'extension/launcher/uz.py', 'extension/launcher/requirements.txt', 'extension/runtime/licenses/LICENSE.cpython.txt', 'extension/runtime/licenses/uv-LICENSE-MIT.txt']
         if any(name not in names for name in required):
             raise ValueError('Runtime, launcher or license files missing')
         for member in archive.infolist():
@@ -90,6 +90,36 @@ def inspect_archive(target, vsix, unpack):
     if bundled['target'] != target or bundled['sources'] != lock['targets'][target] or bundled.get('pyserial') != lock['pyserial']:
         raise ValueError('Runtime does not match lock')
     return extension, bundled
+
+
+def cpld_contract(uv, extension, storage, run, env):
+    """Check the newest compatible published CPLD application against the VS Code tab contract.
+
+    Always uses prereleases: no stable ultrazohm-cpld-user exists yet.
+    """
+    requirement = re.search(r"const CPLD_REQUIREMENT = '([^']+)';", (extension / 'cpld-tools.js').read_text()).group(1)
+    cpld = [uv, 'tool', 'run', '--isolated', '--python', '3.12', '--prerelease', 'allow', '--from', requirement, 'ultrazohm-cpld-user']
+    run([*cpld, 'doctor'])
+    run([*cpld, 'programmer_gui', '--check'])
+    info = json.loads(run([*cpld, 'programmer_web', '--describe']).splitlines()[-1])
+    if (info['host_protocol'], info['worker_protocol']) != (1, 1):
+        raise ValueError(f'Published CPLD application uses unsupported protocols: {info}')
+    if not (Path(info['asset_root']) / info['entry']).is_file():
+        raise ValueError('Published CPLD application lacks its web frontend')
+    workspace = storage / 'cpld-workspace'
+    envelope = {'version': 1, 'id': 'release-check', 'request': {'action': 'load', 'workspace': str(workspace)}}
+    demo = subprocess.run(info['demo_worker_command'], input=json.dumps(envelope), capture_output=True, text=True,
+                          cwd=info['command_cwd'], env=env, timeout=120)
+    messages = [json.loads(line) for line in demo.stdout.splitlines() if line.strip()]
+    if demo.returncode or not messages or messages[-1].get('type') != 'result' or not messages[-1].get('ok'):
+        raise ValueError(f'CPLD demo worker failed: {demo.stdout}{demo.stderr}')
+    if info.get('session_lock_command'):
+        held = subprocess.run([*info['session_lock_command'], '--session', str(workspace)], input='', capture_output=True,
+                              text=True, cwd=info['command_cwd'], env=env, timeout=120)
+        if held.returncode or json.loads(held.stdout) != {'locked': True}:
+            raise ValueError(f'CPLD session lock helper failed: {held.stdout}{held.stderr}')
+    print(f"CPLD application {info['application_version']} satisfies {requirement} and VS Code protocol 1", flush=True)
+    return info['application_version']
 
 
 def verify(target, vsix, unpack, channel):
@@ -140,7 +170,8 @@ def verify(target, vsix, unpack, channel):
                 '--with-requirements', launcher / 'requirements.txt', '--from', 'ultrazohm-dataviewer', 'python', '-c',
                 'import json,matplotlib; from importlib.metadata import version; print(json.dumps({p:version(p) for p in ["ultrazohm-cli","ultrazohm-dataviewer","matplotlib"]}))'])
             resolved = json.loads(result)
-    receipt = {**info, 'target': target, 'file': vsix.name, 'sha256': digest(vsix), 'bytes': vsix.stat().st_size,
+            resolved['ultrazohm-cpld-user'] = cpld_contract(uv, extension, storage, run, env)
+    receipt ={**info, 'target': target, 'file': vsix.name, 'sha256': digest(vsix), 'bytes': vsix.stat().st_size,
         'commit': os.environ.get('GITHUB_SHA') or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
         'builder_image': os.environ.get('UZ_BUILD_IMAGE'), 'runtime': bundled, 'tested_channel': channel, 'tested_packages': resolved}
     vsix.with_suffix('.json').write_text(json.dumps(receipt, indent=2) + '\n')

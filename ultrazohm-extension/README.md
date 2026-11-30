@@ -97,41 +97,64 @@ This is a text terminal using UTF-8, with local echo off by default. It forwards
 
 On first connection, a uniquely identified UltraZohm USB interface **02** (channel C, typically `/dev/ttyUSB2`) is selected automatically. Saved selections take precedence. Multiple adapters or missing interface metadata still require selection.
 
-## CPLD Programmer prototype (local builds only)
+## CPLD Programmer (prototype, local builds only)
 
-Open a trusted local folder on Linux x64 or Windows x64, then open **CPLD
-Programmer** in the UltraZohm sidebar. Select **Application channel → prerelease**
-(`ultrazohm.cpld.channel`) before launching; the published application currently
-requires prereleases. This setting is separate from the CLI/DataViewer package
-channel and from **stable/testing firmware** selection inside the CPLD GUI.
-Testing firmware requires a separate opt-in in that GUI.
+Open a trusted local folder on Linux x64 or Windows x64 and use the **CPLD
+Programmer** section of the UltraZohm sidebar. Select **Application channel →
+prerelease** (`ultrazohm.cpld.channel`) first: only prereleases of
+`ultrazohm-cpld-user` exist so far. This setting is separate from the
+CLI/DataViewer channel and from stable/testing firmware selection inside the
+programmer.
 
-- **Launch CPLD Programmer** opens the existing GUI from `ultrazohm-cpld-user`.
-- **Setup CPLD USB Access** runs `setup_drivers` using the same private runtime.
-  This is usually needed once. Its terminal stays visible for Linux sudo prompts
-  or Windows elevation. Reconnect USB afterward on Linux.
-- **Check CPLD Installation** runs `doctor` and `programmer_gui --check`, showing
-  both results in its terminal. Opening the GUI is a separate real Tk-window test.
-- **Update Python packages** also refreshes CPLD using its own application channel.
-  Select prerelease first; stable cannot resolve until a stable package exists.
+- **Open CPLD Programmer** opens the programmer in an editor tab. The extension
+  hosts the web frontend shipped with `ultrazohm-cpld-user` and runs one
+  programmer worker process per operation. Closing the tab does not stop a
+  running operation; reopening it reconnects.
+- **Open standalone CPLD app** starts the Tk application from the same package.
+  The tab and the standalone app are mutually exclusive for the default CPLD
+  workspace, including a standalone app started outside VS Code.
+- **Setup CPLD USB Access** runs `setup_drivers` in a terminal for Linux sudo
+  prompts or Windows elevation. Reconnect USB afterward on Linux. Driver setup
+  requested from the tab is refused with a pointer to this command.
+- **Check CPLD Installation** runs `doctor`, `programmer_gui --check` and
+  `programmer_web --describe` (tab protocol check).
+- **Update Python packages** also refreshes CPLD using its own channel. Close the
+  CPLD tab first; the extension never replaces an environment in use.
 
-CPLD always uses the extension's bundled launcher, uv and Python 3.12, even when
-other tools use local launcher scripts. It has its own isolated package environment
-and needs neither an UltraZohm checkout nor Vitis, Diamond or system Python. It uses
-the application's default persistent workspace; firmware, assignments and logs
-are not stored in the extension installation. No custom workspace override is
-exposed in this prototype.
+### Compatibility
 
-Repeated launch clicks reveal the existing task. Close the GUI before USB setup
-or diagnostics. CPLD tasks reserve hardware for their entire lifetime and block
-extension Flash UZ, Debug and Attach. Active Vitis tasks, debugger sessions and the
-extension Hardware Server task block CPLD launches. Close conflicting tasks
-explicitly; the extension never terminates them for you. Coordination is limited
-to this VS Code window and extension-managed tasks. A cancelled flash monitor
-can leave a service-owned programming job running: CPLD remains blocked until
-that CLI service exits. Wait for the job to finish, then close the service. This
-reservation is held in memory; do not reload VS Code to bypass it. Other windows or independently launched hardware tools must
-be coordinated manually. Remote/devcontainer windows remain unsupported.
+The extension accepts `ultrazohm-cpld-user>=0.6.0.dev0,<1`
+(`CPLD_REQUIREMENT` in `cpld-tools.js`; `update-packages.py` mirrors it). Minor
+and patch releases install through **Update Python packages** without a new
+extension release. uz_cpld raises the major version for incompatible changes to
+the CLI commands above, `--describe`, the host/worker protocols or the lock
+contract (uz_cpld `docs/programmer_web.rst`); this extension then needs a release
+with a new range. The tab also checks host and worker protocol 1 at runtime.
+Release verification (`tools/release.py verify`) checks the newest compatible
+published package against this contract.
+
+### Safety and hardware coordination
+
+- Programming always needs a reviewed plan: the tab prepares it, then the
+  extension shows a native confirmation with the plan and a safety reminder
+  (power stage off, safe system state) before Flash is written. Direct
+  `program` requests, workspace changes and unknown request fields from the
+  frontend are rejected.
+- Hardware ownership uses an OS file lock shared with uz_cpld
+  (`<user data>/uz_cpld/locks/uz-hardware.lock`). uz_cpld takes it for each
+  scan, identify, programming and driver setup, whichever client starts it.
+  **Flash UZ**, **Debug** and attached debugger sessions hold it too, so these
+  exclude each other across VS Code windows and tools outside VS Code. The OS
+  releases the lock when its process ends.
+- Within this window, tab hardware jobs block Flash/Debug/Attach and vice versa;
+  an idle tab blocks nothing. The standalone app reserves hardware in this window
+  for its entire lifetime because its operations are not visible here.
+- While Flash is programmed, the status bar warns not to close VS Code. VS Code
+  cannot prevent closing or reloading the window; doing so interrupts the worker
+  and leaves the outcome unknown. Identify the devices before retrying.
+- A cancelled flash monitor can leave a service-owned programming job running:
+  CPLD hardware operations remain blocked until that CLI service exits.
+- Remote, WSL and devcontainer windows are unsupported.
 
 ### Prototype acceptance checks
 
@@ -139,13 +162,13 @@ Build both targets locally with `python tools/build.py --target all`; this does
 not publish. Before release, test each installed VSIX on its native OS without
 system Python or Diamond:
 
-- Run diagnostics and open/close a real Tk GUI; verify one GUI per selected folder.
-- Check prerelease resolution, updates, stable-channel errors and offline/download
-  failures; confirm the task terminal explains the underlying failure.
-- Test driver prompts, cancellation and Linux USB reconnection.
-- Confirm workspace data survives package and extension upgrades.
-- Program and verify real S3C and D-slot hardware; test conflicts in both directions,
-  including a pending Debug/Flash confirmation and a cancelled flash monitor.
-
-This branch is a prototype. Stable-by-default onboarding and embedded webview
-programming controls are deferred.
+- Open the tab, scan, identify, prepare and program real S3C and D-slot hardware;
+  decline and accept the confirmation.
+- Tab vs. standalone exclusion in both directions, also with the standalone app
+  started from a terminal outside VS Code.
+- Flash UZ/Debug vs. tab operations in both directions, also from a second VS
+  Code window.
+- Close and reopen the tab during an operation. Reload the window during
+  programming on a sacrificial setup and confirm recovery via identify/program.
+- Channel errors (stable), offline/download failures, driver prompts and Linux USB
+  reconnection; workspace data survives package and extension upgrades.

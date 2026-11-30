@@ -13,23 +13,21 @@ Zynq UltraScale+ rapid control prototyping platform for power electronics and dr
 
 - The board is shared: program it, talk to it or read its ILAs only after the user hands it over.
 - A power stage may be connected: send `enable-system`, `enable-control`, `button` or `set-variable` only after the user approves that command. `stop` is always allowed.
-- `flash` resets the system and reloads the workspace bitstream. If the user loaded another bitstream (for example an ILA build), ask first.
+- `flash` resets the system and reloads the workspace bitstream. 
 
 ## Tools
 
 - Run the CLI as `.\uz.ps1 cli prerelease -- <args>` (Linux: `./uz cli prerelease -- <args>`); see `--help` and `ultrazohm_cli/README.md`. To change the CLI itself, see the Development section there.
-- Xilinx tools are not on PATH. Default install folders: `C:\Xilinx\<Vitis|Vivado>\2022.2` (Windows), `/tools/Xilinx/<Vitis|Vivado>/2022.2` (Linux). If the CLI can't find XSCT, ask the user.
+- Xilinx tools are not on PATH. Default install folders: `C:\Xilinx\<Vitis|Vivado>\2022.2` (Windows), `/tools/Xilinx/<Vitis|Vivado>/2022.2` (Linux). 
 - Unit tests (Ceedling), cppcheck/MISRA and the docs build (`cd docs && make docs`, warnings fail) run in the devcontainer and in CI. If you can't run them locally, say so. Add no new cppcheck findings in files you change.
 
 ## Pitfalls
 
-- Windows PowerShell: don't redirect stderr of `.\uz.ps1` (`2>$null`, `2>&1`), the launcher then exits 1 although the command ran. Quote comma lists: `'a,b'`.
-- After deleting a source file, use `build-clean`: `build` doesn't relink, so the deleted code stays in the ELF.
 - While the Vitis IDE has the workspace open, steps that need Vitis (first build, added or removed files, `build-clean`, `generate`) fail with `Invalid Workspace`; ask the user to close the IDE.
 - `generate` only when `vitis/workspace` is missing or broken, or after a new XSA; empty it first with `git clean -fdX vitis/workspace`.
 - If a CLI service is running (the DataViewer starts one), drop `--local` so jobs run in that service.
 - The A53 FreeRTOS BSP needs the `portMEMORY_BARRIER` patch (`tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl`). Regenerating the BSP in the IDE drops it.
-- ISR code: no blocking, delay or print calls; in A53 FreeRTOS ISRs use the `*FromISR` APIs. The ISR frequency is configurable (10–100 kHz typical): derive timing from `uz_global_configuration.h`, don't hard-code it.
+- ISR code: no blocking, delay or print calls; in A53 FreeRTOS ISRs use the `*FromISR` APIs. The ISR frequency is configurable (10–100 kHz typical), use the configured sample time `Global_Data.av.isr_samplerate_s` (set in `main.c`) or the measured `uz_SystemTime_GetIsrPeriodInUs()`.
 
 ## Conventions and git
 

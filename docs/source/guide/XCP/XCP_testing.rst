@@ -227,7 +227,7 @@ Only the 8-byte checks write test patterns, into three counters of ``uz_xcp.c``,
      - ``ERR_OUT_OF_RANGE`` / accepted
    * - DAQ prescaler 2
      - ``ERR_OUT_OF_RANGE``
-   * - More than about 765 signals in one DAQ list
+   * - More than about 1100 signals in one DAQ list
      - ``ERR_MEMORY_OVERFLOW``
    * - DAQ above the DAQ budget
      - ``ERR_DAQ_CONFIG`` at the start, counted in ``uz_xcp_daq_refused_count``

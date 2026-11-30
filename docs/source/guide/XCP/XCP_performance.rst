@@ -141,11 +141,11 @@ The time a DAQ list costs grows with its ODT entries, not only with its bytes.
 An entry is one contiguous piece of memory.
 CANape and pyxcp merge adjacent variables into one entry of up to 240 bytes, but every variable on its own is an entry of its own.
 ``isr_jitter.py`` and ``xcp_poll.py --stress`` use entries of 240 bytes and show the cost per byte.
-With the load split into entries of 4 bytes, ``ISR_Control`` took (µs, median, ``UZ_ISR_DIAG`` set to 1, ``DAQ_R5`` at 40 kHz):
+With the load split into entries of 4 bytes, ``ISR_Control`` took (µs, median, ``UZ_ISR_DIAG`` set to 1, ``DAQ_R5`` at 40 kHz, two runs of each build, which agreed within 0.01 µs):
 
 .. list-table::
    :header-rows: 1
-   :widths: 40 12 12 12 12 12
+   :widths: 34 11 11 11 11 11 11
 
    * - Entries of 4 bytes
      - 10
@@ -153,37 +153,33 @@ With the load split into entries of 4 bytes, ``ISR_Control`` took (µs, median, 
      - 50
      - 75
      - 100
-   * - Current engine
-     - 17.8
-     - 19.1
-     - 21.3
+     - 150
+   * - Copy loop as upstream
+     - 18.1
+     - 19.4
+     - 21.6
      - locked out
      - locked out
-   * - Without the two checks per entry in the copy loop
-     - 17.4
-     - 18.4
-     - 20.1
-     - 21.7
-     - 23.2
-   * - Entries of 1, 2, 4 or 8 bytes copied without ``memcpy()``
-     - 17.7
+     - locked out
+   * - Current firmware
+     - 17.5
+     - 17.9
      - 18.7
-     - 20.3
-     - 21.7
-     - 23.1
-   * - Both changes
-     - 17.3
-     - 17.8
-     - 18.8
-     - 19.8
-     - 20.6
+     - 19.4
+     - 20.1
+     - 21.6
 
-- With the current engine an entry costs 0.088 µs on top of its bytes (4 bytes of data cost about 0.01 µs).
-- Locked out: from about 75 separate signals on ``DAQ_R5`` at 40 kHz, ``ISR_Control`` leaves the main loop too little time. Commands no longer run, the command to stop the measurement included, and only reprogramming the board ends the measurement. The DAQ budget counts bytes only and does not prevent this: 75 entries of 4 bytes are 300 bytes.
-- The two checks per entry are ``assert()`` calls in ``XcpTriggerDaqList_()``. They repeat what ``XcpCheckDaqLists()`` checks for every entry when DAQ starts. Without them an entry costs 0.065 µs.
-- Copying entries of 1, 2, 4 or 8 bytes at aligned addresses without calling ``memcpy()``: 0.059 µs per entry. Both changes together: 0.037 µs per entry.
-- Both are changes to the engine. They were measured on a test branch and are not part of the firmware, see `Open points`_.
-- Moving the DAQ records into the TCM (see `Open points`_) saves time per byte, not per entry: 0.083 µs per entry.
+- With the copy loop as upstream an entry costs 0.086 µs on top of its bytes (4 bytes of data cost about 0.01 µs). Three changes of the engine, marked ``UZ patch``, bring it down to 0.029 µs:
+
+  - No checks per entry in the copy loop. The two ``assert()`` calls in ``XcpTriggerDaqList_()`` repeated what ``XcpCheckDaqLists()`` checks for every entry when DAQ starts.
+  - Entries of 1, 2, 4 or 8 bytes at aligned addresses are copied without calling ``memcpy()``.
+  - One address extension per DAQ list instead of one per entry (``XCP_ENABLE_DAQ_ADDREXT`` off). The R5 only uses extension 0. The A2L file must say ``ADDRESS_EXTENSION_DAQ``, and the DAQ tables need 5 instead of 6 bytes per entry.
+
+  Measured one at a time on an earlier state of the firmware, an entry cost 0.065 µs without the checks, 0.059 µs with the copy without ``memcpy()``, 0.037 µs with both, 0.069 µs with only the address extension per DAQ list and 0.032 µs with all three.
+
+- At 50 entries the XCP part of ``ISR_Control`` takes 3.9 µs instead of 6.8 µs.
+- Locked out: with the copy loop as upstream, from about 75 separate signals on ``DAQ_R5`` at 40 kHz, ``ISR_Control`` left the main loop too little time. Commands no longer ran, the command to stop the measurement included, and only reprogramming the board ended the measurement. With the current firmware, 150 separate signals ran. Extrapolated, the limit is now at about 200. The DAQ budget counts bytes only and does not prevent this: 200 entries of 4 bytes are 800 bytes.
+- Moving the DAQ records into the TCM (see `Open points`_) saves time per byte, not per entry: 0.083 µs per entry with the copy loop as upstream.
 
 Command round trip
 ------------------
@@ -241,13 +237,13 @@ Do not try these again without a new idea.
    * - Former transport: a faster copy of the measurement data in the main loop (software prefetch, dropping old data, shorter chains, interrupting the copy for a command)
      - None of them moved the limit of about 1000 bytes per cycle at 40 kHz, and interrupting the copy lost data. The rings replaced the copy.
    * - Switching off ``UZ_XCP_PROFILE``, the asserts of the engine or ``XCP_ENABLE_TEST_CHECKS`` to shorten ``ISR_Control``
-     - Each alone changed the run time no more than a different link order of the same code, all three together by 0.35 µs (entries of 240 bytes). The profile shows the load of the R5, and ``XCP_ENABLE_TEST_CHECKS`` also checks the length of every command from the network. Only the two checks per entry in the copy loop cost time, see `Many separate signals`_.
+     - Each alone changed the run time no more than a different link order of the same code, all three together by 0.35 µs (entries of 240 bytes). The profile shows the load of the R5, and ``XCP_ENABLE_TEST_CHECKS`` also checks the length of every command from the network. Only the two checks per entry in the copy loop cost time. They are removed now, see `Many separate signals`_.
 
 Open points
 -----------
 
-- The DAQ budget counts bytes, not ODT entries, so many separate signals can still lock out the R5 (see `Many separate signals`_). ``XcpGetDaqEventLoad()``, already a change of the engine for the budget, would have to count the entries too, and the budget would have to estimate the time in the interrupt from bytes, ODTs and entries.
-- The two changes of the engine for small entries (no checks per entry in the copy loop, copying small entries without ``memcpy()``) cut the cost per entry by 58 %. Both are candidates for the upstream XCPlite.
+- The DAQ budget counts bytes, not ODT entries, so many separate signals can still lock out the R5, now from about 200 at 40 kHz (see `Many separate signals`_). ``XcpGetDaqEventLoad()``, already a change of the engine for the budget, would have to count the entries too, and the budget would have to estimate the time in the interrupt from bytes, ODTs and entries.
+- The changes of the engine for small entries (no checks per entry in the copy loop, copying small entries without ``memcpy()``) are candidates for the upstream XCPlite. The address extension per DAQ list is a setting of the engine and stays a change for the UltraZohm.
 - The DAQ records in the BTCM of the R5 instead of the OCM: ``ISR_Control`` 0.9 µs shorter at 938 bytes per cycle (median, compared with the best of four link orders of the same code), 1.4 µs shorter at the 99th percentile, and the R5 4 to 5 percentage points less busy, because the R5 no longer misses the data cache or cleans it for the records. The A53 was 1 percentage point less idle and carried the same data rate. It was measured with 48 KB in the BTCM, where the OCM ring has 112 KB: at 1200 bytes per cycle the ring then bridges a pause of the A53 of 1 ms instead of 2.4 ms. Not adopted.
 
   The reads of the A53 cost the R5 no measurable time. The A53 reads the BTCM of R5_0 (at ``0xFFE20000`` in its address map) through the AXI slave port of R5_0, not through R5_1. At the TCM this port has the lowest priority: if R5_0 uses the BTCM in the same cycle, the access of the A53 waits, not the R5 (Cortex-R5 Technical Reference Manual, TCM arbitration). Only read-modify-write accesses, for example partial writes to memory with ECC, add stall cycles, and the A53 only reads: the positions of the ring stay in the OCM. On the test bench, writing the records into the BTCM took the R5 as long as writing them into the OCM (2.46 µs at 938 bytes per cycle), and the A53 needed 1 µs more per IPI (12.5 instead of 11.5 µs). The BTCM of R5_1 would not help: R5_0 reaches it only over the interconnect, like the OCM.

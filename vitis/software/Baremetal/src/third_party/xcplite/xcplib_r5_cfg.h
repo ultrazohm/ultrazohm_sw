@@ -84,6 +84,12 @@ extern void uz_xcp_transport_add_lost_dtos(uint16_t dtos);
  * ACCESS_DENIED instead of silence (and a stuck cmd_pending -> BUSY). The A2L
  * only ever uses ext 0. */
 #define OPTION_DISABLE_DYN_ADDRESSING
+/* One address extension per DAQ list instead of one per ODT entry (UZ patch in
+ * xcp_cfg.h). Every R5 DAQ entry uses ext 0, and without the extension per
+ * entry the copy loop in ISR_Control needs 12 instead of 22 instructions per
+ * entry, and the DAQ tables 5 instead of 6 bytes. GET_DAQ_PROCESSOR_INFO then
+ * reports DAQ_EXT_DAQ, so the A2L says ADDRESS_EXTENSION_DAQ (gen_a2l.py). */
+#define OPTION_DISABLE_DAQ_ADDREXT
 #undef  OPTION_ENABLE_PERSISTENCE
 #undef  OPTION_ENABLE_A2L_GENERATOR
 #undef  OPTION_ENABLE_A2L_UPLOAD
@@ -97,10 +103,10 @@ extern void uz_xcp_transport_add_lost_dtos(uint16_t dtos);
 #undef  OPTION_DAQ_EVENT_COUNT
 #define OPTION_DAQ_EVENT_COUNT 32
 #undef  OPTION_DAQ_MEM_SIZE
-/* DAQ table memory (R5 .bss/DDR): 12 B per DAQ list + 8 B per ODT + 6 B per
- * measured signal. Sized for the five rasters DAQ_R5/1ms/10ms/100ms/1s
- * (~1000 signals total); a too-small value shows up as MEMORY_OVERFLOW when
- * CANape allocates the DAQ lists. */
+/* DAQ table memory (R5 .bss/DDR): 12 B per DAQ list + 8 B per ODT + 5 B per
+ * measured signal (6 B with an address extension per entry). Sized for the
+ * five rasters DAQ_R5/1ms/10ms/100ms/1s (~1200 signals total); a too-small
+ * value shows up as MEMORY_OVERFLOW when CANape allocates the DAQ lists. */
 #define OPTION_DAQ_MEM_SIZE (1024 * 6)
 /* Message and segment sizes, the same values as shared/uz_xcp_ocm.h
  * (UZ_XCP_MAX_DTO_BYTES, UZ_XCP_DATAGRAM_MAX_BYTES, UZ_XCP_MAX_CTO_BYTES;

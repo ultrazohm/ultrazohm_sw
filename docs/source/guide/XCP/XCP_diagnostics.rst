@@ -236,7 +236,7 @@ Troubleshooting
    * - Measurement does not start, ``ERR_DAQ_CONFIG``
      - Either the measurement exceeds the DAQ budget (``uz_xcp_daq_refused_count`` increased; compare ``uz_xcp_daq_requested_bytes`` with ``uz_xcp_daq_budget_bytes``): measure less on ``DAQ_R5`` or move signals to a slower raster, see :ref:`xcp_architecture_budget`. Or the A2L file allows ODT entries larger than 240 bytes.
    * - Measurement does not start, ``ERR_MEMORY_OVERFLOW``
-     - The measurement configuration is larger than the DAQ tables of the R5 (about 1000 signals). Measure fewer signals or raise ``OPTION_DAQ_MEM_SIZE`` in ``xcplib_r5_cfg.h``.
+     - The measurement configuration is larger than the DAQ tables of the R5 (about 1200 signals). Measure fewer signals or raise ``OPTION_DAQ_MEM_SIZE`` in ``xcplib_r5_cfg.h``.
    * - A complete structure cannot be added in CANape
      - The A2L file needs a structure description, see :ref:`xcp_usage`.
    * - Values are plausible but shifted or wrong

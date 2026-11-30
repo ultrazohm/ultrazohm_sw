@@ -1733,20 +1733,33 @@ static void XcpTriggerDaqList_(tQueueHandle queue_handle, uint16_t daq, const ui
 #endif
             while (e <= el) {
                 uint8_t n = *size_ptr++;
-#if defined(XCP_ENABLE_TEST_CHECKS) && !defined(NDEBUG)
-                assert(n != 0);
-#endif
+                // UZ patch (not in upstream V2.3.4): no checks per ODT entry here, they cost a quarter of the
+                // time per entry. XcpCheckDaqLists() checked the size and the memory of every entry when DAQ
+                // started (XCP_ENABLE_TEST_CHECKS), XcpAddOdtEntry() refuses an extension it cannot resolve,
+                // and the tables cannot change while DAQ runs (DAQ_ACTIVE). An upstream candidate.
 #ifdef XCP_ENABLE_DAQ_ADDREXT
-#if defined(XCP_ENABLE_TEST_CHECKS) && !defined(NDEBUG)
-                assert(*addr_ext_ptr < count && (bases[*addr_ext_ptr] != NULL || XcpAddrIsAbs(*addr_ext_ptr)));
-#else
                 (void)count;
-#endif
                 const uint8_t *src = (const uint8_t *)((uintptr_t)bases[*addr_ext_ptr++] + *addr_ptr++);
 #else
                 const uint8_t *src = (const uint8_t *)&base[*addr_ptr++];
 #endif
-                memcpy(dst, src, n);
+                // UZ patch (not in upstream V2.3.4): entries of 1, 2, 4 or 8 bytes at aligned addresses are
+                // copied with a constant size, which the compiler inlines, instead of calling memcpy().
+                // Many separate signals are such entries. An upstream candidate.
+                {
+                    uintptr_t mis = ((uintptr_t)dst | (uintptr_t)src) & 3u;
+                    if ((n == 4u) && (mis == 0u)) {
+                        memcpy(dst, src, 4u);
+                    } else if ((n == 8u) && (mis == 0u)) {
+                        memcpy(dst, src, 8u);
+                    } else if ((n == 2u) && ((mis & 1u) == 0u)) {
+                        memcpy(dst, src, 2u);
+                    } else if (n == 1u) {
+                        *dst = *src;
+                    } else {
+                        memcpy(dst, src, n);
+                    }
+                }
                 dst += n;
                 e++;
             }
@@ -1819,7 +1832,7 @@ static void XcpTriggerDaqEvent_(tQueueHandle queue_handle, tXcpEventId event_id,
 
     // Loop over all active DAQ lists associated to the current event
     for (uint16_t daq = DaqListFirst(event_id); daq != XCP_UNDEFINED_DAQ_LIST; daq = DaqListNext(daq)) {
-        assert(daq < shared.daq_lists.daq_count);
+        // UZ patch (not in upstream V2.3.4): no assert(daq < daq_count) per DAQ list, as in the copy loop.
         if (DaqListState(daq) & DAQ_STATE_RUNNING) { // DAQ list active
 #ifndef XCP_ENABLE_DAQ_ADDREXT
             // Address extension unique per DAQ list, use base pointer for this DAQ list

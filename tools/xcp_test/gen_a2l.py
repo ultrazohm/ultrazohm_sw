@@ -172,7 +172,7 @@ def build_a2l(items, ip, port, struct_blocks=""):
       /begin DAQ
         DYNAMIC 0 {len(R5_EVENTS)} 0
         OPTIMISATION_TYPE_DEFAULT
-        ADDRESS_EXTENSION_FREE
+        ADDRESS_EXTENSION_DAQ
         IDENTIFICATION_FIELD_TYPE_RELATIVE_WORD_ALIGNED
         GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE
         0xF0

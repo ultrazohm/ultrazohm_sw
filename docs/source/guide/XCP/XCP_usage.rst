@@ -184,6 +184,8 @@ Settings that an A2L file for the UltraZohm must contain:
      - little endian (``MSB_LAST``)
    * - Largest ODT entry
      - 240 bytes
+   * - Address extension
+     - one per DAQ list (``ADDRESS_EXTENSION_DAQ``), always 0
    * - Identification field
      - ``RELATIVE_WORD_ALIGNED``
    * - Time stamp
@@ -216,7 +218,7 @@ Each ODT also costs time in the interrupt, see :ref:`xcp_architecture`.
 All measurements, the limits and the open points are collected in :ref:`xcp_performance`.
 
 .. warning::
-   Every variable that is not adjacent in memory to another measured one is an ODT entry of its own and costs about 0.09 µs per control cycle, in addition to its bytes. At 40 kHz, about 75 separate variables on ``DAQ_R5`` lock out the main loop of the R5, although they are only 300 bytes: the measurement can then no longer be stopped, and only a reset of the board ends it. The DAQ budget counts bytes only and does not refuse such a measurement. Up to 50 separate variables at 40 kHz were safe on the test bench. Variables of one structure or array that are measured together are merged into one entry by CANape and cost little.
+   Every variable that is not adjacent in memory to another measured one is an ODT entry of its own and costs about 0.03 µs per control cycle, in addition to its bytes. At 40 kHz, about 200 separate variables on ``DAQ_R5`` (an estimate) lock out the main loop of the R5, although they are only 800 bytes: the measurement can then no longer be stopped, and only a reset of the board ends it. The DAQ budget counts bytes only and does not refuse such a measurement. Up to 150 separate variables at 40 kHz were safe on the test bench. Variables of one structure or array that are measured together are merged into one entry by CANape and cost little.
 
 Calibrate
 ---------
@@ -250,6 +252,6 @@ Limits
 - XCP and JavaScope cannot run at the same time.
 - Both applications must always be built from the same state of the repository and flashed together.
 - Only memory of the R5 can be accessed. Variables of the A53 application and registers in the PL are not reachable.
-- The measurement configuration is limited by the DAQ tables of the R5 (6 KB, about 1000 signals in total). A larger configuration is refused with ``ERR_MEMORY_OVERFLOW``. The size is set with ``OPTION_DAQ_MEM_SIZE`` in ``xcplib_r5_cfg.h``.
+- The measurement configuration is limited by the DAQ tables of the R5 (6 KB, about 1200 signals in total). A larger configuration is refused with ``ERR_MEMORY_OVERFLOW``. The size is set with ``OPTION_DAQ_MEM_SIZE`` in ``xcplib_r5_cfg.h``.
 - The amount of measurement data per control cycle is limited by the DAQ budget (1250 bytes at 40 kHz, 5000 bytes at 10 kHz). A larger measurement is refused with ``ERR_DAQ_CONFIG``, see :ref:`xcp_architecture_budget`.
-- The number of separate variables per control cycle is not limited, but each costs about 0.09 µs in the control interrupt. At 40 kHz, about 75 lock out the R5 (see the warning in `Measure`_).
+- The number of separate variables per control cycle is not limited, but each costs about 0.03 µs in the control interrupt. At 40 kHz, about 200 lock out the R5 (see the warning in `Measure`_).

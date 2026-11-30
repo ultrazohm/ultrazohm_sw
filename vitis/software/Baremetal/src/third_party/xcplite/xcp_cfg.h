@@ -367,7 +367,10 @@ XCPlite multi application absolute addressing: XCP_ADDRESS_MODE_XCPLITE__CXSDD (
 /* DAQ features and parameters */
 
 // Enable individual address extensions for each ODT entry, otherwise address extension must be unique for each DAQ list
+// UZ patch (not in upstream V2.3.4): unless the platform config sets OPTION_DISABLE_DAQ_ADDREXT.
+#ifndef OPTION_DISABLE_DAQ_ADDREXT
 #define XCP_ENABLE_DAQ_ADDREXT
+#endif
 
 // Static allocated memory for DAQ tables
 // Amount of memory for DAQ tables, each ODT entry (e.g. measurement variable) needs 6 bytes, each DAQ list 12 bytes and

@@ -36,4 +36,4 @@ Zynq UltraScale+ rapid control prototyping platform for power electronics and dr
 - Leave edits to `vitis/software/Baremetal/src/uz/uz_global_configuration.h` unstaged unless the task is about that file.
 - Don't edit generated files: `vivado/_build.tcl`, `vivado/build.tcl`, `vivado/bd/_zusys.tcl`, `vivado/bd/zusys.tcl`, `vivado/project/**`, `vitis/vivado_exported_xsa/zusys_wrapper.xsa`.
 - Check `.gitattributes` (Git LFS) before adding a binary.
-- Branching and PRs: `docs/source/guide/project_structure/contribution_workflow.rst`. PR titles go verbatim into `CHANGELOG.md`; don't edit that file. Add at least one label to issues and PRs.
+- Branching and PRs: `docs/source/guide/project_structure/contribution_workflow.rst`. PR titles go verbatim into `CHANGELOG.md`; don't edit that file. Use the structure of `.github/pull_request_template.md` for every PR description. Add at least one label to issues and PRs.

@@ -112,6 +112,9 @@ bsp config total_heap_size  200000000
 # save FPU/NEON context for all tasks (re-applied here like the heap, since the
 # .xsa re-import resets BSP settings)
 bsp config use_task_fpu_support 2
+# no vTaskList()/vTaskGetRunTimeStats(): their sprintf links newlib's printf
+# family and malloc into the A53 application (re-applied like the settings above)
+bsp config use_stats_formatting_functions false
 platform write
 bsp regenerate
 # Re-apply FreeRTOS kernel settings that 'bsp regenerate' resets (see proc).

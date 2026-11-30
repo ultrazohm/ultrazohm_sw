@@ -71,6 +71,10 @@ proc uz_vitis_apply_freertos_bsp_settings {enable_dhcp} {
   # vPortTaskUsesFPU(), but aarch64 GCC uses NEON Q-registers inside ordinary
   # memcpy -> a task preempted mid-copy would resume with corrupted registers).
   bsp config use_task_fpu_support 2
+  # No vTaskList()/vTaskGetRunTimeStats(): nothing calls them, but their sprintf
+  # links newlib's printf family (with long-double formatting) and malloc, about
+  # 45 KB, into every A53 application.
+  bsp config use_stats_formatting_functions false
   platform write
 }
 

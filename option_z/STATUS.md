@@ -82,6 +82,35 @@ CANape project still have the old ones and must be generated again):
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
 
+## Bench run 2026-11-30: LA, FC and AX in the firmware
+
+Requested by the user through session uz-sw-xcp-lite-d7, after its AX bench
+on 4471aed80 (AX alone 0.069 us per entry, FC+LA+AX 0.032 us). Ported onto
+this branch as UZ patches (IMPROVEMENTS 2.13). Bench config, 40 kHz, 4-byte
+ODT entries from `instances_ParaID_OnlineID` (`isr_jitter.py` with
+`MAX_ENTRY` 4), 20 s per load, `UZ_ISR_DIAG` 1, A53 unchanged, runs
+interleaved new/old/old/new. The two runs of each build agree within 0.01 us.
+
+| ISR_Control p50 (p99), us | 10 | 25 | 50 | 75 | 100 | 150 | per entry |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| control (engine of ba5f9ed86) | 18.11 (18.33) | 19.38 (19.61) | 21.56 (21.81) | - | - | - | 0.086 |
+| LA + FC + AX | 17.50 (17.79) | 17.92 (18.21) | 18.68 (19.03) | 19.41 (19.70) | 20.12 (20.42) | 21.55 (21.89) | 0.029 |
+
+- XCP section of the ISR at 50 entries: 6.83 -> 3.89 us.
+- 150 entries ran (21.55 us of 25 us). The old lockout at about 75 entries
+  means an ISR of about 23.7 us; extrapolated, the limit is now at about
+  200 to 220 entries (not measured).
+- Final build (`UZ_ISR_DIAG` 0): functional checks 41 of 41 (the DAQ tables
+  run out after 1020 instead of 765 entries); stress 938 B 60 s PASSED.
+- No new compiler warning; one format warning of `xcplite.c` is gone.
+- `-dM -E` of both engine files and of the `uz_xcp` files that include the
+  engine headers: `XCP_ENABLE_DAQ_ADDREXT` is undefined in all of them
+  (`xcplib_r5_cfg.h` always comes before `xcp_cfg.h`).
+- Not checked: CANape. `CANape/UZ_XCP/uz.A2L` still says
+  `ADDRESS_EXTENSION_FREE` (line 1011); left to the user, then restart
+  CANape.
+- Board and main workspace back on A afterwards.
+
 ## 2026-11-30: JavaScope builds without the XCP code
 
 Every XCP source file compiles only with `UZ_XCP_ENABLE`, which moved to

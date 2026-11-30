@@ -512,15 +512,30 @@ messages lost just before it, and stamping advances the CTR by that number
 - Measured: gaps == ECU loss counters exactly (STATUS, 2026-11-27).
 - Open: how CANape reacts to the gaps.
 
-### 2.13 Many separate signals lock out the R5 — OPEN (measured 2026-11-28)
+### 2.13 Many separate signals lock out the R5 — OPEN (measured 2026-11-28; cost per entry cut 2026-11-30)
 2026-11-29, user decision: the lockout is a general problem of the R5 (an
 ISR that leaves the main loop no time also disables STOP and the error
 state), so it gets its own PR from develop (issue #43, "SW: catch real-time
 violation"): a monitor of the main loop that first sheds optional load and
-then trips to the safe state. A design sketch exists (worktree branch
-`feature/issue43_realtime_violation`, not in git yet). The XCP part follows
-on this branch: stop the DAQ lists as the shed step, plus a budget that
-counts entries.
+then trips to the safe state. A design sketch exists (branch
+`feature/issue43_realtime_violation`, `REALTIME_VIOLATION_IDEAS.md`, pushed
+and linked on issue #43 on 2026-11-30). The XCP part follows on this branch:
+stop the DAQ lists as the shed step, plus a budget that counts entries.
+
+**2026-11-30, LA + FC + AX in the firmware** (the user's request, relayed by
+another session after its AX bench): the cost per entry went from 0.086 to
+0.029 us, so the lockout moved from about 75 to about 200 separate 4-byte
+signals at 40 kHz (extrapolated; 150 ran). The entry-counting budget and the
+monitor are still needed. AX = `XCP_ENABLE_DAQ_ADDREXT` off through
+`OPTION_DISABLE_DAQ_ADDREXT` in `xcplib_r5_cfg.h` (UZ patch in `xcp_cfg.h`):
+one address extension per DAQ list, the copy loop loses the extension lookup
+(22 -> 12 instructions per entry plus the copy), the DAQ tables 5 instead
+of 6 B per entry (1020 instead of 765 entries in the functional check), and
+GET_DAQ_PROCESSOR_INFO reports DAQ_EXT_DAQ, so the A2L must say
+`ADDRESS_EXTENSION_DAQ` (gen_a2l.py does; `CANape/UZ_XCP/uz.A2L` line 1011
+still says `ADDRESS_EXTENSION_FREE`, left to the user). LA also drops the
+`assert(daq < daq_count)` per DAQ list in `XcpTriggerDaqEvent_`. LA and FC
+are upstream candidates. STATUS 2026-11-30.
 
 Every ODT entry costs about 0.088 us in `XcpTriggerDaqList_` on top of its
 bytes. At 40 kHz about 75 separate 4-byte variables on DAQ_R5 lock out the

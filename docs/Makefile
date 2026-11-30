@@ -17,6 +17,17 @@ help:
 # Delete build folder before make
 .PHONY: clean
 
+# Regenerate/verify every committed PMSM artifact (canonical CSVs, scalar machine catalog,
+# flux-map and differential-inductance headers); CI runs the same check-generated task.
+# The explicit recipes and .PHONY entry keep the catch-all "%: Makefile" (sphinx-build)
+# rule below from matching these names.
+.PHONY: auto_generate_all check_all
+auto_generate_all:
+	cd .. && ./uz_developer uzlib generate
+
+check_all:
+	cd .. && ./uz_developer uzlib check-generated
+
 clean:
 	 rm -r build
 
@@ -26,27 +37,13 @@ doxygen:
 doxygen_clean:
 	 rm -r doxygen_output
 
-# Taken from here since I'm not sure how to ensure the proper environment for ceedling otherwise https://stackoverflow.com/questions/10566532/how-can-bash-execute-a-command-in-a-different-directory-context
-ceedling_tests:
-	(cd ../vitis/software/Baremetal/; ceedling test:all) 
-
 ceedling_clean:
-	(cd ../vitis/software/Baremetal/; ceedling clobber)
+	cd ../vitis/software/Baremetal && ceedling clobber
 
-ceedling_test_output:
-	rm -rf ceedling_test_output
-	mkdir -p ceedling_test_output
-	cd ../vitis/software/Baremetal/test && find . -type d -exec mkdir -p ../../../../docs/ceedling_test_output/{} \;
-
-docs_with_ceedling_tests:
-	make ceedling_test_output
-	make ceedling_tests
-	make doxygen
-	make html SPHINXOPTS="-W --keep-going -n"
-
+.PHONY: ceedling_clean docs
 docs:
-	make doxygen
-	make html SPHINXOPTS="-W --keep-going -n"
+	$(MAKE) doxygen
+	$(MAKE) html SPHINXOPTS="-W --keep-going -n"
 
 # Catch-all target: route all unknown targets to Sphinx using the new
 # "make mode" option.  $(O) is meant as a shortcut for $(SPHINXOPTS).
@@ -55,4 +52,3 @@ docs:
 
 livehtml:
 	sphinx-autobuild "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
-

@@ -109,7 +109,7 @@ Applications run through `uv tool run` in isolated cached environments.
 These commands never use or change the repository `.venv`.
 DataViewer includes the ultrazohm-cli Python library.
 
-`venv` opens an activated shell with both published libraries and commands in a uv-managed cached environment.
+`venv` opens an activated shell with the published libraries (`ultrazohm_cli`, `ultrazohm_dataviewer`, and the [UltraZohm library](ultrazohm_uzlib/README.md) `ultrazohm_uzlib`) and commands in a uv-managed cached environment.
 Use `python measurement.py`, `ultrazohm-cli`, or `ultrazohm-dataviewer` there; use `exit` to return.
 Multiple shells can share it.
 Extra shell dependencies are declared in root `requirements.txt` and installed for all shell modes.

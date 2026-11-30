@@ -8,6 +8,9 @@ import sys
 
 # ultrazohm_dataviewer library API (ultrazohm_dataviewer.api does not import the GUI stack)
 sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "ultrazohm_dataviewer" / "src"))
+# ultrazohm_uzlib from this checkout (plots and API docs), and the uz_docs snippet helpers.
+sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "ultrazohm_uzlib" / "src"))
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information

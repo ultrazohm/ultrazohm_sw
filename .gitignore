@@ -48,3 +48,6 @@ ultrazohm_dataviewer/build/native/
 
 # Shared build output locks
 /.uz-build-locks/
+
+# Python bytecode of the docs helpers (docs/source/uz_docs)
+docs/source/**/__pycache__/

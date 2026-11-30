@@ -121,6 +121,7 @@ class UserCommandsTest(unittest.TestCase):
                 ["--from", "ultrazohm-dataviewer", "python", uz.ROOT / "uz_shell.py"],
             )
             self.assertNotIn(str(uz.ROOT / ".venv"), list(map(str, command)))
+            self.assertIn("ultrazohm-uzlib[plot]", command)
 
     def test_failures_propagate(self):
         with patch.object(
@@ -155,6 +156,7 @@ class UserCommandsTest(unittest.TestCase):
                     version,
                     [f"ultrazohm-cli=={version}"],
                 )
+                wheel(wheels, "ultrazohm-uzlib", version)
             (root / ".python-version").write_text(sys.executable)
             (root / "requirements.txt").write_text("shell-extra==1.0.0\n")
             wheel(wheels, "shell-extra", "1.0.0")
@@ -166,7 +168,8 @@ class UserCommandsTest(unittest.TestCase):
             (root / "uz_shell.py").write_text(
                 "import sys,json,importlib.metadata as m; from pathlib import Path; "
                 f"Path({str(report)!r}).write_text(json.dumps([sys.prefix, "
-                "m.version('ultrazohm-cli'),m.version('ultrazohm-dataviewer'),m.version('shell-extra')]))"
+                "m.version('ultrazohm-cli'),m.version('ultrazohm-dataviewer'),"
+                "m.version('ultrazohm-uzlib'),m.version('shell-extra')]))"
             )
             config = root / "uv.toml"
             config.write_text(
@@ -189,9 +192,9 @@ class UserCommandsTest(unittest.TestCase):
                     uz.main(["cli", channel])
                     uz.main(["dataviewer", channel])
                     uz.main(["venv", channel])
-                    prefix, cli, viewer, extra = json.loads(report.read_text())
+                    prefix, cli, viewer, uzlib, extra = json.loads(report.read_text())
                     self.assertEqual(extra, "1.0.0")
-                    self.assertEqual((cli, viewer), (version, version))
+                    self.assertEqual((cli, viewer, uzlib), (version, version, version))
                     self.assertNotEqual(Path(prefix), root / ".venv")
                 uz.main(["install", "cli", "prerelease"])
                 executable = (

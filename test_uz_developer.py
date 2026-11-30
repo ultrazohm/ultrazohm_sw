@@ -101,12 +101,12 @@ class DeveloperTest(unittest.TestCase):
                 Path(directory), lambda _: self.fail("must not build")
             )
 
-    def test_build_installs_only_after_both_artifacts_succeed(self):
+    def test_build_installs_only_after_all_artifacts_succeed(self):
         with patch.object(uz_venv, "install_development") as install:
             calls = []
             uz_venv.build_development(Path("checkout"), calls.append)
-            self.assertEqual([call[-1] for call in calls], ["release-wheel", "wheel"])
-            self.assertEqual([call[-2] for call in calls], ["cli", "dataviewer"])
+            self.assertEqual([call[-1] for call in calls], ["release-wheel", "wheel", "wheel"])
+            self.assertEqual([call[-2] for call in calls], ["cli", "dataviewer", "uzlib"])
             install.assert_called_once()
             install.reset_mock()
 

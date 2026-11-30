@@ -67,7 +67,10 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
                                                   ant
 
 # Ruby 3.3's RDoc parser currently fails while generating Ceedling's docs.
-RUN gem install --no-document ceedling && ln -sf /usr/local/bin/ceedling /usr/bin/ceedling
+# Pinned to the version in the drone images (ultrazohm_remote_container_new:2f93599/9750fb1).
+# Ceedling 1.1+/1.2 no longer link the sources of tests that include headers via
+# ../ paths (e.g. test_uz_CurrentControl); upgrade only together with those tests.
+RUN gem install --no-document ceedling -v 1.0.1 && ln -sf /usr/local/bin/ceedling /usr/bin/ceedling
 
 RUN wget -O pcre-8.45.tar.gz https://github.com/pfultz2/pcre/archive/refs/tags/8.45.tar.gz \
      && echo "d6f7182602a775a7d500a0cedca6449af0400c6493951513046d17615ed0bf11  pcre-8.45.tar.gz" | sha256sum -c - \

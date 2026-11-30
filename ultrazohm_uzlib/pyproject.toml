@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ultrazohm-uzlib"
+version = "0.1.0"
+description = "UltraZohm Python library: PMSM data models, machine catalog management, and plotting"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [{ name = "UltraZohm" }]
+# Compatible ranges for library use; uv.lock pins the versions used in development and CI.
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+# ultrazohm_uzlib.plotting; the pmsm and catalog modules never import these.
+plot = ["matplotlib>=3.7", "plotly>=5.15"]
+# bokeh: the repository test for the Bokeh docs reader.
+dev = ["pytest>=7", "ruff==0.17.2", "bokeh>=3"]
+
+[project.scripts]
+ultrazohm-uzlib-catalog = "ultrazohm_uzlib.catalog.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+required-version = "==0.17.2"
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["F", "E4", "E7", "E9", "I", "B", "UP", "C4"]

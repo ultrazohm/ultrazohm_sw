@@ -17,6 +17,7 @@ class ManifestTest(unittest.TestCase):
             ("ultrazohm-cli", f"cp310-abi3-{linux_tag}"),
             ("ultrazohm-cli", "cp310-abi3-win_amd64"),
             ("ultrazohm-dataviewer", "py3-none-any"),
+            ("ultrazohm-uzlib", "py3-none-any"),
         ]:
             base = name.replace("-", "_") + "-1.0.0"
             with zipfile.ZipFile(root / f"{base}-{tag}.whl", "w") as archive:
@@ -34,8 +35,8 @@ class ManifestTest(unittest.TestCase):
             self.fixture(root)
             manifest(root, "1.0.0")
             data = json.loads((root / "manifest.json").read_text())
-            self.assertEqual(len(data["artifacts"]), 5)
-            self.assertEqual(len((root / "SHA256SUMS").read_text().splitlines()), 5)
+            self.assertEqual(len(data["artifacts"]), 6)
+            self.assertEqual(len((root / "SHA256SUMS").read_text().splitlines()), 6)
             self.assertTrue(all(len(a["sha256"]) == 64 for a in data["artifacts"]))
 
     def test_mismatched_dependency_or_platform_is_rejected(self):
@@ -52,6 +53,14 @@ class ManifestTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     manifest(root, "1.0.0")
                 self.assertFalse((root / "manifest.json").exists())
+
+    def test_missing_library_wheel_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root)
+            next(root.glob("ultrazohm_uzlib-*.whl")).unlink()
+            with self.assertRaises(ValueError):
+                manifest(root, "1.0.0")
 
     def test_missing_archive_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

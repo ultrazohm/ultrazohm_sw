@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+PACKAGES = ("ultrazohm_cli", "ultrazohm_dataviewer", "ultrazohm_uzlib")
+
 
 def digest(path):
     with Path(path).open("rb") as stream:
@@ -26,10 +28,10 @@ def read_manifest(path):
 
 
 def check_pypi(data, *, complete=False, fetch=None):
-    """Check both packages before either upload; postflight also hashes downloads."""
+    """Check all packages before any upload; postflight also hashes downloads."""
     fetch = fetch or urllib.request.urlopen
     missing = []
-    for package in ("ultrazohm_cli", "ultrazohm_dataviewer"):
+    for package in PACKAGES:
         expected = {
             e["file"]: e
             for e in data["artifacts"]

@@ -28,6 +28,7 @@ steps:
    depends_on: [ Vivado_build_tcl ]
    commands: # Modify the commands below to build your repository.
    - hostname -I
+   # conf.py imports ultrazohm_uzlib from ultrazohm_uzlib/src; its dependencies are in requirements.txt.
    - cd docs
    - pip install -r requirements.txt
    - pip list
@@ -50,13 +51,18 @@ steps:
    depends_on: [ Vivado_build_tcl ]
    commands:
    - hostname -I
-   - cd docs
-   - make ceedling_test_output
-   - ls
-   - pwd
-   - cd ..
-   - cd vitis/software/Baremetal
-   - ceedling test:all
+   - make ceedling-test
+
+ # ultrazohm-uzlib: lint and tests against the built wheel, committed PMSM catalog
+ # artifacts, and the C-export-to-docs-plot smoke test (needs Ceedling from this image).
+ # ./uz_developer installs uv on first use; environments come from ultrazohm_uzlib/uv.lock.
+ - name: uzlib
+   image: ultrazohm/ultrazohm_remote_container_new:2f93599
+   depends_on: [ Vivado_build_tcl ]
+   commands:
+   - ./uz_developer uzlib check
+   - ./uz_developer uzlib check-generated
+   - ./uz_developer uzlib smoke-plot
 
  - name: Cppcheck
    image: ultrazohm/ultrazohm_remote_container_new:2f93599

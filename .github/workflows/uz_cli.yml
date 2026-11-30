@@ -1,9 +1,11 @@
 name: UltraZohm CLI and Data Viewer
 # One pipeline, one version per run. CLI checks run on both systems; the CLI
 # wheels are stamped and built once, and the viewer tests and Windows desktop
-# bundles use exactly those wheels. Pushes to main (stable) and develop
-# (prerelease), plus explicitly requested feature-branch dispatches publish a release
-# with wheels and bundles, and upload both packages to PyPI.
+# bundles use exactly those wheels. The UltraZohm library (ultrazohm-uzlib) is a
+# pure-Python wheel built in the same run with the same version. Pushes to main
+# (stable) and develop (prerelease), plus explicitly requested feature-branch
+# dispatches publish a release with wheels and bundles, and upload all three
+# packages to PyPI.
 # Keep this file name: PyPI's trusted publisher names it, and versions use its
 # run number (renaming the file restarts run numbers).
 
@@ -23,6 +25,9 @@ on:
       - 'test_uz.py'
       - 'ultrazohm_cli/**'
       - 'ultrazohm_dataviewer/**'
+      - 'ultrazohm_uzlib/**'
+      - 'docs/source/software/control/uz_pmsm/**'
+      - 'docs/source/uz_docs/**'
       - 'javascope/test_server.py'
       - 'vitis/software/**'
       - 'vitis/Makefile'
@@ -178,6 +183,11 @@ jobs:
           name: wheel-linux
           path: ultrazohm_cli/target/wheels-release/*.whl
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheel-uzlib
+          path: ultrazohm_uzlib/dist-wheels/*.whl
+          if-no-files-found: error
 
   wheel-windows:
     needs: version
@@ -295,6 +305,30 @@ jobs:
           path: dataviewer-wheel
       - run: ./uz_developer dataviewer check --gui-smoke --cli-wheel cli-wheel/*.whl --dataviewer-wheel dataviewer-wheel/*.whl
 
+  # Lint, package tests, and checkout integration tests (catalog, docs helpers,
+  # C/Python constraint parity) against this run's library wheel; the committed
+  # PMSM catalog artifacts must match their sources.
+  uzlib-check:
+    needs: [image, wheel-linux]
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: wheel-uzlib
+          path: uzlib-wheel
+      - run: ./uz_developer uzlib check --wheel uzlib-wheel/*.whl
+      - run: ./uz_developer uzlib check-generated
+
   dataviewer-test-windows:
     needs: [wheel-windows, wheel-linux]
     runs-on: windows-2022
@@ -365,7 +399,7 @@ jobs:
           retention-days: 30
 
   release:
-    needs: [version, verify-published, dataviewer-test-linux, bundle-windows, cli-check-linux, cli-check-windows, cli-python-minimum, cli-linux-minimum, launcher-check]
+    needs: [version, verify-published, dataviewer-test-linux, uzlib-check, bundle-windows, cli-check-linux, cli-check-windows, cli-python-minimum, cli-linux-minimum, launcher-check]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -399,12 +433,13 @@ jobs:
 
           CLI and Python API: \`uv tool install ultrazohm-cli==${VERSION}\` (Python 3.10+, Windows x86-64, Linux x86-64 with glibc 2.28+).
           Data Viewer: \`uvx ultrazohm-dataviewer==${VERSION}\`. Windows users can also extract the ZIP and run ultrazohm-dataviewer.exe. Linux uses the Python packages; no standalone archive is provided.
+          UltraZohm library (PMSM data, machine catalog, plotting): \`uv pip install "ultrazohm-uzlib[plot]==${VERSION}"\` (Python 3.10+).
           Verify downloads against SHA256SUMS.
           EOF
           python3 ../ultrazohm_dataviewer/tools/verify_artifacts.py github . "$TAG" "$PRERELEASE"
 
   validate-artifacts:
-    needs: [version, dataviewer-test-linux, bundle-windows, cli-check-linux, cli-check-windows, cli-python-minimum, cli-linux-minimum, launcher-check]
+    needs: [version, dataviewer-test-linux, uzlib-check, bundle-windows, cli-check-linux, cli-check-windows, cli-python-minimum, cli-linux-minimum, launcher-check]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -437,7 +472,7 @@ jobs:
         with:
           name: release-manifest
           path: manifest
-      - name: Verify existing PyPI bytes before uploading either package
+      - name: Verify existing PyPI bytes before uploading any package
         run: python3 ultrazohm_dataviewer/tools/verify_artifacts.py pypi manifest/manifest.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -445,9 +480,10 @@ jobs:
           path: dist
           merge-multiple: true
       - run: |
-          mkdir cli-dist viewer-dist
+          mkdir cli-dist viewer-dist uzlib-dist
           mv dist/ultrazohm_cli-*.whl cli-dist/
           mv dist/ultrazohm_dataviewer-*.whl viewer-dist/
+          mv dist/ultrazohm_uzlib-*.whl uzlib-dist/
       # Trusted publishing: PyPI trusts this workflow file and the pypi environment.
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -456,6 +492,10 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: viewer-dist/
+          skip-existing: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: uzlib-dist/
           skip-existing: true
 
   verify-published:
@@ -477,3 +517,12 @@ jobs:
       - run: uv run --no-project --python 3.12 ultrazohm_dataviewer/tools/verify_artifacts.py pypi manifest/manifest.json --complete
       - run: uv run --no-project --python 3.12 ultrazohm_dataviewer/tools/verify_published.py "${{ needs.version.outputs.version }}"
       - run: uv run --no-project --python 3.12 ultrazohm_cli/tools/verify_published.py "${{ needs.version.outputs.version }}"
+      - name: Import the published library outside the checkout
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: >-
+          uv run --no-project --refresh --python 3.12 --with "ultrazohm-uzlib[plot]==${VERSION}"
+          python -c "import ultrazohm_uzlib as u, ultrazohm_uzlib.catalog, ultrazohm_uzlib.plotting;
+          assert u.__version__ == '${VERSION}', u.__version__"

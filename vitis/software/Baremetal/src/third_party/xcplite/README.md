@@ -23,6 +23,8 @@ The following upstream files carry small changes, each marked `UZ patch`
 | File | Change |
 | --- | --- |
 | `xcplib_cfg.h` | includes `xcplib_r5_cfg.h` at the end |
+| `dbg_print.h` | the print function of the messages is `DBG_PRINT_FUNCTION` (default `printf`); the R5 sets `uz_printf` |
+| `platform.h` | `SNPRINTF` may be predefined; the R5 uses `uz_xcp_snprintf()` from `uz/uz_xcp` |
 | `platform.h` | `_BAREMETAL` platform for the R5 (selected by `ARMR5`): C11 atomics, IRQ-masking mutex |
 | `xcpappl.c` | `_BAREMETAL` accepted as a platform, address base 0 like FreeRTOS; the whole file only with `UZ_XCP_ENABLE` (`shared/uz_logging_path.h`) |
 | `xcp_cfg.h` | `XCP_ENABLE_DYN_ADDRESSING` only without `OPTION_DISABLE_DYN_ADDRESSING`; `XCP_ENABLE_DAQ_ADDREXT` only without `OPTION_DISABLE_DAQ_ADDREXT` (one address extension per DAQ list) |
@@ -41,5 +43,7 @@ All other files are unchanged upstream files. Upstream's `util.c`,
    files show the exact places.
 3. Check that the engine only references libc and functions of `uz_xcp`
    (hooks, platform, queue and transport layer; `nm -u` on the objects), and compare the configuration
-   (`-dM -E` of `xcplite.c`) with the old one.
+   (`-dM -E` of `xcplite.c`) with the old one. A new direct call of `printf()`,
+   `snprintf()` or `malloc()` would bring the C library's stdio back: the R5
+   ELF must not contain `_vfprintf_r` or `_malloc_r`.
 4. Run the functional checks and a DAQ stress run on the hardware.

@@ -94,7 +94,12 @@ extern uint8_t gXcpLogLevel;
 #endif
 #define DBG_PRINT_WARNING_STR DBG_PRINT_PREFIX ANSI_COLOR_YELLOW "WARNING: " ANSI_COLOR_RESET
 
-#define DBG_PRINTF(format, ...) printf(format, __VA_ARGS__)
+// UZ patch (not in upstream V2.3.4): the platform config can set the print function as
+// DBG_PRINT_FUNCTION (default printf). The bare-metal R5 uses uz_printf (xil_printf), without stdio.
+#ifndef DBG_PRINT_FUNCTION
+#define DBG_PRINT_FUNCTION printf
+#endif
+#define DBG_PRINTF(format, ...) DBG_PRINT_FUNCTION(format, __VA_ARGS__)
 
 #ifdef OPTION_ENABLE_DBG_STDERR
 
@@ -125,23 +130,23 @@ extern uint8_t gXcpLogLevel;
 #define DBG_PRINTF_ERROR(format, ...)                                                                                                                                              \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 1)                                                                                                                                                        \
-            printf(ANSI_COLOR_RED "[XCP  ] ERROR: " ANSI_COLOR_RESET format, __VA_ARGS__);                                                                                         \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_RED "[XCP  ] ERROR: " ANSI_COLOR_RESET format, __VA_ARGS__);                                                                                         \
     } while (0)
 #define DBG_PRINT_ERROR(format)                                                                                                                                                    \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 1)                                                                                                                                                        \
-            printf(ANSI_COLOR_RED "[XCP  ] ERROR: " ANSI_COLOR_RESET format);                                                                                                      \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_RED "[XCP  ] ERROR: " ANSI_COLOR_RESET format);                                                                                                      \
     } while (0)
 
 #define DBG_PRINTF_WARNING(format, ...)                                                                                                                                            \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 2)                                                                                                                                                        \
-            printf(ANSI_COLOR_YELLOW "[XCP  ] WARNING: " ANSI_COLOR_RESET format, __VA_ARGS__);                                                                                    \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_YELLOW "[XCP  ] WARNING: " ANSI_COLOR_RESET format, __VA_ARGS__);                                                                                    \
     } while (0)
 #define DBG_PRINT_WARNING(format)                                                                                                                                                  \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 2)                                                                                                                                                        \
-            printf(ANSI_COLOR_YELLOW "[XCP  ] WARNING: " ANSI_COLOR_RESET format);                                                                                                 \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_YELLOW "[XCP  ] WARNING: " ANSI_COLOR_RESET format);                                                                                                 \
     } while (0)
 
 #endif // !OPTION_ENABLE_DBG_STDERR
@@ -149,49 +154,49 @@ extern uint8_t gXcpLogLevel;
 #define DBG_PRINTF3(format, ...)                                                                                                                                                   \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 3)                                                                                                                                                        \
-            printf(DBG_PRINT_PREFIX format, __VA_ARGS__);                                                                                                                          \
+            DBG_PRINT_FUNCTION(DBG_PRINT_PREFIX format, __VA_ARGS__);                                                                                                                          \
     } while (0)
 #define DBG_PRINT3(format)                                                                                                                                                         \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 3)                                                                                                                                                        \
-            printf(DBG_PRINT_PREFIX format);                                                                                                                                       \
+            DBG_PRINT_FUNCTION(DBG_PRINT_PREFIX format);                                                                                                                                       \
     } while (0)
 
 #define DBG_PRINTF4(format, ...)                                                                                                                                                   \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 4)                                                                                                                                                        \
-            printf(DBG_PRINT_PREFIX format, __VA_ARGS__);                                                                                                                          \
+            DBG_PRINT_FUNCTION(DBG_PRINT_PREFIX format, __VA_ARGS__);                                                                                                                          \
     } while (0)
 #define DBG_PRINT4(format)                                                                                                                                                         \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 4)                                                                                                                                                        \
-            printf(DBG_PRINT_PREFIX format);                                                                                                                                       \
+            DBG_PRINT_FUNCTION(DBG_PRINT_PREFIX format);                                                                                                                                       \
     } while (0)
 
 #define DBG_PRINTF5(format, ...)                                                                                                                                                   \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 5)                                                                                                                                                        \
-            printf(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET, __VA_ARGS__);                                                                                         \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET, __VA_ARGS__);                                                                                         \
     } while (0)
 #define DBG_PRINT5(format)                                                                                                                                                         \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 5)                                                                                                                                                        \
-            printf(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET);                                                                                                      \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET);                                                                                                      \
     } while (0)
 
 #define DBG_PRINTF6(format, ...)                                                                                                                                                   \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 6)                                                                                                                                                        \
-            printf(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET, __VA_ARGS__);                                                                                         \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET, __VA_ARGS__);                                                                                         \
     } while (0)
 #define DBG_PRINT6(format)                                                                                                                                                         \
     do {                                                                                                                                                                           \
         if (DBG_LEVEL >= 6)                                                                                                                                                        \
-            printf(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET);                                                                                                      \
+            DBG_PRINT_FUNCTION(ANSI_COLOR_GREY DBG_PRINT_PREFIX format ANSI_COLOR_RESET);                                                                                                      \
     } while (0)
 
 // Convenience macros for format-only strings (no additional arguments)
-#define DBG_PRINT(format) printf(format)
+#define DBG_PRINT(format) DBG_PRINT_FUNCTION(format)
 
 #if OPTION_MAX_DBG_LEVEL < 3
 #undef DBG_PRINTF3

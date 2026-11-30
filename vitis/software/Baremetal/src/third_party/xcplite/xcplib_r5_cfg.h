@@ -15,6 +15,17 @@
 #undef  OPTION_DEFAULT_DBG_LEVEL
 #undef  OPTION_MAX_DBG_LEVEL
 #define OPTION_FIXED_DBG_LEVEL 1
+/* No printf, snprintf or malloc of the C library on the R5: they bring
+ * newlib's stdio, which allocates its buffers with malloc (about 40 KB of
+ * code). The engine's messages go to uz_printf, which is xil_printf on the R5
+ * (UZ patch in dbg_print.h), and its two names, an event instance "%s_%u" and
+ * the A2L file "%s.a2l", to uz_xcp_snprintf() (UZ patch in platform.h).
+ * The engine's assert() goes to the UltraZohm assert handling through
+ * __assert_func() in uz/uz_xcp/uz_xcp_platform.c. */
+#include "../../uz/uz_HAL.h"                  /* uz_printf */
+#include "../../uz/uz_xcp/uz_xcp_snprintf.h"
+#define DBG_PRINT_FUNCTION uz_printf
+#define SNPRINTF(dest, len, format, ...) uz_xcp_snprintf((char *)(dest), (len), (format), __VA_ARGS__)
 /* DAQ clock: uz_SystemTime's 64-bit AXI timer at 100 MHz, 10 ns per tick
  * (clockGet in uz/uz_xcp/uz_xcp_platform.c, which checks the rate against the BSP).
  * The engine reports it as UNIT_1NS with 10 ticks per unit (A2L

@@ -276,8 +276,12 @@ static inline size_t safe_strnlen(const char *s, size_t maxlen) {
 
 #else
 
+// UZ patch (not in upstream V2.3.4): the platform config may provide SNPRINTF, the R5 uses
+// its own without the C library's printf family.
+#ifndef SNPRINTF
 #define SPRINTF(dest, format, ...) snprintf((char *)dest, sizeof(dest), format, __VA_ARGS__)
 #define SNPRINTF(dest, len, format, ...) snprintf((char *)dest, len, format, __VA_ARGS__)
+#endif
 #define STRNLEN safe_strnlen
 
 #endif

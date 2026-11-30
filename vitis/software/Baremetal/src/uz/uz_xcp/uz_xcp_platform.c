@@ -26,6 +26,9 @@
 #include "xparameters.h" /* XPAR_CPU_CORTEXR5_0_CPU_CLK_FREQ_HZ, XPAR_UZ_SYSTEM_TIMER_UPTIME_64BIT_CLOCK_FREQ_HZ */
 #include "../../third_party/xcplite/platform.h"
 #include "../uz_SystemTime/uz_AxiTimer64Bit.h"
+#include <assert.h> /* __assert_func */
+#include "xil_assert.h"
+#include "../uz_HAL.h" /* uz_printf */
 
 #if CLOCK_TICKS_PER_S != XPAR_UZ_SYSTEM_TIMER_UPTIME_64BIT_CLOCK_FREQ_HZ
 #error "CLOCK_TICKS_PER_S (xcplib_r5_cfg.h) must be the frequency of the uz_SystemTime timer"
@@ -112,5 +115,23 @@ bool clockInit(void)
 uint64_t clockGet(void)
 {
     return (uz_AxiTimer64Bit_ReadValue64Bit());
+}
+
+/* assert() of the engine. The C library's __assert_func() prints with
+ * fiprintf() (stdio, which allocates with malloc) and calls abort(), which
+ * ends in an endless loop with the outputs still switched on. This one prints
+ * the failed check with uz_printf and goes to Xil_Assert(), the path of
+ * uz_assert(): the assert callback of the R5 prints file and line and sets
+ * the error state, then Xil_Assert() waits. It replaces the C library's
+ * function for the whole R5 application of an XCP build. */
+// cppcheck-suppress misra-c2012-21.2 //. replaces the C library's assert handler on purpose
+void __assert_func(const char *file, int line, const char *func, const char *failedexpr)
+{
+    uz_printf("\r\n RPU: XCP engine check failed: %s in %s\r\n", (failedexpr != NULL) ? failedexpr : "?",
+              (func != NULL) ? func : "?");
+    Xil_Assert((file != NULL) ? file : "?", line);
+    for (;;) {
+        /* __assert_func() must not return */
+    }
 }
 #endif /* UZ_XCP_ENABLE */

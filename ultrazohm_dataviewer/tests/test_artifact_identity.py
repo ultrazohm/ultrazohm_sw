@@ -23,7 +23,7 @@ def release():
                 "sha256": hashlib.sha256(b"wheel").hexdigest(),
                 "size": 5,
             }
-            for name in ("ultrazohm_cli", "ultrazohm_dataviewer")
+            for name in ("ultrazohm_cli", "ultrazohm_dataviewer", "ultrazohm_uzlib")
         ],
     }
 
@@ -59,7 +59,7 @@ def fetcher(release, *, mismatch=False, body=b"wheel", missing=False):
 
 def test_pypi_rerun_matching_missing_and_mismatched(release):
     assert not verify.check_pypi(release, fetch=fetcher(release), complete=True)
-    assert len(verify.check_pypi(release, fetch=fetcher(release, missing=True))) == 2
+    assert len(verify.check_pypi(release, fetch=fetcher(release, missing=True))) == 3
     with pytest.raises(ValueError, match="artifact mismatch"):
         verify.check_pypi(release, fetch=fetcher(release, mismatch=True))
     with pytest.raises(ValueError, match="download mismatch"):

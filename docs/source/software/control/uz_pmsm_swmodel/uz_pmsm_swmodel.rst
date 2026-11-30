@@ -16,7 +16,7 @@ The example scripts in this directory can visualize the results of the PMSM mode
 Run ``ceedling --mixin=config/csv_export.yml test:test_uz_pmsm_swmodel`` from ``vitis/software/Baremetal`` to generate CSVs under ``vitis/software/Baremetal/build/artifacts/test-data/``; no docs preparation is needed.
 The scripts read that location by default, or the directory selected by ``UZ_TEST_DATA_DIR``.
 The mixin enables exports without editing the configuration header; ordinary test runs retain ``CEEDLING_GLOBAL_CSV_EXPORT=0`` and do not generate CSVs.
-For a disposable end-to-end check, run ``make pyuzlib-smoke-pmsm-plot`` from the repository root.
+For a disposable end-to-end check, run ``./uz_developer uzlib smoke-plot`` from the repository root.
 Embedded plots are currently disabled so documentation builds remain independent of test execution.
 
 .. The plot directives below read CSV files that the ceedling tests write to vitis/software/Baremetal/build/artifacts/test-data/.

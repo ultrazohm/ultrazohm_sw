@@ -19,11 +19,12 @@ def development_environment(root):
 
 
 def build_development(root, run):
-    """Build the matching wheel pair and update the persistent environment."""
+    """Build the matching wheels and update the persistent environment."""
     root = Path(root)
     developer = root / "uz_developer.py"
     run([sys.executable, developer, "cli", "release-wheel"])
     run([sys.executable, developer, "dataviewer", "wheel"])
+    run([sys.executable, developer, "uzlib", "wheel"])
     install_development(root, run)
 
 
@@ -78,6 +79,11 @@ def install_development(root, run):
                 constraints,
                 "-r",
                 root / "requirements.txt",
+                # Library without an application; shares the viewer's pins.
+                "ultrazohm-uzlib[plot] @ "
+                + single_wheel(root / "ultrazohm_uzlib/dist-wheels", "ultrazohm_uzlib")
+                .resolve()
+                .as_uri(),
             ]
         )
     run(["uv", "pip", "check", "--python", python])

@@ -12,7 +12,7 @@ Only maps whose macros are expanded into arrays allocate storage in the firmware
 Generated macro header
 ======================
 
-``pyuzlib.flux_map_catalog`` scans every ``flux_map.csv`` under the motor database and emits ``vitis/software/Baremetal/src/uz/uz_pmsm_flux_map/uz_pmsm_flux_maps_auto_generated.h``.
+``ultrazohm_uzlib.catalog`` scans every ``flux_map.csv`` under the motor database and emits ``vitis/software/Baremetal/src/uz/uz_pmsm_flux_map/uz_pmsm_flux_maps_auto_generated.h``.
 For each dataset it defines, using the same ``<MOTOR_DIR>_<DATASET_DIR>`` naming as the scalar catalog:
 
 * ``UZ_FLUXMAP_<CATALOG_ID>_I_D_BREAKPOINTS_A`` / ``_I_Q_BREAKPOINTS_A`` — breakpoint initializer lists.
@@ -25,8 +25,8 @@ Generate and verify all committed PMSM artifacts from the repository root:
 
 .. code-block:: bash
 
-   make pyuzlib-generate-machines
-   make pyuzlib-check-generated
+   ./uz_developer uzlib generate
+   ./uz_developer uzlib check-generated
 
 Instance counts
 ===============

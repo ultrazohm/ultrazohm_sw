@@ -17,7 +17,7 @@ It is the companion of :ref:`uz_pmsm_flux_map`: the flux map gives :math:`\psi_{
 Generated macro header
 ======================
 
-The dataset generator derives ``differential_inductances.csv`` from each ``flux_map_source.csv`` and ``dataset.json``. ``pyuzlib.flux_map_catalog`` scans the derived CSVs and writes ``vitis/software/Baremetal/src/uz/uz_pmsm_differential_inductance/uz_pmsm_differential_inductances_auto_generated.h``.
+The dataset generator derives ``differential_inductances.csv`` from each ``flux_map_source.csv`` and ``dataset.json``. ``ultrazohm_uzlib.catalog`` scans the derived CSVs and writes ``vitis/software/Baremetal/src/uz/uz_pmsm_differential_inductance/uz_pmsm_differential_inductances_auto_generated.h``.
 For each dataset it defines, using the same ``<MOTOR_DIR>_<DATASET_DIR>`` naming as the flux-map and scalar catalogs:
 
 * ``UZ_DIFFIND_<CATALOG_ID>_I_D_BREAKPOINTS_A`` / ``_I_Q_BREAKPOINTS_A`` — breakpoint initializer lists.
@@ -29,8 +29,8 @@ Generate and verify all committed PMSM artifacts from the repository root:
 
 .. code-block:: bash
 
-   make pyuzlib-generate-machines
-   make pyuzlib-check-generated
+   ./uz_developer uzlib generate
+   ./uz_developer uzlib check-generated
 
 Instance counts
 ===============

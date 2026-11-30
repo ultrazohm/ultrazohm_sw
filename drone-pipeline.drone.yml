@@ -28,8 +28,9 @@ steps:
    depends_on: [ Vivado_build_tcl ]
    commands: # Modify the commands below to build your repository.
    - hostname -I
-   - python -m pip install -e ./pyuzlib -r docs/requirements.txt
+   # conf.py imports ultrazohm_uzlib from ultrazohm_uzlib/src; its dependencies are in requirements.txt.
    - cd docs
+   - pip install -r requirements.txt
    - pip list
    - make docs
    - cd build
@@ -52,15 +53,16 @@ steps:
    - hostname -I
    - make ceedling-test
 
- - name: pyuzlib tests
+ # ultrazohm-uzlib: lint and tests against the built wheel, committed PMSM catalog
+ # artifacts, and the C-export-to-docs-plot smoke test (needs Ceedling from this image).
+ # ./uz_developer installs uv on first use; environments come from ultrazohm_uzlib/uv.lock.
+ - name: uzlib
    image: ultrazohm/ultrazohm_remote_container_new:2f93599
    depends_on: [ Vivado_build_tcl ]
    commands:
-   # Bokeh exercises the optional docs plot reader without the full docs stack.
-   - python -m pip install -e './pyuzlib[dev]' bokeh
-   - make pyuzlib-check-generated
-   - make pyuzlib-test
-   - make pyuzlib-smoke-pmsm-plot
+   - ./uz_developer uzlib check
+   - ./uz_developer uzlib check-generated
+   - ./uz_developer uzlib smoke-plot
 
  - name: Cppcheck
    image: ultrazohm/ultrazohm_remote_container_new:2f93599

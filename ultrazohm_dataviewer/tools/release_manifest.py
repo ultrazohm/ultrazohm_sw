@@ -11,7 +11,7 @@ from pathlib import Path
 def manifest(directory, version):
     directory = Path(directory)
     files = sorted([*directory.glob("*.whl"), *directory.glob("*.zip")])
-    expected = {"ultrazohm-cli": 2, "ultrazohm-dataviewer": 1}
+    expected = {"ultrazohm-cli": 2, "ultrazohm-dataviewer": 1, "ultrazohm-uzlib": 1}
     entries = []
     platforms = set()
     for path in files:
@@ -46,7 +46,7 @@ def manifest(directory, version):
                         )
                     platforms.add(platform)
                 elif tags != ["py3-none-any"]:
-                    raise ValueError("Expected a platform-independent viewer wheel")
+                    raise ValueError(f"Expected a platform-independent {name} wheel")
                 expected[name] -= 1
                 if (
                     name == "ultrazohm-dataviewer"
@@ -61,7 +61,11 @@ def manifest(directory, version):
         )
     if any(expected.values()):
         raise ValueError(f"Missing or extra wheels: {expected}")
-    expected_zips = {f"{name}-{version}-windows-x86_64.zip" for name in expected}
+    # Only the applications ship Windows archives; the library is a wheel only.
+    expected_zips = {
+        f"{name}-{version}-windows-x86_64.zip"
+        for name in ("ultrazohm-cli", "ultrazohm-dataviewer")
+    }
     if {p.name for p in files if p.suffix == ".zip"} != expected_zips:
         raise ValueError("Expected CLI and viewer Windows archives")
     if list(directory.glob("*.tar.gz")):

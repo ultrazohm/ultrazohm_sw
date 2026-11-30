@@ -4,7 +4,7 @@ mh_prototype
 
 MH prototype machine, part of the :ref:`uz_pmsm` motor database; see there for the file formats and how to add a motor.
 ``fem_overaged_over_angle/flux_map_source.csv`` holds FEM results. Its ``dataset.json`` maps the source columns to the generated ``flux_map.csv`` format.
-The FEM dataset in ``fem_overaged_over_angle/flux_map.csv`` can be plotted directly with :ref:`pyuzlib`.
+The FEM dataset in ``fem_overaged_over_angle/flux_map.csv`` can be plotted directly with :ref:`uzlib`.
 
 .. warning::
 
@@ -33,8 +33,8 @@ Matplotlib
 .. plot::
   :caption: Flux map
 
-   import pyuzlib
-   pyuzlib.docs.pmsm.plot_flux_map('docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/flux_map.csv')
+   import uz_docs.pmsm
+   uz_docs.pmsm.plot_flux_map('docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/flux_map.csv')
 
 Plotly
 ======
@@ -43,8 +43,8 @@ Plotly
   :iframe-width: 100%
   :caption: Flux map Plotly
 
-   import pyuzlib
-   pyuzlib.docs.pmsm.plot_flux_map_plotly('docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/flux_map.csv')
+   import uz_docs.pmsm
+   uz_docs.pmsm.plot_flux_map_plotly('docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/flux_map.csv')
 
 
 Coefficients
@@ -53,9 +53,9 @@ Coefficients
 .. plot::
   :caption: Linear flux model compared with FEM flux-map data
 
-   import pyuzlib
+   import uz_docs.pmsm
 
-   pyuzlib.docs.pmsm.plot_linear_flux_model_comparison(
+   uz_docs.pmsm.plot_linear_flux_model_comparison(
        'docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/flux_map.csv',
        grid_points=20,
    )
@@ -70,9 +70,9 @@ Operating area
   :caption: Operating area at rated speed
 
    import numpy as np
-   import pyuzlib
+   import uz_docs.pmsm
 
-   pyuzlib.docs.pmsm.plot_operation_area(
+   uz_docs.pmsm.plot_operation_area(
        'docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/machine_parameters.csv',
        v_dc_V=48.0,
        speed_rpm=1000.0,
@@ -86,9 +86,9 @@ Operating area
   :caption: Maximum torque curves
 
    import numpy as np
-   import pyuzlib
+   import uz_docs.pmsm
 
-   pyuzlib.docs.pmsm.plot_max_torque_curve(
+   uz_docs.pmsm.plot_max_torque_curve(
        'docs/source/software/control/uz_pmsm/mh_prototype/fem_overaged_over_angle/machine_parameters.csv',
        v_dc_V=48.0,
        speeds_rpm=np.linspace(0.0, 1500.0, 20),

@@ -1,7 +1,14 @@
 
 import matplotlib.pyplot as plt
 import pandas as pd
-from pyuzlib.docs.test_results import pmsm_swmodel_result_paths
+try:
+    from uz_docs.test_results import pmsm_swmodel_result_paths
+except ModuleNotFoundError:  # run as a script: make docs/source importable
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from uz_docs.test_results import pmsm_swmodel_result_paths
 
 CSV_PATH, CONFIG_CSV_PATH = pmsm_swmodel_result_paths()
 

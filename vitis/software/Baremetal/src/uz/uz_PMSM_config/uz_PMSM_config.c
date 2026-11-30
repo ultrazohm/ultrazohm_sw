@@ -1,7 +1,7 @@
 #include "uz_PMSM_config.h"
 #include "../uz_HAL.h"
 
-// Keep in sync with PMSM_PARAMETER_CONSTRAINTS in pyuzlib/src/pyuzlib/pmsm/parameters.py
+// Keep in sync with PMSM_PARAMETER_CONSTRAINTS in ultrazohm_uzlib/src/ultrazohm_uzlib/pmsm/parameters.py
 void uz_PMSM_config_assert_model(uz_PMSM_t config){
     uz_assert(config.R_ph_Ohm > 0.0f);
     uz_assert(config.Ld_Henry > 0.0f);
@@ -13,7 +13,7 @@ void uz_PMSM_config_assert_model(uz_PMSM_t config){
     uz_assert(config.I_max_Ampere > 0.0f);
 }
 
-// Keep in sync with PMSM_PARAMETER_CONSTRAINTS in pyuzlib/src/pyuzlib/pmsm/parameters.py
+// Keep in sync with PMSM_PARAMETER_CONSTRAINTS in ultrazohm_uzlib/src/ultrazohm_uzlib/pmsm/parameters.py
 void uz_PMSM_config_assert(uz_PMSM_t config){
     uz_PMSM_config_assert_model(config);
     uz_assert(config.I_rated_Ampere > 0.0f);

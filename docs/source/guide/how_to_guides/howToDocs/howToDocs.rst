@@ -26,7 +26,8 @@ To build and edit the documentation on your native system, you need to:
 
 #. Install `Python <https://www.python.org/>`_ 
 #. Install pip (included in current Python versions)
-#. Install the local ``pyuzlib`` package and everything in ``docs/requirements.txt`` by invoking ``python -m pip install -e ./pyuzlib -r docs/requirements.txt`` in a command shell inside the workspace root
+#. Install everything in ``docs/requirements.txt`` by invoking ``python -m pip install -r docs/requirements.txt`` in a command shell inside the workspace root.
+   The plots import ``ultrazohm_uzlib`` straight from ``ultrazohm_uzlib/src`` in the checkout (``conf.py`` adds it to ``sys.path``), so no separate install is needed
 #. Install everything required for the extension ``sphinxcontrib.tikz``.
    `Follow their install guide <https://github.com/sphinx-contrib/tikz>`_!
   
@@ -69,14 +70,14 @@ Command                                   Function
 ``make doxygen``                          builds Doxygen
 ``make docs``                             builds Doxygen and sphinx (what the CI docs steps run)
 ``make livehtml``                         builds sphinx with live preview
-``make auto_generate_available_machines`` regenerates the PMSM machine catalog (header and inventory CSV)
-``make check_available_machines``         verifies the committed machine catalog matches the CSV sources (CI check)
+``make auto_generate_all``                regenerates all PMSM artifacts (``./uz_developer uzlib generate``)
+``make check_all``                        checks all committed PMSM artifacts (``./uz_developer uzlib check-generated``)
 ========================================= =========================================================================
 
 PMSM artifact tooling can also be run directly from the repository root, without building documentation.
-``make pyuzlib-check-generated`` checks the committed inventory and all three generated headers without writing files.
-``make pyuzlib-generate-machines`` regenerates them.
-The ``docs/`` targets ``check_all`` and ``auto_generate_all`` forward to these root targets.
+``./uz_developer uzlib check-generated`` checks the committed inventory and all three generated headers without writing files.
+``./uz_developer uzlib generate`` regenerates them.
+The ``docs/`` targets ``check_all`` and ``auto_generate_all`` forward to these tasks.
 Checks report stale or missing artifacts and a regeneration command; they do not use shared temporary files.
 
 Docs and ceedling test output
@@ -100,12 +101,11 @@ Python validation is separate from the C and documentation builds:
 
 .. code-block:: bash
 
-   python -m pip install -e './pyuzlib[dev]' bokeh
-   make pyuzlib-test
-   make pyuzlib-smoke-pmsm-plot
+   ./uz_developer uzlib check
+   ./uz_developer uzlib smoke-plot
 
-Drone CI runs these commands in its ``pyuzlib tests`` job, alongside ``make pyuzlib-check-generated``.
-The Bokeh dependency enables the optional Bokeh reader test without installing the full docs stack.
+``check`` runs Ruff and the tests against the built wheel in a temporary environment from ``ultrazohm_uzlib/uv.lock``; the ``dev`` extra includes Bokeh for the Bokeh reader test.
+Drone CI runs ``check`` and ``./uz_developer uzlib check-generated`` in its ``uzlib`` step.
 The smoke test builds only the PMSM model tests with CSV export enabled, checks real CSV columns, finite values, and timestamps, and renders the actual Matplotlib docs plot to a PNG without a GUI.
 It uses fresh temporary build and output directories and removes them afterwards; it cannot pass using stale artifacts and does not modify the configuration header or ordinary Ceedling build.
 It requires Ceedling and the host C compiler, but neither Sphinx nor Doxygen.
@@ -128,7 +128,7 @@ To select an isolated output directory, set ``UZ_TEST_DATA_DIR`` to the same abs
    (cd vitis/software/Baremetal && ceedling --mixin=config/csv_export.yml test:test_uz_pmsm_swmodel)
    python3 docs/source/software/control/uz_pmsm_swmodel/view_pmsm_model_test_results.py
 
-The plotting scripts require pyuzlib and their plotting dependencies to be installed.
+The plotting scripts import ``uz_docs`` from ``docs/source`` (they add it to ``sys.path`` themselves) and need pandas and their plotting library.
 Their shared path resolver also accepts an explicit ``artifact_dir`` argument in Python.
 Relative overrides are interpreted against each process's working directory; prefer absolute paths.
 Custom directories are not removed by ``ceedling clobber``.

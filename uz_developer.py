@@ -5,6 +5,7 @@ Commands:
   build [--bundle]              build the wheel pair and update that environment
   cli TASK [ARGS]               ultrazohm-cli tasks (ultrazohm_cli/tasks.py)
   dataviewer TASK [ARGS]        DataViewer tasks (ultrazohm_dataviewer/tasks.py)
+  uzlib TASK [ARGS]             UltraZohm library tasks (ultrazohm_uzlib/tasks.py)
   verify {linux,windows} [ARGS] release checks of the built pair
 """
 
@@ -21,7 +22,11 @@ from uz_build import build_lock, single_wheel
 from uz_venv import build_development, development_shell
 
 ROOT = Path(__file__).resolve().parent
-PROJECTS = {"cli": "ultrazohm_cli", "dataviewer": "ultrazohm_dataviewer"}
+PROJECTS = {
+    "cli": "ultrazohm_cli",
+    "dataviewer": "ultrazohm_dataviewer",
+    "uzlib": "ultrazohm_uzlib",
+}
 
 
 def project_tasks(project):
@@ -45,6 +50,10 @@ def candidates():
         "--dataviewer-wheel",
         single_wheel(ROOT / "ultrazohm_dataviewer/dist-wheels", "ultrazohm_dataviewer"),
     ]
+
+
+def uzlib_wheel():
+    return single_wheel(ROOT / "ultrazohm_uzlib/dist-wheels", "ultrazohm_uzlib")
 
 
 def parser(launcher):
@@ -116,6 +125,7 @@ def main(argv=None):
                 task("cli", "check")
                 task("cli", "release-check")
                 task("dataviewer", "check", "--gui-smoke", *wheels, *args.arguments)
+                task("uzlib", "check", "--wheel", str(uzlib_wheel()))
                 run(
                     [
                         sys.executable,

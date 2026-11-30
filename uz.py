@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PACKAGES = {"cli": "ultrazohm-cli", "dataviewer": "ultrazohm-dataviewer"}
+# Libraries without an application command; shells include them next to the applications.
+LIBRARIES = ("ultrazohm-uzlib[plot]",)
 
 
 def run(command):
@@ -130,6 +132,7 @@ Use COMMAND --help for command details. For local source builds, use uz_develope
             *selection,
             "--with-requirements",
             ROOT / "requirements.txt",
+            *(argument for library in LIBRARIES for argument in ("--with", library)),
             "--from",
             PACKAGES["dataviewer"],
             "python",

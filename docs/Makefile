@@ -17,30 +17,16 @@ help:
 # Delete build folder before make
 .PHONY: clean
 
-# PMSM catalog targets forward to the root Makefile.
-.PHONY: auto_generate_available_machines check_available_machines auto_generate_flux_maps check_flux_maps
-auto_generate_available_machines:
-	$(MAKE) -C .. pyuzlib-generate-machine-catalog
-
-check_available_machines:
-	$(MAKE) -C .. pyuzlib-check-machines
-
-auto_generate_flux_maps:
-	$(MAKE) -C .. pyuzlib-generate-flux-maps
-
-check_flux_maps:
-	$(MAKE) -C .. pyuzlib-check-flux-maps
-
-# Umbrella targets: regenerate/verify every committed PMSM artifact (canonical CSVs, scalar
-# machine catalog, flux-map and differential-inductance headers) in one command. CI uses the equivalent
-# root pyuzlib-check-generated target. The explicit recipe and .PHONY entry keep the catch-all
-# "%: Makefile" (sphinx-build) rule below from matching these recipe-less names.
+# Regenerate/verify every committed PMSM artifact (canonical CSVs, scalar machine catalog,
+# flux-map and differential-inductance headers); CI runs the same check-generated task.
+# The explicit recipes and .PHONY entry keep the catch-all "%: Makefile" (sphinx-build)
+# rule below from matching these names.
 .PHONY: auto_generate_all check_all
 auto_generate_all:
-	$(MAKE) -C .. pyuzlib-generate-machines
+	cd .. && ./uz_developer uzlib generate
 
 check_all:
-	$(MAKE) -C .. pyuzlib-check-generated
+	cd .. && ./uz_developer uzlib check-generated
 
 clean:
 	 rm -r build

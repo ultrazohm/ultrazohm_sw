@@ -17,9 +17,9 @@ Each dataset keeps its source data and generated files together:
 
 A scalar-only machine needs just ``machine_parameters.csv``. It receives a C initializer in the machine catalog, but no flux-map or differential-inductance LUT entry. Do not add ``dataset.json`` for such a dataset.
 
-The Python companion library :ref:`pyuzlib` reads, validates, plots, and exports these files and generates the C machine catalog.
+The Python companion library :ref:`uzlib` reads, validates, plots, and exports these files and generates the C machine catalog.
 The generated files used by code generation and plots use the canonical names and ordering described in the :ref:`file format reference <uz_pmsm_file_formats>`.
-``make pyuzlib-generate-machines`` converts every declared source to the canonical format, calculates differential inductances with finite differences, and generates the C catalog and LUT headers. Commit the source, recipe, and generated CSV and header files together.
+``./uz_developer uzlib generate`` converts every declared source to the canonical format, calculates differential inductances with finite differences, and generates the C catalog and LUT headers. Commit the source, recipe, and generated CSV and header files together.
 
 
 Quick start: use an existing motor in C
@@ -40,7 +40,7 @@ The generator replaces each run of non-alphanumeric characters with ``_``, remov
 If the normalized identifier begins with a digit, it is prefixed with ``MACHINE_``.
 For example, ``my--motor/nominal_v1`` becomes ``UZ_PMSM_MY_MOTOR_NOMINAL_V1_INIT``, and ``123motor/nominal_v1`` becomes ``UZ_PMSM_MACHINE_123MOTOR_NOMINAL_V1_INIT``.
 All available macros are listed in the table below, and the struct fields are documented in :ref:`uz_PMSM_config`.
-To analyze or plot the underlying motor data in Python, use :ref:`pyuzlib`.
+To analyze or plot the underlying motor data in Python, use :ref:`uzlib`.
 
 .. _uz_pmsm_motor_catalog:
 
@@ -68,16 +68,16 @@ The workflow has four phases: create the dataset directory, fill in the machine 
 
 .. rubric:: Phase 1 — Create the dataset directory (manual)
 
-Use the ``add_machine`` subcommand of ``generate_available_machines.py`` to scaffold the required directory structure and a ``machine_parameters.csv`` template with all row names pre-filled.
-Run the script from the repository root:
+Use ``./uz_developer uzlib add-machine`` to scaffold the required directory structure and a ``machine_parameters.csv`` template with all row names pre-filled.
+Run it from the repository root:
 
 .. code-block:: bash
 
    # from the repository root
-   python docs/source/software/control/uz_pmsm/generate_available_machines.py add_machine <motor_name> <dataset_name>
+   ./uz_developer uzlib add-machine <motor_name> <dataset_name>
 
    # example
-   python docs/source/software/control/uz_pmsm/generate_available_machines.py add_machine my_motor nominal_v1
+   ./uz_developer uzlib add-machine my_motor nominal_v1
 
 This creates:
 
@@ -88,25 +88,25 @@ This creates:
        nominal_v1/
          machine_parameters.csv   ← template with all parameter names; machine_name and machine_id are pre-filled, all other values are empty
 
-The script also prints the C macro name that will be generated:
+The task also prints the C macro name that will be generated:
 
 .. code-block:: text
 
    Created: .../my_motor/nominal_v1/machine_parameters.csv
-   Fill in all empty values, then run make pyuzlib-generate-machines.
+   Fill in all empty values, then run ./uz_developer uzlib generate.
    C macro will be: UZ_PMSM_MY_MOTOR_NOMINAL_V1_INIT
 
 ``machine_id`` is pre-filled with the next unused integer.
 It must stay unique across all motors.
 Use positive values only; ``machine_id = 0`` is reserved for manual or unassigned configurations and is rejected by the catalog generator.
-The script also prints a table of every parameter's constraint and unit, so you can fill in the CSV without leaving the terminal.
+It also prints a table of every parameter's constraint and unit, so you can fill in the CSV without leaving the terminal.
 
 If the motor has flux-map data, pass ``--with-flux-data``. This also creates ``dataset.json`` with canonical source column names and ``edge_order: 2`` already filled in:
 
 .. code-block:: bash
 
    # from the repository root
-   python docs/source/software/control/uz_pmsm/generate_available_machines.py add_machine my_motor nominal_v1 --with-flux-data
+   ./uz_developer uzlib add-machine my_motor nominal_v1 --with-flux-data
 
 .. rubric:: Phase 2 — Fill in the machine data
 
@@ -148,7 +148,7 @@ Run the complete generator from the repository root:
 
 .. code-block:: bash
 
-   make pyuzlib-generate-machines
+   ./uz_developer uzlib generate
 
 This first generates ``flux_map.csv`` and ``differential_inductances.csv`` from each source and recipe, then runs the scalar catalog and LUT header generators (see :ref:`uz_pmsm_flux_map` and :ref:`uz_pmsm_differential_inductance`).
 
@@ -169,7 +169,7 @@ To verify that committed files match the source CSVs and recipes:
 
 .. code-block:: bash
 
-   make pyuzlib-check-generated
+   ./uz_developer uzlib check-generated
 
 Checks render the expected content in memory and compare it with the existing files.
 Flux and differential-inductance CSV value columns tolerate floating-point roundoff with a relative tolerance of ``1e-12`` or an absolute tolerance of ``1e-14`` (Vs or H).
@@ -245,9 +245,9 @@ Troubleshooting
 * **The catalog generator fails with** ``Duplicate numeric machine_id ...`` — two ``machine_parameters.csv`` files use the same ``machine_id``; the message suggests the next unused value.
   This typically happens when two motors are added on separate branches and merged.
 * **The dataset generator rejects a flux source** — check that ``flux_map_source.csv`` has the mapped columns, finite values, and one row per current pair on a complete rectangular grid. Check that ``dataset.json`` contains only ``columns`` and ``edge_order``.
-* **The catalog generator fails with** ``Invalid PMSM dataset maps ...`` — the generated map CSVs are invalid or do not share the same ``operating_point``, ``i_d_A``, and ``i_q_A`` order. Run ``make pyuzlib-generate-machines`` from the repository root.
-* **The check** ``make pyuzlib-check-generated`` **fails** — one or more committed generated files differ from the source CSVs or recipes. Run ``make pyuzlib-generate-machines`` and commit the updated CSVs, inventory, and headers.
-* **The catalog generator fails with** ``pyuzlib.PMSMParameters and uz_PMSM_t differ`` — the C struct and Python parameter model have different scalar fields.
+* **The catalog generator fails with** ``Invalid PMSM dataset maps ...`` — the generated map CSVs are invalid or do not share the same ``operating_point``, ``i_d_A``, and ``i_q_A`` order. Run ``./uz_developer uzlib generate`` from the repository root.
+* **The check** ``./uz_developer uzlib check-generated`` **fails** — one or more committed generated files differ from the source CSVs or recipes. Run ``./uz_developer uzlib generate`` and commit the updated CSVs, inventory, and headers.
+* **The catalog generator fails with** ``ultrazohm_uzlib.pmsm.PMSMParameters and uz_PMSM_t differ`` — the C struct and Python parameter model have different scalar fields.
 
 .. _uz_pmsm_file_formats:
 
@@ -394,9 +394,9 @@ The canonical synthetic example from ``dummy_motor/nominal_v1/differential_induc
    :header-rows: 1
 
 The Python tests compare each committed differential-inductance dataset with derivatives recalculated from its sibling ``flux_map.csv``.
-Regenerate the derived CSV when changing the source data by running ``make pyuzlib-generate-machines``.
-The read-only ``make pyuzlib-check-generated`` check compares the derived CSVs and headers against their inputs.
-Run ``make pyuzlib-test`` from the repository root; the tests also compile generated declarations using ``cc`` (or the command set in ``CC``).
+Regenerate the derived CSV when changing the source data by running ``./uz_developer uzlib generate``.
+The read-only ``./uz_developer uzlib check-generated`` check compares the derived CSVs and headers against their inputs.
+Run ``./uz_developer uzlib check`` from the repository root; the tests also compile generated declarations using ``cc`` (or the command set in ``CC``).
 
 The four inductances are the entries of the differential flux linkage matrix:
 

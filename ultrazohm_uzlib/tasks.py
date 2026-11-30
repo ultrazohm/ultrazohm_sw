@@ -119,6 +119,8 @@ def _installed_environment(directory, wheel_path):
     if wheel_path is None:
         run(sys.executable, ROOT / "uz_developer.py", "uzlib", "wheel", "--out", directory)
         wheel_path = single_wheel(directory, PACKAGE)
+    # Relative to the caller's directory; commands below run inside this project.
+    wheel_path = Path(wheel_path).resolve()
     run("uv", "pip", "install", "--python", python, "--reinstall", "--no-deps", wheel_path)
     run("uv", "pip", "check", "--python", python)
     with tempfile.TemporaryDirectory(prefix="installed-uzlib-") as outside:

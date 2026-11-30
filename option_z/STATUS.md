@@ -82,6 +82,31 @@ CANape project still have the old ones and must be generated again):
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
 
+## 2026-11-30: JavaScope builds without the XCP code
+
+Every XCP source file compiles only with `UZ_XCP_ENABLE`, which moved to
+`shared/uz_logging_path.h` (1 for XCP, and with `TEST` for the unit tests);
+`start_xcp_gateway()` in `ethernet.c` only with `LOGGING_PATH_XCP_R5_GATEWAY`
+(IMPROVEMENTS 5).
+- XCP build (bench config) against the final build of 2026-11-29: same
+  section sizes, A53 code identical. On the R5 only 4 assert line numbers
+  (`mov`/`movw`) and the order of 7 linker veneers in one 48-byte block
+  differ.
+- JavaScope build against the one of 2026-11-29: R5 `.text` 264256 ->
+  206168 B, `.rodata` -4001 B, `.data` -1500 B, `.bss` -8648 B; A53 code
+  -7616 B, data -264 B. No symbol with `xcp` or `ocmRing` is left (R5 173 ->
+  0, A53 53 -> 0). Besides 29 KB of XCP symbols the R5 loses 41 KB of the C
+  library that only the XCP code used (printf family with float formatting,
+  malloc, division helpers). Same warnings, minus the engine's format
+  warnings.
+- Unit tests with `UZ_LOGGING_PATH_JAVASCOPE` selected (CI container
+  `2f93599`, the four `uz_xcp` test files): 325 of 325 passed.
+- On the board (JavaScope build, 40 kHz): boots with the JavaScope banner and
+  without a mismatch warning. JavaScope check 30 s passed: 1,200,015 samples,
+  40000/s, 0 gaps, 0 repeats, period 25.000 us, ISR 15.57 us median (15.68 us
+  on 2026-11-29, within the link-order noise), all 17 slow-data IDs, channel
+  commands, STOP. Board and main workspace back on A afterwards.
+
 ## Bench run 2026-11-29: JavaScope after the OCM change, functional checks in the repo
 
 Branch state `6f32ed0e6` (old OCM names as deprecated aliases) and
@@ -131,7 +156,7 @@ repeats passed with no gap.
 - The JavaScope build still links the XCP code: on the R5 about 17 KB code
   and 8 KB bss of the engine and `uz/uz_xcp` (no file is guarded by
   `UZ_XCP_ENABLE`), on the A53 6.8 KB of the gateway. Never called
-  (IMPROVEMENTS 5).
+  (IMPROVEMENTS 5). Fixed on 2026-11-30, see above.
 - Tool quirks: the Vitis `armr5-none-eabi-gdb.exe` wrapper passes its
   arguments through cmd, so a `&` in `-ex` splits the command (use `-x` with
   a command file). An xsct script that fails between `stop` and `con`

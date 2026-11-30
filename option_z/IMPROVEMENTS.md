@@ -782,8 +782,14 @@ at a concrete type.
 - **The CANape project has absolute paths**: `CANape.ini` `FileNameAbsolute`
   and `WorkingDirectory` (lines 15-16) and `MAPFILE_DIR` (line 2223), and the
   first two in `uz_xcp.cna`. CANape writes them, so they were not edited by
-  hand; set the map file directory to `..\..\vitis\workspace\Baremetal\Debug\`
-  in CANape and save the project.
+  hand. 2026-11-30: the user found that CANape does not take the relative
+  map file directory `..\..\vitis\workspace\Baremetal\Debug\`, so
+  `CANape.rst` now describes the manual step after a clone (select the ELF
+  of the clone, save the project, do not commit `CANape.ini`). Not tried: a
+  relative `MAPFILE_DIR` written by hand. Whether CANape resolves it against
+  the project folder, and keeps it when it saves the project, is open. The
+  user's save of 2026-11-30 12:36 changed 151 lines of `CANape.ini` (GUID,
+  DPI 96 -> 192, colour schemes) and left `MAPFILE_DIR` absolute.
 - After pulling the refactor: regenerate the Vitis workspace (files moved)
   and flash both ELFs. The test tools take the symbols from the workspace
   ELF, which must be the flashed one.
@@ -792,3 +798,16 @@ at a concrete type.
   no file guarded by `UZ_XCP_ENABLE`), on the A53 6.8 KB of the gateway.
   Harmless; before develop either guard the files with the switch or link
   with `-ffunction-sections -fdata-sections` and `--gc-sections`.
+  **Fixed 2026-11-30** with the guards: every XCP source file (R5
+  `uz/uz_xcp` and `third_party/xcplite`, A53 `sw/xcp_gateway`, shared
+  `uz_ocmRing.c`, `uz_xcp_frame.c`, `uz_xcp_ocm.c`) compiles only with
+  `UZ_XCP_ENABLE`, which moved from `Baremetal/src/defines.h` to
+  `shared/uz_logging_path.h` (1 for XCP, and with `TEST` for the unit tests,
+  like `uz_global_configuration.h`); `start_xcp_gateway()` in `ethernet.c`
+  only with `LOGGING_PATH_XCP_R5_GATEWAY`. The first estimate was too small:
+  the R5 JavaScope build lost 58 KB `.text`, 4 KB `.rodata`, 1.5 KB `.data`
+  and 8.6 KB `.bss`, because besides 29 KB of XCP symbols 41 KB of the C
+  library went that only the XCP code used (printf family with float
+  formatting, malloc, division helpers); the A53 lost 7.6 KB. Not chosen:
+  `--gc-sections`, a change of the build flags for every user and module.
+  STATUS 2026-11-30.

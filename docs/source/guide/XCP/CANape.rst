@@ -14,6 +14,13 @@ Universities can obtain free licenses, while licenses for industrial use are sub
    Problems with CANape are listed in the troubleshooting of :doc:`XCP_diagnostics`.
    See :doc:`XCP_usage` for the settings an A2L file for the UltraZohm needs. The tutorial below shows how to create such a project from scratch.
 
+.. important::
+   After cloning the repository, set the MAP file of this project once by hand.
+   The project stores the folder of ``Baremetal.elf`` as an absolute path, the one of the computer it was last saved on, and CANape does not accept a relative path there.
+   Open the project, select ``vitis\workspace\Baremetal\Debug\Baremetal.elf`` of your clone as the MAP file in the device configuration of the device ``UltraZohm``, and save the project.
+   Without this step CANape cannot update the addresses from your build.
+   CANape writes the new path into ``CANape.ini``. Do not commit this change.
+
 .. warning::
    Several screenshots of the tutorial were taken with a different XCP slave. They show values that do not work with the UltraZohm: TCP, port 12340, a Max CTO of 32, a Max DTO of 220 and a time stamp of 2 bytes.
    Use the values given in the text of steps 20, 21, 23, 27 and 28 of the CANape project tutorial.

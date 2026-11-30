@@ -1,39 +1,45 @@
 # UltraZohm
 
-Zynq UltraScale+ rapid control prototyping platform for power electronics and drives: Vivado/Vitis 2022.2, C (R5 bare-metal in `vitis/software/Baremetal`, A53 FreeRTOS in `vitis/software/FreeRTOS`), VHDL, Sphinx docs in `docs/`, and `ultrazohm-cli` in `ultrazohm_cli/` for building, programming and data acquisition. Developers use Windows or Linux (Ubuntu).
+Zynq UltraScale+ rapid control prototyping for power electronics and drives: Vivado/Vitis 2022.2, C on the R5 (bare-metal, `vitis/software/Baremetal`) and A53 (FreeRTOS, `vitis/software/FreeRTOS`), VHDL, Sphinx docs (`docs/`), and `ultrazohm_cli/` for building, programming and recording. Developers use Windows and Ubuntu.
 
 ## Working with the user
 
-- Agree a plan before large changes or any work on hardware. Ask about scope before changes that span modules, change a public `uz_*` interface, touch Vivado/IP cores or affect hardware; otherwise make the smallest change and mention unrelated issues instead of fixing them.
-- Challenge the engineering: if a request looks wrong (control design, timing budget, numerics, units, physical limits), say so and propose an alternative first.
-- Separate what you built, ran or measured from what you inferred; give numbers with units; say when a step was skipped or a tool was missing.
-- Reply results first, then the evidence (`file:line`, log line, CSV). Keep it short; ask one question at a time.
+- If the task is unclear, ask before you start, several questions at once if needed, with numbered options and your recommendation first. Know what the user will do with the result (test bench, comparison with the old version, regeneration) and make it work for that, not just compile.
+- For large changes, changes across modules, public `uz_*` interfaces, Vivado/IP cores or hardware: inspect first, then propose a plan. Otherwise make the smallest change; report unrelated issues instead of fixing them.
+- Challenge requests that look wrong (control design, timing, numerics, units, physical limits) and propose an alternative.
+- Reply results first, then the evidence (`file:line`, log line, CSV).
+
+## Making changes
+
+- Reuse before you add: follow the closest existing module, driver, test or docs page.
+- Update callers, unit tests, Doxygen and the RST page in the same change. Also test a non-default configuration or boundary case; generators must keep user edits across reruns.
+- Avoid duplicates: if several front ends or modules need the same function, they call one shared implementation, and every resource has exactly one owner. Delete obsolete code paths and scripts rather than add new ones next to them. Build only what is needed now.
+- Verify yourself: build, run the tests and, once the board is handed over, flash it and check with the CLI, ILAs or memory reads. Hand the user only what you can't check, with the steps and the expected result.
+- Separate measured from inferred; give numbers with units, from representative data and hardware.
 
 ## Hardware safety
 
-- The board is shared: program it, talk to it or read its ILAs only after the user hands it over.
-- A power stage may be connected: send `enable-system`, `enable-control`, `button` or `set-variable` only after the user approves that command. `stop` is always allowed.
-- `flash` resets the system and reloads the workspace bitstream. 
+- The board is shared with user and other agents. Use it only after user hands it over.
+- A power stage may be connected: `enable-system`, `enable-control`, `button` and `set-variable` need the user's approval for each command. `stop` is always allowed.
+- `flash` resets the system and reloads the workspace bitstream.
 
 ## Tools
 
-- Run the CLI as `.\uz.ps1 cli prerelease -- <args>` (Linux: `./uz cli prerelease -- <args>`); see `--help` and `ultrazohm_cli/README.md`. To change the CLI itself, see the Development section there.
-- Xilinx tools are not on PATH. Default install folders: `C:\Xilinx\<Vitis|Vivado>\2022.2` (Windows), `/tools/Xilinx/<Vitis|Vivado>/2022.2` (Linux). 
-- Unit tests (Ceedling), cppcheck/MISRA and the docs build (`cd docs && make docs`, warnings fail) run in the devcontainer and in CI. If you can't run them locally, say so. Add no new cppcheck findings in files you change.
+- CLI: `.\uz.ps1 cli prerelease -- <args>` (Linux: `./uz cli prerelease -- <args>`); see `--help` and `ultrazohm_cli/README.md`.
+- Xilinx tools are not on PATH. Default install: `C:\Xilinx\<Vitis|Vivado>\2022.2`, `/tools/Xilinx/<Vitis|Vivado>/2022.2`.
+- Ceedling unit tests, cppcheck/MISRA and the docs build (`cd docs && make docs`, warnings fail) run in the devcontainer and CI. Use CI's commands and reproduce its failures locally; if you can't, say so. Add no new cppcheck findings.
 
 ## Pitfalls
 
-- While the Vitis IDE has the workspace open, steps that need Vitis (first build, added or removed files, `build-clean`, `generate`) fail with `Invalid Workspace`; ask the user to close the IDE.
-- `generate` only when `vitis/workspace` is missing or broken, or after a new XSA; empty it first with `git clean -fdX vitis/workspace`.
-- If a CLI service is running (the DataViewer starts one), drop `--local` so jobs run in that service.
-- The A53 FreeRTOS BSP needs the `portMEMORY_BARRIER` patch (`tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl`). Regenerating the BSP in the IDE drops it.
-- ISR code: no blocking, delay or print calls; in A53 FreeRTOS ISRs use the `*FromISR` APIs. The ISR frequency is configurable (10–100 kHz typical), use the configured sample time `Global_Data.av.isr_samplerate_s` (set in `main.c`) or the measured `uz_SystemTime_GetIsrPeriodInUs()`.
+- With the Vitis IDE open on the workspace, steps that need Vitis (first build, added or removed files, `build-clean`, `generate`) fail with `Invalid Workspace`; ask the user to close the IDE.
+- Run `generate` only if `vitis/workspace` is missing or broken.
+- ISRs: no blocking, delay or print calls; on the A53 use the `*FromISR` APIs. Don't hard-code the ISR rate (configurable, 10–100 kHz): use `Global_Data.av.isr_samplerate_s` or the measured `uz_SystemTime_GetIsrPeriodInUs()`.
 
 ## Conventions and git
 
-- Coding rules: `docs/source/software/software_development_guidlines/` (sic). No formatter: K&R, braces on every control statement, tabs.
-- Docs: fit into the existing structure, draw Mermaid top-to-bottom.
-- Leave edits to `vitis/software/Baremetal/src/uz/uz_global_configuration.h` unstaged unless the task is about that file.
-- Don't edit generated files: `vivado/_build.tcl`, `vivado/build.tcl`, `vivado/bd/_zusys.tcl`, `vivado/bd/zusys.tcl`, `vivado/project/**`, `vitis/vivado_exported_xsa/zusys_wrapper.xsa`.
+- Coding rules and style: `docs/source/software/software_development_guidlines/` (sic). There is no formatter config.
+- Docs: fit the existing structure; draw Mermaid top-to-bottom.
+- Keep edits to `vitis/software/Baremetal/src/uz/uz_global_configuration.h` unstaged unless the task is about that file.
+- Don't hand-edit Vivado outputs (`vivado/project/`, `vivado/build.tcl`, `vivado/bd/zusys.tcl`, the XSA): change the design in Vivado and export it as in `docs/source/guide/vivado_framework/vivado_build_tcl.rst`.
 - Check `.gitattributes` (Git LFS) before adding a binary.
-- Branching and PRs: `docs/source/guide/project_structure/contribution_workflow.rst`. PR titles go verbatim into `CHANGELOG.md`; don't edit that file. Use the structure of `.github/pull_request_template.md` for every PR description. Add at least one label to issues and PRs.
+- Branches and PRs: `docs/source/guide/project_structure/contribution_workflow.rst`. PR titles go verbatim into `CHANGELOG.md`; don't edit that file. Label issue and PR.

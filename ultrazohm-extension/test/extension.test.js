@@ -8,7 +8,7 @@ function setup(mode = 'visible') {
   const settings = { 'launcher.source': 'local', 'dataviewer.channel': 'prerelease', 'dataviewer.terminal': mode };
   const commands = {}, errors = [], events = { providers: {} }, updates = [], saved = [];
   const folder = { uri: { scheme: 'file', fsPath: '/checkout with spaces' } };
-  const state = { cpld: { opened: 0, session: false, hardware: false, deps: null }, locks: [], lockBusy: false, confirmation: undefined, confirmations: [], capabilities: { local: true, xsct: true, repo: true }, xsct: { reason: 'XSCT not found' }, occupied: false, debugActive: false, attaches: [], picked: undefined, quickPick: 'hidden', validRoots: new Set(['/checkout with spaces', '/selected uz']) };
+  const state = { helpCalls: [], cpld: { opened: 0, session: false, hardware: false, deps: null }, locks: [], lockBusy: false, confirmation: undefined, confirmations: [], capabilities: { local: true, xsct: true, repo: true }, xsct: { reason: 'XSCT not found' }, occupied: false, debugActive: false, attaches: [], picked: undefined, quickPick: 'hidden', validRoots: new Set(['/checkout with spaces', '/selected uz']) };
   let reveals = 0;
   const disposable = { dispose() {} };
   const watcher = { ...disposable, onDidCreate: () => disposable, onDidChange: () => disposable, onDidDelete: () => disposable };
@@ -81,7 +81,7 @@ function setup(mode = 'visible') {
     state.locks.push(lock); return lock;
   } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../extension.js'), 'utf8'), {
-    exports, require: n => n === './serial-controller' ? { activateSerial() {} } : n === './cpld-host' ? cpldHost : n === './lock-holder' ? lockHolder : n === './cpld-tools' ? require('../cpld-tools') : n === 'vscode' ? v : n === 'node:fs' ? mockFs : n === 'node:path' ? path.posix : n === './debug-controller' ? { controller: () => ({ active: () => state.debugActive, prepare: async () => ({}), attach: async options => state.attaches.push(options) }) } : n === './debug-tools' ? { bridge: () => ({ launcher: '/private/debug/xsct', config: '/private/debug/bridge.json' }) } : n === './vitis-env' ? { settingsEnvironment: async () => ({ PATH: '/Vitis/bin', XILINX_VITIS: '/Vitis', UV_CACHE_DIR: '/bad-cache' }) } : n === './runtime-env' ? runtimeModule.exports : n === './tools' ? tools : n === './cli-capabilities' ? { readHelp: async () => state.capabilities } : n === './service' ? { portInUse: async () => state.occupied } : require(n),
+    exports, require: n => n === './serial-controller' ? { activateSerial() {} } : n === './cpld-host' ? cpldHost : n === './lock-holder' ? lockHolder : n === './cpld-tools' ? require('../cpld-tools') : n === 'vscode' ? v : n === 'node:fs' ? mockFs : n === 'node:path' ? path.posix : n === './debug-controller' ? { controller: () => ({ active: () => state.debugActive, prepare: async () => ({}), attach: async options => state.attaches.push(options) }) } : n === './debug-tools' ? { bridge: () => ({ launcher: '/private/debug/xsct', config: '/private/debug/bridge.json' }) } : n === './vitis-env' ? { settingsEnvironment: async () => ({ PATH: '/Vitis/bin', XILINX_VITIS: '/Vitis', UV_CACHE_DIR: '/bad-cache' }) } : n === './runtime-env' ? runtimeModule.exports : n === './tools' ? tools : n === './cli-capabilities' ? { readHelp: async (...args) => { state.helpCalls.push(args); return state.capabilities; } } : n === './service' ? { portInUse: async () => state.occupied } : require(n),
     process: { platform: 'linux', arch: 'x64', env: { PATH: '/usr/bin' } },
   });
   exports.activate({ subscriptions: [], extensionPath: '/extension', globalStorageUri: { fsPath: '/private' } });
@@ -502,6 +502,11 @@ test('Flash holds the shared hardware lock until its task ends and fails cleanly
   const [lock] = s.state.locks;
   assert.equal(lock.command, '/extension/runtime/python/bin/python3');
   assert.deepEqual(Array.from(lock.args), ['-I', '-B', '/extension/hardware-lock.py']);
+  // The CLI capability check runs through the launcher shell; only the task uses uv.
+  const [helpExecutable, helpArgs] = s.state.helpCalls.at(-1);
+  assert.equal(helpExecutable, '/bin/bash');
+  assert.equal(helpArgs[0], '/checkout with spaces/uz');
+  assert.equal(s.tasks()[0].execution.command, '/extension/runtime/bin/uv');
   assert.equal(lock.released, false);
   await s.events.taskEnd({ execution: s.v.tasks.taskExecutions[0], exitCode: 0 });
   await assert.rejects(s.state.cpld.deps.reserve(), /exclusive hardware/);

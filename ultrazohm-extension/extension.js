@@ -373,8 +373,10 @@ function activate(context) {
       if (action.group === 'firmware' && !xsct.path) throw new Error(xsct.reason);
       const { storage, env, uv } = privateRuntime(xsct.env || process.env);
       const windows = process.platform === 'win32';
-      const usesUv = ['flash', 'debug', 'cpldStandalone', 'cpldDrivers'].includes(key);
-      const executable = usesUv ? uv : key === 'updatePackages' || isCpld ? env.UZ_BUNDLED_PYTHON : windows ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/bash';
+      // `executable` also runs the launcher for CLI capability checks (Flash/Debug);
+      // only the task process itself uses uv directly.
+      const taskUsesUv = ['flash', 'debug', 'cpldStandalone', 'cpldDrivers'].includes(key);
+      const executable = ['cpldStandalone', 'cpldDrivers'].includes(key) ? uv : key === 'updatePackages' || isCpld ? env.UZ_BUNDLED_PYTHON : windows ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/bash';
       const launcher = path.join(launcherRoot, windows ? 'uz.ps1' : 'uz');
       const invoke = args => windows ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launcher, ...args] : [launcher, ...args];
       if (xsct.path) {
@@ -449,7 +451,7 @@ function activate(context) {
       const firmwareRun = ['flash', 'debug'].includes(key) ? randomUUID() : undefined;
       const debugRun = key === 'debug' ? firmwareRun : undefined;
       const task = new vscode.Task({ ...(debugRun ? { debugRun } : {}), ...(firmwareRun ? { firmwareRun } : {}), type: 'ultrazohm', action: action.group, operation: key, repository: identity, launcherSource: source, ...(debugBridge ? { debugBridge: debugBridge.config, cliEndpoint: endpoint(), debugXsct: xsct.path } : {}) }, scope,
-        action.name, 'UltraZohm', new vscode.ProcessExecution(executable, invocation, { cwd, env }), []);
+        action.name, 'UltraZohm', new vscode.ProcessExecution(taskUsesUv ? uv : executable, invocation, { cwd, env }), []);
       task.presentationOptions = { reveal: show ? vscode.TaskRevealKind.Always : vscode.TaskRevealKind.Never,
         focus: show, panel: vscode.TaskPanelKind.Dedicated, close: false };
       let firmwareListener;

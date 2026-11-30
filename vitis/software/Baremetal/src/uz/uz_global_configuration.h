@@ -101,7 +101,7 @@
 #define UZ_CURRENTCONTROL_MAX_INSTANCES                 2U
 #define UZ_INCREMENTALENCODER_MAX_INSTANCES               3U
 #define UZ_PWM_SS_2L_MAX_INSTANCES                        2U
-#define UZ_NN_LAYER_MAX_INSTANCES                       3U
+#define UZ_NN_LAYER_MAX_INSTANCES                       5U
 #define UZ_NN_MAX_INSTANCES                             1U
 #define UZ_PMSMMODEL_MAX_INSTANCES                      1U
 #define UZ_DQ_TRANSFORMATION_IP_CORE_MAX_INSTANCES      1U
@@ -139,12 +139,12 @@
 #define UZ_PLANTPT1_MAX_INSTANCES                       1U
 #define UZ_DQN_AGENT_MAX_INSTANCES                      1U
 #define UZ_DDPG_AGENT_MAX_INSTANCES                     1U
-#define UZ_PRNG_SQUARES_MAX_INSTANCES                   0U
-#define UZ_PRNG_MTWISTER_MAX_INSTANCES                  0U
-#define UZ_PRNG_PCG_MAX_INSTANCES                       0U
-#define UZ_PRNG_XOSHIRO_MAX_INSTANCES                   0U
-#define UZ_PRNG_HALTON_MAX_INSTANCES                    0U
-#define UZ_PRNG_MAX_INSTANCES                           0U
+#define UZ_PRNG_SQUARES_MAX_INSTANCES                   3U
+#define UZ_PRNG_MTWISTER_MAX_INSTANCES                  1U
+#define UZ_PRNG_PCG_MAX_INSTANCES                       1U
+#define UZ_PRNG_XOSHIRO_MAX_INSTANCES                   1U
+#define UZ_PRNG_HALTON_MAX_INSTANCES                    1U
+#define UZ_PRNG_MAX_INSTANCES                           3U
 #define UZ_POS_TO_SPEED_PLL_MAX_INSTANCES               0U
 #define UZ_PMSM_SWMODEL_MAX_INSTANCES                   0U
 #define UZ_LUT_1D_MAX_INSTANCES                         0U

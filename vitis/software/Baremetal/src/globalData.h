@@ -136,7 +136,6 @@ typedef struct _actualValues_ {
 	uint32_t incremental_encoder_d5_3_position_w_offset;
 	uint32_t incremental_encoder_d5_3_index_found;
 /* Project Wizard END: actualValues */
-	float RL_training_completion;
 	bool RL_done_flag;
 	float RL_obs0_PT1state;
 	float RL_obs1_PT1ref;
@@ -158,6 +157,8 @@ typedef struct _referenceAndSetValues_ {
 	float pwm_3L_0_halfBridgeDutyCycle_3;
 /* Project Wizard END: referenceAndSetValues */
 /* Neural Network Online Updating */
+	float RL_activate_learning;
+	float RL_training_completion;
 	uint32_t RL_layer_idx; // zero based
 	uint32_t RL_param_idx; // zero based
 	float RL_param_value;

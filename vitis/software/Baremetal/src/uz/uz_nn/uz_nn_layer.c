@@ -30,6 +30,7 @@ struct uz_nn_layer_t
     struct uz_matrix_t output_matrix;
     float (*activation_function)(float);
     float (*activation_function_derivative)(float);
+    float leaky_relu_alpha;
     bool is_ready;
 };
 
@@ -58,6 +59,7 @@ uz_nn_layer_t *uz_nn_layer_init(struct uz_nn_layer_config layer_config)
     uz_assert(layer_config.number_of_neurons == layer_config.length_of_bias);
     uz_nn_layer_t *self = uz_nn_layer_allocation();
     self->number_of_neurons = layer_config.number_of_neurons;
+    self->leaky_relu_alpha = layer_config.leaky_relu_alpha;
     self->weights = uz_matrix_init(&self->weight_matrix, layer_config.weights, layer_config.length_of_weights, layer_config.number_of_inputs, layer_config.number_of_neurons);
     self->bias = uz_matrix_init(&self->bias_matrix, layer_config.bias, layer_config.length_of_bias, 1, layer_config.number_of_neurons);
     self->output = uz_matrix_init(&self->output_matrix, layer_config.output, layer_config.length_of_output, 1, layer_config.number_of_neurons);
@@ -84,6 +86,10 @@ uz_nn_layer_t *uz_nn_layer_init(struct uz_nn_layer_config layer_config)
         self->activation_function = &uz_nn_activation_function_tanh;
         self->activation_function_derivative = &uz_nn_activation_function_tanh_derivative;
         break;
+    case activation_leakyReLU:
+        self->activation_function = &uz_nn_activation_function_leaky_relu;
+        self->activation_function_derivative = &uz_nn_activation_function_leaky_relu_derivative;
+        break;
     default:
         uz_assert(0);
         break;
@@ -100,7 +106,20 @@ void uz_nn_layer_ff(uz_nn_layer_t *const self, uz_matrix_t const *const input)
     uz_matrix_set_zero(self->output);
     uz_matrix_multiply(input, self->weights, self->output);
     uz_matrix_add(self->bias, self->output);
-    uz_matrix_apply_function_to_each_element(self->output, self->activation_function);
+    if (self->activation_function == &uz_nn_activation_function_leaky_relu)
+    {
+        // Leaky ReLU needs the per-layer alpha, which the generic single-argument
+        // function pointer cannot carry, so apply it inline here.
+        for (uint32_t i = 0U; i < self->output->length_of_data; i++)
+        {
+            float x = self->output->data[i];
+            self->output->data[i] = (x > 0.0f) ? x : (self->leaky_relu_alpha * x);
+        }
+    }
+    else
+    {
+        uz_matrix_apply_function_to_each_element(self->output, self->activation_function);
+    }
 }
 
 uz_matrix_t *uz_nn_layer_get_output_data(uz_nn_layer_t const *const self)

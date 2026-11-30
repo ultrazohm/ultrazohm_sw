@@ -103,13 +103,14 @@ enum JS_OberservableData {
 	JSO_DESKBENCH_PRIME_MOVER_M_REF_NM,
 	JSO_D3_INPUT_LOOPBACK_UINT32,
 /* Reinforcement Learning I/O */
-	JSO_RL_TRAINING_COMPLETION,
 	JSO_RL_DONE_FLAG,
 	JSO_RL_OBS0_PT1STATE,
 	JSO_RL_OBS1_PT1REF,
 	JSO_RL_ACT0_PT1INPUT,
 	JSO_RL_REWARD,
 
+	JSO_RL_ACTIVATE_LEARNING,
+	JSO_RL_TRAINING_COMPLETION,
 	JSO_RL_LAYER_IDX,
 	JSO_RL_PARAM_IDX,
 	JSO_RL_PARAM_VALUE,
@@ -198,11 +199,11 @@ enum gui_button_mapping {
 	send_field_13,
 	send_field_14,
 	send_field_15,
-	send_field_16,
-	layer_idx,
-	param_idx,
-	param_value,
-	allow_update,
+	RL_training_completion,
+	RL_layer_idx,
+	RL_param_idx,
+	RL_param_value,
+	RL_allow_update,
 	SND_FLD_ENDMARKER
 
 
@@ -296,8 +297,8 @@ enum gui_button_mapping {
 	MyButton4,
 	MyButton5,
 	MyButton6,
-	MyButton7,
-	MyButton8,
+	StartLearning,
+	StopLearning,
 	MYBUTTONS_LABELS_ENDMARKER
 
 

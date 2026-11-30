@@ -7,6 +7,9 @@
 #include "../uz/uz_matrix/uz_matrix.h"
 #include "xparameters.h"
 #include "../uz/uz_HAL.h"
+#include "../uz/uz_prng/uz_prng.h"
+
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -19,37 +22,58 @@
 
 #define PT1_DDPG_NUMBER_OF_INPUTS 2U
 #define PT1_DDPG_NUMBER_OF_OUTPUTS 1U
-#define PT1_DDPG_NUMBER_OF_LAYERS 3U
-#define PT1_DDPG_NEURONS_IN_FIRST_LAYER 32U
-#define PT1_DDPG_NEURONS_IN_SECOND_LAYER 32U
+#define PT1_DDPG_NUMBER_OF_LAYERS 5U
+#define PT1_DDPG_NEURONS_HIDDEN_LAYER 16U
 
-static float ddpg_layer1_weights[PT1_DDPG_NUMBER_OF_INPUTS * PT1_DDPG_NEURONS_IN_FIRST_LAYER] = {
+// 1
+static float ddpg_layer1_weights[PT1_DDPG_NUMBER_OF_INPUTS * PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
 #include "../../../../../workshop/exported_paras_ddpg/layer1_weights.csv"
 };
-static float ddpg_layer1_bias[PT1_DDPG_NEURONS_IN_FIRST_LAYER] = {
+static float ddpg_layer1_bias[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
 #include "../../../../../workshop/exported_paras_ddpg/layer1_bias.csv"
 };
-static float ddpg_layer1_output[PT1_DDPG_NEURONS_IN_FIRST_LAYER] = {0.0f};
+static float ddpg_layer1_output[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {0.0f};
 
-static float ddpg_layer2_weights[PT1_DDPG_NEURONS_IN_FIRST_LAYER * PT1_DDPG_NEURONS_IN_SECOND_LAYER] = {
+// 2
+static float ddpg_layer2_weights[PT1_DDPG_NEURONS_HIDDEN_LAYER * PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
 #include "../../../../../workshop/exported_paras_ddpg/layer2_weights.csv"
 };
-static float ddpg_layer2_bias[PT1_DDPG_NEURONS_IN_SECOND_LAYER] = {
+static float ddpg_layer2_bias[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
 #include "../../../../../workshop/exported_paras_ddpg/layer2_bias.csv"
 };
-static float ddpg_layer2_output[PT1_DDPG_NEURONS_IN_SECOND_LAYER] = {0.0f};
+static float ddpg_layer2_output[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {0.0f};
 
-static float ddpg_layer3_weights[PT1_DDPG_NEURONS_IN_SECOND_LAYER * PT1_DDPG_NUMBER_OF_OUTPUTS] = {
+// 3
+static float ddpg_layer3_weights[PT1_DDPG_NEURONS_HIDDEN_LAYER * PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
 #include "../../../../../workshop/exported_paras_ddpg/layer3_weights.csv"
 };
-static float ddpg_layer3_bias[PT1_DDPG_NUMBER_OF_OUTPUTS] = {
+static float ddpg_layer3_bias[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
 #include "../../../../../workshop/exported_paras_ddpg/layer3_bias.csv"
 };
-static float ddpg_layer3_output[PT1_DDPG_NUMBER_OF_OUTPUTS] = {0.0f};
+static float ddpg_layer3_output[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {0.0f};
+
+// 4
+static float ddpg_layer4_weights[PT1_DDPG_NEURONS_HIDDEN_LAYER * PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
+#include "../../../../../workshop/exported_paras_ddpg/layer4_weights.csv"
+};
+static float ddpg_layer4_bias[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {
+#include "../../../../../workshop/exported_paras_ddpg/layer4_bias.csv"
+};
+static float ddpg_layer4_output[PT1_DDPG_NEURONS_HIDDEN_LAYER] = {0.0f};
+
+// Output Layer
+static float ddpg_layer5_weights[PT1_DDPG_NEURONS_HIDDEN_LAYER * PT1_DDPG_NUMBER_OF_OUTPUTS] = {
+#include "../../../../../workshop/exported_paras_ddpg/layer5_weights.csv"
+};
+static float ddpg_layer5_bias[PT1_DDPG_NUMBER_OF_OUTPUTS] = {
+#include "../../../../../workshop/exported_paras_ddpg/layer5_bias.csv"
+};
+static float ddpg_layer5_output[PT1_DDPG_NUMBER_OF_OUTPUTS] = {0.0f};
 
 static struct uz_nn_layer_config ddpg_layers[PT1_DDPG_NUMBER_OF_LAYERS] = {
-    [0] = {.activation_function = activation_ReLU,
-           .number_of_neurons = PT1_DDPG_NEURONS_IN_FIRST_LAYER,
+    [0] = {.activation_function = activation_leakyReLU,
+           .leaky_relu_alpha = 0.3f,
+           .number_of_neurons = PT1_DDPG_NEURONS_HIDDEN_LAYER,
            .number_of_inputs = PT1_DDPG_NUMBER_OF_INPUTS,
            .length_of_weights = UZ_MATRIX_SIZE(ddpg_layer1_weights),
            .length_of_bias = UZ_MATRIX_SIZE(ddpg_layer1_bias),
@@ -57,24 +81,45 @@ static struct uz_nn_layer_config ddpg_layers[PT1_DDPG_NUMBER_OF_LAYERS] = {
            .weights = ddpg_layer1_weights,
            .bias = ddpg_layer1_bias,
            .output = ddpg_layer1_output},
-    [1] = {.activation_function = activation_ReLU,
-           .number_of_neurons = PT1_DDPG_NEURONS_IN_SECOND_LAYER,
-           .number_of_inputs = PT1_DDPG_NEURONS_IN_FIRST_LAYER,
+    [1] = {.activation_function = activation_leakyReLU,
+            .leaky_relu_alpha = 0.3f,
+           .number_of_neurons = PT1_DDPG_NEURONS_HIDDEN_LAYER,
+           .number_of_inputs = PT1_DDPG_NEURONS_HIDDEN_LAYER,
            .length_of_weights = UZ_MATRIX_SIZE(ddpg_layer2_weights),
            .length_of_bias = UZ_MATRIX_SIZE(ddpg_layer2_bias),
            .length_of_output = UZ_MATRIX_SIZE(ddpg_layer2_output),
            .weights = ddpg_layer2_weights,
            .bias = ddpg_layer2_bias,
            .output = ddpg_layer2_output},
-    [2] = {.activation_function = activation_linear, //activation_tanh,
-           .number_of_neurons = PT1_DDPG_NUMBER_OF_OUTPUTS,
-           .number_of_inputs = PT1_DDPG_NEURONS_IN_SECOND_LAYER,
+    [2] = {.activation_function = activation_leakyReLU,
+           .leaky_relu_alpha = 0.3f,
+           .number_of_neurons = PT1_DDPG_NEURONS_HIDDEN_LAYER,
+           .number_of_inputs = PT1_DDPG_NEURONS_HIDDEN_LAYER,
            .length_of_weights = UZ_MATRIX_SIZE(ddpg_layer3_weights),
            .length_of_bias = UZ_MATRIX_SIZE(ddpg_layer3_bias),
            .length_of_output = UZ_MATRIX_SIZE(ddpg_layer3_output),
            .weights = ddpg_layer3_weights,
            .bias = ddpg_layer3_bias,
            .output = ddpg_layer3_output},
+    [3] = {.activation_function = activation_leakyReLU,
+           .leaky_relu_alpha = 0.3f,
+           .number_of_neurons = PT1_DDPG_NEURONS_HIDDEN_LAYER,
+           .number_of_inputs = PT1_DDPG_NEURONS_HIDDEN_LAYER,
+           .length_of_weights = UZ_MATRIX_SIZE(ddpg_layer4_weights),
+           .length_of_bias = UZ_MATRIX_SIZE(ddpg_layer4_bias),
+           .length_of_output = UZ_MATRIX_SIZE(ddpg_layer4_output),
+           .weights = ddpg_layer4_weights,
+           .bias = ddpg_layer4_bias,
+           .output = ddpg_layer4_output},
+    [4] = {.activation_function = activation_linear, //activation_tanh,
+            .number_of_neurons = PT1_DDPG_NUMBER_OF_OUTPUTS,
+            .number_of_inputs = PT1_DDPG_NEURONS_HIDDEN_LAYER,
+            .length_of_weights = UZ_MATRIX_SIZE(ddpg_layer5_weights),
+            .length_of_bias = UZ_MATRIX_SIZE(ddpg_layer5_bias),
+            .length_of_output = UZ_MATRIX_SIZE(ddpg_layer5_output),
+            .weights = ddpg_layer5_weights,
+            .bias = ddpg_layer5_bias,
+            .output = ddpg_layer5_output},
 };
 #else
 #include "../uz/uz_dqn/uz_dqn_agent.h"
@@ -156,6 +201,10 @@ static void prepare_eval_profile_episode(DS_Data *data);
 static void set_reference_value(DS_Data *data);
 static void advance_eval_profile(DS_Data *data);
 
+uz_prng_t *squares = NULL;
+uz_prng_t *squares2 = NULL;
+uz_prng_t *squares3 = NULL;
+
 void pt1_control_init(DS_Data *data)
 {
     uz_assert_not_zero_uint32(XPAR_UZ_USER_UZ_PLANTMODEL_PT1_0_BASEADDR);
@@ -197,6 +246,7 @@ void pt1_control_init(DS_Data *data)
     data->objects.plant_pt1 = uz_plantPT1_init(config);
     uz_plantPT1_set_input(data->objects.plant_pt1, 0.0f);
     uz_plantPT1_reset_integrator(data->objects.plant_pt1);
+
 }
 
 void pt1_control_start_eval_profile(DS_Data *data)
@@ -225,7 +275,19 @@ void pt1_control_step(DS_Data *data)
     }
 
     data->av.RL_obs0_PT1state = uz_plantPT1_read_output(data->objects.plant_pt1);
-    set_reference_value(data);
+    //set_reference_value(data);
+
+    if (data->rasv.RL_activate_learning > 0.0f){
+        if (squares == NULL) {
+            squares = uz_prng_init(uz_prng_generator_squares, uz_prng_float_scale_fp_shift_multiply, 0U);
+        }
+        if (squares2 == NULL) {
+            squares2 = uz_prng_init(uz_prng_generator_squares, uz_prng_float_scale_fp_shift_multiply, 1U);
+        }
+        if (uz_prng_get_uniform_float_min_to_max(squares, 0.0f, 1.0f) <= 0.0025f){
+            data->av.RL_obs1_PT1ref = uz_prng_get_uniform_float_min_to_max(squares2, -1.0f, 1.0f);
+        }
+    }
 
 #if (PT1_CONTROL_AGENT == PT1_CONTROL_AGENT_DDPG)
     uz_assert_not_NULL(data->objects.ddpg_agent);
@@ -240,11 +302,19 @@ void pt1_control_step(DS_Data *data)
         }
     }
 
-
     data->av.RL_act0_PT1input = uz_ddpg_agent_step(
         data->objects.ddpg_agent,
         data->av.RL_obs0_PT1state,
         data->av.RL_obs1_PT1ref);
+
+    if (squares3 == NULL) {
+        squares3 = uz_prng_init(uz_prng_generator_squares, uz_prng_float_scale_fp_shift_multiply, 1U);
+        }
+    if (data->rasv.RL_activate_learning > 0.0f){
+        data->av.RL_act0_PT1input = data->av.RL_act0_PT1input; // + uz_prng_get_normal_float(squares3, 0.0f, 0.05f);
+    }
+
+
 #else
     uz_assert_not_NULL(data->objects.dqn_agent);
     data->av.RL_act0_PT1input = uz_dqn_agent_step(
@@ -255,10 +325,8 @@ void pt1_control_step(DS_Data *data)
     uz_plantPT1_set_input(data->objects.plant_pt1, data->av.RL_act0_PT1input);
     advance_eval_profile(data);
 
-    // write some values for the training
-    data->av.RL_training_completion = 0.99;
     data->av.RL_done_flag = false;
-    data->av.RL_reward = 1.337;
+    data->av.RL_reward = (1 - 2 * sqrtf(fabsf(data->av.RL_obs1_PT1ref - data->av.RL_obs0_PT1state) / 2)) * 0.1;
 }
 
 
@@ -270,6 +338,14 @@ void pt1_control_stop(DS_Data *data)
     data->av.RL_obs0_PT1state = uz_plantPT1_read_output(data->objects.plant_pt1);
     data->av.RL_obs1_PT1ref = data->av.dqn_pt1_javascope_setpoint;
     uz_plantPT1_set_input(data->objects.plant_pt1, 0.0f);
+
+    if (data->rasv.RL_param_idx >= ddpg_layers[data->rasv.RL_layer_idx].length_of_bias)
+    {
+        ddpg_layers[data->rasv.RL_layer_idx].weights[data->rasv.RL_param_idx-ddpg_layers[data->rasv.RL_layer_idx].length_of_bias] = data->rasv.RL_param_value;
+    } else {
+        ddpg_layers[data->rasv.RL_layer_idx].bias[data->rasv.RL_param_idx] = data->rasv.RL_param_value;
+    }
+
 }
 
 static void finish_eval_profile(DS_Data *data)

@@ -14,7 +14,7 @@ import ultrazohm_cli as uz
 
 result = subprocess.run(
     [
-        "ultrazohm_cli",
+        "ultrazohm-cli",
         "create-json-from-javascope-h",
         "--repo", ".",
         "--output", "my-mapping.json",
@@ -140,7 +140,9 @@ def train_on_batch(critic,
             # Penalize large output
             output_loss = 10 * jnp.maximum(jnp.abs(a)-1.0, 0.0).mean()  ### MAGIC NUMBERS
 
-            return actor_loss + output_loss
+            #actor_l2_loss = 1e-5 * sum(jnp.sum(param ** 2) for param in jax.tree.leaves(nnx.state(actor, nnx.Param)))
+
+            return actor_loss + output_loss #+ actor_l2_loss
             
         actor_loss, grads = nnx.value_and_grad(actor_loss_fn)(actor)
         actor_optimizer.update(actor, grads)
@@ -175,6 +177,7 @@ class DDPG_Agent:
                  observation_dim,
                  action_dim,
                  target_update_parameter,
+                 training_duration_sec,
                  
                  actor, 
                  actor_optimizer,
@@ -191,7 +194,8 @@ class DDPG_Agent:
 
                  progress_bar=False,
                  randomizer_seed=None,
-                 rollout_size=None):
+                 rollout_size=None,
+                 nb_warmup_steps=None):
 
 
         if randomizer_seed is None:
@@ -241,7 +245,11 @@ class DDPG_Agent:
             self.rollout_size = 1
         else:
             self.rollout_size = rollout_size
-        self.nb_warmup_steps = self.batch_size * self.rollout_size
+
+        if nb_warmup_steps is None:
+            self.nb_warmup_steps = self.batch_size * self.rollout_size
+        else:
+            self.nb_warmup_steps = nb_warmup_steps
 
         self.actor_params = jax.tree.leaves(nnx.state(self.actor, nnx.Param))
         self.flattened_actor_params = np.concatenate([sublist.ravel() for sublist in self.actor_params], dtype=np.float64)
@@ -287,15 +295,15 @@ class DDPG_Agent:
                              discount_factor = self.discount_factor, 
                              target_update_parameter = self.target_update_parameter,
                              experience_tuple = tuple(np.random.uniform(
-                                 size=[self.rollout_size, self.batch_size, object_size]
-                                 ).astype(np.float32)
-                                 for object_size in [
-                                     self.observation_dim, 
-                                     self.action_dim, 
-                                     1, 
-                                     self.observation_dim, 
-                                     1
-                                ])
+                            size=[self.rollout_size, self.batch_size, object_size]
+                            ).astype(np.float32)
+                            for object_size in [
+                                self.observation_dim, 
+                                self.action_dim, 
+                                1, 
+                                self.observation_dim, 
+                                1
+                        ])
                              ).compile()
         
         compile_time = time.time()-compile_time
@@ -310,18 +318,27 @@ class DDPG_Agent:
         print("UZ connection established")
         time.sleep(0.1)
 
+        self.uz_client.button(8) # deactivate learning initially
+
         self.captured_channels = captured_channels
-        for ch_idx, ch_name in enumerate(captured_channels):
+        for ch_idx, ch_name in enumerate(self.captured_channels):
             self.uz_client.set_observable(ch_name, assign_channels_from_nb + ch_idx)
+
+        self.uz_client.set_observable("JSO_RL_TRAINING_COMPLETION", assign_channels_from_nb + ch_idx + 1)
+
+        self.activate_learning = False
+        self.client_alive = True
+        self.training_completion = 0.0
+        self.training_duration_sec = training_duration_sec
+        self.training_start_timestamp = None
 
         print("Sending initial weights")
         self._set_actor_weights()
-        # STATUS) 1: normal, receiving; 0: client expects one more weights; -1: client is shutting down
+        print("Initial weights have been sent")
 
         time.sleep(0.1)
     
         self.client_alive = True
-        self.training_completion = 0.0
         self.reading_cursor = None
 
         self.progress_bar = progress_bar
@@ -330,13 +347,18 @@ class DDPG_Agent:
 
     def launch(self):
 
-        print("Starting")
-
         self.receiver_thread = threading.Thread(
             target=self.while_client_alive,
             args=(self._read_training_data, )
             )
         self.receiver_thread.start()
+
+        print("Ready")
+        while not self.activate_learning:
+            time.sleep(0.1)
+        print("Start")
+        
+        self.training_start_timestamp = time.time()
 
         self.training_thread = threading.Thread(
             target=self.while_client_alive,
@@ -348,9 +370,7 @@ class DDPG_Agent:
             target=self.while_client_alive,
             args=(self._set_actor_weights, )
             )
-        self.sender_thread.start()
-
-        print("NULL")
+        self.sender_thread.start()    
 
         if self.progress_bar:
             self.progress_bar = tqdm(total=100)
@@ -358,21 +378,22 @@ class DDPG_Agent:
                 self.progress_bar.n = int(self.training_completion * 100)
                 self.progress_bar.refresh()
                 time.sleep(0.5)
-            self.progress_bar.close()
 
-        print("A")
+                self.training_completion = (time.time() - self.training_start_timestamp) / self.training_duration_sec
+                if self.training_completion >= 1.0:
+                    self.client_alive = False
+
+            self.progress_bar.close()
 
         self.training_thread.join()
         self.sender_thread.join()
-
-        print("B")
 
         print(f"A total of {self.update_counter} training updates have been performed.")
 
 
     def _train(self):
 
-        if self.replay_buffer.size-1 >= self.batch_size:
+        if self.replay_buffer.size-1 >= self.nb_warmup_steps:
 
             self.critic_optimizer.opt_state.hyperparams["learning_rate"] = jnp.asarray(lr_scheduler(self.critic_learning_rate_interval, self.training_completion))
             self.actor_optimizer.opt_state.hyperparams["learning_rate"] = jnp.asarray(lr_scheduler(self.actor_learning_rate_interval, self.training_completion))
@@ -398,7 +419,7 @@ class DDPG_Agent:
                 discount_factor=self.discount_factor,
                 experience_tuple=experience_minibatch
                 )
-            
+
         else:
             time.sleep(0.1)
 
@@ -409,42 +430,48 @@ class DDPG_Agent:
                              limit=10_000)
         self.reading_cursor = page.cursor
 
-        experience = page.data[*self.captured_channels].to_numpy()
+        experiences = page.data[*self.captured_channels].to_numpy()
 
-        experience = page.data.to_numpy()
-        print(experience[-1][1])
+        if len(experiences) > 0:
+            self.activate_learning = experiences[-1, 0]
 
-        ### DATA FORMAT
-        # training_completion (scalar in [0, 1])    
-        # done (scalar)
-        # observations (vectorial)
-        # actions (vectorial)
-        # reward (scalar)
-        ### length = observation_dim + action_dim + 3
+            ### DATA FORMAT 
+            # activate_learning
+            # done (scalar)
+            # observations (vectorial)
+            # actions (vectorial)
+            # reward (scalar)
+            ### length = observation_dim + action_dim + 3
 
-        #self.training_completion = np.clip(experience[0], 0.0, 1.0)
+            if self.activate_learning:
+                self.replay_buffer.add_batch(experiences[:, self.done_idx],
+                                             experiences[:, self.observation_idx:self.action_idx], 
+                                             experiences[:, self.action_idx:self.reward_idx], 
+                                             experiences[:, self.reward_idx]
+                                             )
 
-        # self.replay_buffer.add(
-        #            experience_floats[self.done_idx],
-        #            experience_floats[self.observation_idx:self.action_idx], 
-        #            experience_floats[self.action_idx:self.reward_idx], 
-        #            experience_floats[self.reward_idx]
-        #        )
+            if not self.activate_learning and self.replay_buffer.size > 0:
+                self.client_alive = False
 
 
     def _set_actor_weights(self):
 
+        start = time.time()
         for _layer_idx in range(len(self.actor_structure)):
             layer_params = self.flattened_actor_params[self.actor_weight_idx_layer[_layer_idx]:self.actor_weight_idx_layer[_layer_idx+1]]
             for _param_idx in range(self.actor_structure[_layer_idx]):
+                
+                self.uz_client.set_variable("RL_layer_idx", _layer_idx)
+                self.uz_client.set_variable("RL_param_idx", _param_idx)
+                self.uz_client.set_variable("RL_param_value", float(layer_params[_param_idx]))
 
-                self.uz_client.set_variable("layer_idx", _layer_idx)
-                self.uz_client.set_variable("param_idx", _param_idx)
-                self.uz_client.set_variable("param_value", layer_params[_param_idx])
+                self.uz_client.set_variable("RL_allow_update", 1)
+                time.sleep(100e-6)
+                self.uz_client.set_variable("RL_allow_update", 0)
 
-                self.uz_client.set_variable("allow_update", 1)
-                time.sleep(5e-6)
-                self.uz_client.set_variable("allow_update", 0)
+            self.uz_client.set_variable("RL_training_completion", self.training_completion)
+
+        print(time.time()-start)
                     
 
     def while_client_alive(self, loop_fcn):
@@ -499,7 +526,7 @@ class DDPG_Agent:
             self.client_alive = False
             time.sleep(0.1)
 
-            ### shutdown the uz_client somewhat gracefully ?
+            print("Stopping UZ client")
 
             self.uz_client.stop()
             self.acquirer.__exit__()
@@ -523,8 +550,6 @@ class DDPG_Agent:
                 values = np.asarray(actor_weight, dtype=np.float32).reshape(1, -1)
                 np.savetxt(filename, values, delimiter=",", fmt="%.10g")
 
-            
-  
 
 
 
@@ -537,32 +562,33 @@ gamma = 0.9
 observation_dim=2
 action_dim=1
 
-captured_channels = ["JSO_RL_TRAINING_COMPLETION",
-                     "JSO_RL_DONE_FLAG",
-                     "JSO_RL_OBS0_PT1STATE", 
+captured_channels = ["JSO_RL_ACTIVATE_LEARNING",
+                     "JSO_RL_DONE_FLAG", # done
+                     "JSO_RL_OBS0_PT1STATE", # observations
                      "JSO_RL_OBS1_PT1REF", 
-                     "JSO_RL_ACT0_PT1INPUT",
-                     "JSO_RL_REWARD"]
+                     "JSO_RL_ACT0_PT1INPUT", # actions
+                     "JSO_RL_REWARD"] # reward
 
 critic_learning_rate_interval = [1e-2, 5e-5] # [start, end]
 actor_learning_rate_interval = [1e-2, 5e-5]
 
-batch_size = 32
-target_update_parameter = 0.35
-replay_buffer_size = int(2 ** 15)
+batch_size = 64
+target_update_parameter = 0.05
+replay_buffer_size = int(2 ** 22)
 
+training_duration_sec = 5 * 60 # seconds
 
 # Define the function approximators
 nb_critic_layers = 6
 nb_critic_neurons_per_layer = 50
 
-nb_actor_layers = 3
-nb_actor_neurons_per_layer = 32
+nb_actor_layers = 5
+nb_actor_neurons_per_layer = 16
 
-leaky_relu_alpha = 0.0
-
-def Leaky_ReLU(x):
-    return jnp.maximum(leaky_relu_alpha * x, x)
+def leaky_ReLU_set_alpha(alpha):
+    def leaky_ReLU(x):
+        return jnp.maximum(alpha * x, x)
+    return leaky_ReLU
 
 def identity_activation(x):
     return x
@@ -571,7 +597,7 @@ actor = MLP(dim_in=observation_dim,
             dim_out=action_dim, 
             dim_mid=nb_actor_neurons_per_layer, 
             n_layers=nb_actor_layers,
-            hidden_activation=Leaky_ReLU,
+            hidden_activation=leaky_ReLU_set_alpha(0.3),
             output_activation=None,
             rngs=nnx.Rngs(rng_seed))
 
@@ -579,7 +605,7 @@ critic = MLP(dim_in=observation_dim+action_dim,
              dim_out=1, 
              dim_mid=nb_critic_neurons_per_layer, 
              n_layers=nb_actor_layers,
-             hidden_activation=Leaky_ReLU,
+             hidden_activation=leaky_ReLU_set_alpha(0.3),
              output_activation=None,
              rngs=nnx.Rngs(rng_seed))
 
@@ -590,6 +616,7 @@ ddpg_agent = DDPG_Agent(discount_factor=gamma,
                         observation_dim=observation_dim,
                         action_dim=action_dim,
                         target_update_parameter=target_update_parameter,
+                        training_duration_sec=training_duration_sec,
     
                         actor=actor, 
                         actor_optimizer=optax.adam,
@@ -606,7 +633,8 @@ ddpg_agent = DDPG_Agent(discount_factor=gamma,
 
                         progress_bar=True,
                         randomizer_seed=rng_seed,
-                        rollout_size=16
+                        rollout_size=1,
+                        nb_warmup_steps = 5_000,
                         )
 
 try:

@@ -153,13 +153,14 @@ int JavaScope_initialize(DS_Data* data)
 
 	js_ch_observable[JSO_DQN_PT1_JAVASCOPE_SETPOINT] = &data->av.dqn_pt1_javascope_setpoint;
 
-	js_ch_observable[JSO_RL_TRAINING_COMPLETION] = &data->av.RL_training_completion;
 	js_ch_observable[JSO_RL_DONE_FLAG] = &data->av.RL_done_flag;
 	js_ch_observable[JSO_RL_OBS0_PT1STATE] = &data->av.RL_obs0_PT1state;
 	js_ch_observable[JSO_RL_OBS1_PT1REF] = &data->av.RL_obs1_PT1ref;
 	js_ch_observable[JSO_RL_ACT0_PT1INPUT] = &data->av.RL_act0_PT1input;
 	js_ch_observable[JSO_RL_REWARD] = &data->av.RL_reward;
 
+	js_ch_observable[JSO_RL_ACTIVATE_LEARNING] = &data->rasv.RL_activate_learning;
+	js_ch_observable[JSO_RL_TRAINING_COMPLETION] = &data->rasv.RL_training_completion;
 	js_ch_observable[JSO_RL_LAYER_IDX] = &data->rasv.RL_layer_idx;
 	js_ch_observable[JSO_RL_PARAM_IDX] = &data->rasv.RL_param_idx;
 	js_ch_observable[JSO_RL_PARAM_VALUE] = &data->rasv.RL_param_value;

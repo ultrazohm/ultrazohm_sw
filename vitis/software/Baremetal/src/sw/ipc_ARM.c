@@ -250,7 +250,8 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			break;
 
 		case (Set_Send_Field_16):
-		data->av.snd_fld[16] = value;
+			data->av.snd_fld[16] = value;
+			data->rasv.RL_training_completion = value;
 			break;
 
 		case (Set_Send_Field_17):
@@ -291,11 +292,11 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			break;
 
 		case (My_Button_4):
-
+			
 			break;
 
 		case (My_Button_5):
-
+			
 			break;
 
 		case (My_Button_6):
@@ -303,11 +304,11 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			break;
 
 		case (My_Button_7):
-
+			data->rasv.RL_activate_learning = 1.0f;
 			break;
 
 		case (My_Button_8):
-
+			data->rasv.RL_activate_learning = 0.0f;
 			break;
 
 		case (Error_Reset):
@@ -378,9 +379,19 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 
 	/* Bit 10 - My_Button_7 */
 	// js_status_BareToRTOS &= ~(1 << 10);
+	if (data->rasv.RL_activate_learning != 0.0f) {
+       js_status_BareToRTOS |= 1 << 10;
+    } else {
+       js_status_BareToRTOS &= ~(1 << 10);
+    }
 
 	/* Bit 11 - My_Button_8 */
 	// js_status_BareToRTOS &= ~(1 << 11);
+		if (data->rasv.RL_activate_learning == 0.0f) {
+       js_status_BareToRTOS |= 1 << 11;
+    } else {
+       js_status_BareToRTOS &= ~(1 << 11);
+    }
 
 	/* Bit 12 - trigger ext. logging */
 	// if (your condition == true) {

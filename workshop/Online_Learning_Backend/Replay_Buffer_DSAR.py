@@ -61,7 +61,6 @@ class ReplayBuffer:
         idx = self.rng.choice(self.size-1, size=batch_size, replace=False, shuffle=False)
 
         return (
-            
             self.observations[idx],
             self.actions[idx],
             self.rewards[idx],

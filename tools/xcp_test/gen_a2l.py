@@ -183,7 +183,7 @@ def build_a2l(items, ip, port, struct_blocks=""):
 {events}
       /end DAQ
       /begin XCP_ON_UDP_IP
-        0x0100
+        0x0104
         {port}
         ADDRESS "{ip}"
       /end XCP_ON_UDP_IP

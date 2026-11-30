@@ -177,7 +177,7 @@ Settings that an A2L file for the UltraZohm must contain:
    * - Setting
      - Value
    * - Transport
-     - XCP on UDP, port 5556
+     - XCP on UDP, port 5556, transport layer version 1.4 (``0x0104``, the version of the engine; 1.3 works too)
    * - ``MAX_CTO`` / ``MAX_DTO``
      - 248 / 1024
    * - Byte order

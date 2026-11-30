@@ -111,10 +111,10 @@
 #define   Q01toF		-Q1
 
 //==============================================================================================================================================================
-// Logging path, selected for BOTH processors by UZ_LOGGING_PATH in vitis/software/shared/uz_logging_path.h
+// Logging path, selected for BOTH processors by UZ_LOGGING_PATH in vitis/software/shared/uz_logging_path.h,
+// which also defines UZ_XCP_ENABLE:
 // 1 = XCP: XCP slave on the R5 (uz/uz_xcp), the A53 forwards XCP-on-UDP
 // 0 = JavaScope (JavaScope_update() in ISR_Control)
 #include "uz_logging_path.h"
-#define UZ_XCP_ENABLE (UZ_LOGGING_PATH == UZ_LOGGING_PATH_XCP)
 
 #endif /* DEFINES_H_ */

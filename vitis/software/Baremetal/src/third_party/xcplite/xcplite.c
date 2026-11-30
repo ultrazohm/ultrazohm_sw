@@ -46,6 +46,11 @@
 |  from Vector Informatik GmbH, please contact Vector
 |***************************************************************************/
 
+// UZ patch (not in upstream V2.3.4): the engine is compiled only in an XCP build (UZ_XCP_ENABLE in
+// shared/uz_logging_path.h), so a JavaScope build does not contain it.
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
+
 #include "xcplib_cfg.h" // for OPTION_xxx
 
 #include "xcp_cfg.h"   // XCP protocol layer configuration parameters (XCP_xxx)
@@ -4028,3 +4033,5 @@ static void XcpPrintDaqList(uint16_t daq) {
 }
 
 #endif // DBG_LEVEL
+
+#endif // UZ_XCP_ENABLE (UZ patch, see the top of the file)

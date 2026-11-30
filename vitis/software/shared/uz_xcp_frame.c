@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_xcp_frame.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 
 uint16_t uz_xcp_frame_get_dlc(const uz_xcp_datagram_t *datagram, uint32_t offset)
 {
@@ -98,3 +100,4 @@ uint16_t uz_xcp_frame_stamp_counter(uint8_t *message, uint16_t counter)
     message[3] = (uint8_t)(stamped >> 8U);
     return ((uint16_t)(stamped + 1U));
 }
+#endif /* UZ_XCP_ENABLE */

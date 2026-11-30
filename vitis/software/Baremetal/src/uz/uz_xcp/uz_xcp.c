@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_xcp.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 #include <stdbool.h>
 #include <stddef.h>
 #include "uz_xcp_daq.h"
@@ -328,3 +330,4 @@ static void uz_xcp_stop_daq(void)
 {
     uz_xcp_transport_stop_daq();
 }
+#endif /* UZ_XCP_ENABLE */

@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_xcp_daq.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 #include <stdbool.h>
 #include "../uz_HAL.h"
 
@@ -104,3 +106,4 @@ uint32_t uz_xcp_daq_get_worst_cycle_bytes(const uz_xcp_daq_load_t *load)
     }
     return (worst_cycle_bytes);
 }
+#endif /* UZ_XCP_ENABLE */

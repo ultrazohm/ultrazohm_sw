@@ -109,6 +109,8 @@ void print_javascope_app_header(ip_addr_t *ip)
 // Start the XCP gateway (sw/xcp_gateway/uz_xcp_gateway.c) and print its endpoint
 // on the serial console, so the board IP is discoverable without a router/DHCP
 // lookup. Mirrors the JavaScope banner above; XCP runs on UDP.
+// Only in an XCP build, so a JavaScope build does not link the gateway.
+#if LOGGING_PATH_XCP_R5_GATEWAY
 void start_xcp_gateway(ip_addr_t *ip)
 {
     warn_on_rpu_logging_path_mismatch();
@@ -123,6 +125,7 @@ void start_xcp_gateway(ip_addr_t *ip)
         uz_printf("APU: Error: XCP R5 gateway init failed (%d)\r\n", (int)status);
     }
 }
+#endif /* LOGGING_PATH_XCP_R5_GATEWAY */
 
 //==============================================================================================================================================================
 /*---------------------------------------------------------------------------*

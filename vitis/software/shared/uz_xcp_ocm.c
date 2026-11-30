@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_xcp_ocm.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 
 void uz_xcp_ocm_setup_rings(uz_xcp_rings_t *rings)
 {
@@ -39,3 +41,4 @@ void uz_xcp_ocm_setup_rings(uz_xcp_rings_t *rings)
     uz_ocmRing_setup(&rings->response, &response);
     uz_ocmRing_setup(&rings->command, &command);
 }
+#endif /* UZ_XCP_ENABLE */

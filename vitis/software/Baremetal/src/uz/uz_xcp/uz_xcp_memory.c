@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_xcp_memory.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 #include <string.h>
 #include "../uz_HAL.h"
 
@@ -95,3 +97,4 @@ static void uz_xcp_memory_restore_interrupts(uint32_t saved_cpsr)
     (void)saved_cpsr;
 }
 #endif
+#endif /* UZ_XCP_ENABLE */

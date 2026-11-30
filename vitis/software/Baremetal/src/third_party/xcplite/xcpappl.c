@@ -9,6 +9,11 @@
 | Licensed under the MIT license. See LICENSE file in the project root for details.
  ----------------------------------------------------------------------------*/
 
+// UZ patch (not in upstream V2.3.4): the engine is compiled only in an XCP build (UZ_XCP_ENABLE in
+// shared/uz_logging_path.h), so a JavaScope build does not contain it.
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
+
 #include <assert.h>   // for assert
 #include <inttypes.h> // for PRIu64
 #include <stdbool.h>  // for bool
@@ -714,3 +719,5 @@ uint32_t ApplXcpGetId(uint8_t id, uint8_t *buf, uint32_t bufLen) {
     }
     return len;
 }
+
+#endif // UZ_XCP_ENABLE (UZ patch, see the top of the file)

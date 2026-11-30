@@ -56,6 +56,8 @@
  */
 
 #include "uz_xcp_gateway.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 #include "uz_xcp_gateway_profile.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -996,3 +998,4 @@ static uz_xcp_gateway_status_t uz_xcp_gateway_start_tasks(uint32_t thread_stack_
     }
     return (status);
 }
+#endif /* UZ_XCP_ENABLE */

@@ -15,7 +15,8 @@
  ******************************************************************************/
 #include "uz_xcp_profile.h"
 
-#if UZ_XCP_PROFILE
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE && UZ_XCP_PROFILE
 #include "xparameters.h" /* XPAR_CPU_CORTEXR5_0_CPU_CLK_FREQ_HZ */
 #include "../uz_SystemTime/uz_SystemTime.h"
 
@@ -101,4 +102,4 @@ static void uz_xcp_profile_clear(uint32_t now_cycles)
     state.last_cycles = now_cycles;
     state.daq_notifications_base = state.last_daq_notifications;
 }
-#endif /* UZ_XCP_PROFILE */
+#endif /* UZ_XCP_ENABLE && UZ_XCP_PROFILE */

@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_xcp_transport.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 #include <string.h>
 #include "xparameters.h" /* XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK */
 #include "xipipsu.h"
@@ -421,3 +423,4 @@ static bool uz_xcp_transport_execute_frames(uint32_t *executed)
     }
     return (has_room);
 }
+#endif /* UZ_XCP_ENABLE */

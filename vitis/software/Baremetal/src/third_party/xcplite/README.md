@@ -24,10 +24,10 @@ The following upstream files carry small changes, each marked `UZ patch`
 | --- | --- |
 | `xcplib_cfg.h` | includes `xcplib_r5_cfg.h` at the end |
 | `platform.h` | `_BAREMETAL` platform for the R5 (selected by `ARMR5`): C11 atomics, IRQ-masking mutex |
-| `xcpappl.c` | `_BAREMETAL` accepted as a platform, address base 0 like FreeRTOS |
+| `xcpappl.c` | `_BAREMETAL` accepted as a platform, address base 0 like FreeRTOS; the whole file only with `UZ_XCP_ENABLE` (`shared/uz_logging_path.h`) |
 | `xcp_cfg.h` | `XCP_ENABLE_DYN_ADDRESSING` only without `OPTION_DISABLE_DYN_ADDRESSING` |
 | `xcptl_cfg.h` | `XCPTL_MAX_DTO_SIZE` and `XCPTL_MAX_SEGMENT_SIZE` may be predefined |
-| `xcplite.c` | range check of every MTA access (`XCP_ENABLE_MTA_RANGE_CHECK`), write check hook `XCP_MTA_WRITE_CHECK`, 8-byte write hook `XCP_WRITE64`, size check and limit of `BUILD_CHECKSUM`, `XcpGetDaqEventLoad()`, the DAQ start hook `XCP_DAQ_START_CHECK` and the hook `XCP_DAQ_LOST` for the ODTs skipped after a refused DTO (an upstream candidate) |
+| `xcplite.c` | range check of every MTA access (`XCP_ENABLE_MTA_RANGE_CHECK`), write check hook `XCP_MTA_WRITE_CHECK`, 8-byte write hook `XCP_WRITE64`, size check and limit of `BUILD_CHECKSUM`, `XcpGetDaqEventLoad()`, the DAQ start hook `XCP_DAQ_START_CHECK` and the hook `XCP_DAQ_LOST` for the ODTs skipped after a refused DTO (an upstream candidate); the whole file only with `UZ_XCP_ENABLE` |
 | `xcplite.h` | prototype of `XcpGetDaqEventLoad()` |
 
 All other files are unchanged upstream files. Upstream's `util.c`,

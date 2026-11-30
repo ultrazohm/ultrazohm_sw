@@ -453,7 +453,7 @@ Files
    * - Path below ``vitis/software``
      - Content
    * - ``shared/uz_logging_path.h``
-     - the switch between JavaScope and XCP
+     - the switch between JavaScope and XCP, and ``UZ_XCP_ENABLE``, which every XCP source file checks
    * - ``shared/APU_RPU_shared.h``
      - map of the OCM
    * - ``shared/uz_ocmRing.c``, ``uz_ocmRing.h``
@@ -478,4 +478,4 @@ Files
      - UDP gateway: two tasks and the hook in ``APU_IPI_ISR``; its time profile
 
 Changes to the upstream engine files are kept minimal, are marked with ``UZ patch`` in the source and are activated through ``xcplib_r5_cfg.h``, so that a newer XCPlite release can be taken over file by file.
-Among them are the memory access checks, the DAQ budget and the 8-byte write.
+Among them are the memory access checks, the DAQ budget and the 8-byte write, and that the engine compiles only in an XCP build.

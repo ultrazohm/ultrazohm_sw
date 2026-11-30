@@ -15,7 +15,8 @@
  ******************************************************************************/
 #include "uz_xcp_gateway_profile.h"
 
-#if UZ_XCP_GATEWAY_PROFILE
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE && UZ_XCP_GATEWAY_PROFILE
 #include "FreeRTOS.h"
 #include "task.h"
 #include "xparameters.h" /* XPAR_CPU_CORTEXA53_0_TIMESTAMP_CLK_FREQ */
@@ -169,4 +170,4 @@ static void uz_xcp_gateway_profile_idle_probe_task(void *argument)
     }
 }
 
-#endif /* UZ_XCP_GATEWAY_PROFILE */
+#endif /* UZ_XCP_ENABLE && UZ_XCP_GATEWAY_PROFILE */

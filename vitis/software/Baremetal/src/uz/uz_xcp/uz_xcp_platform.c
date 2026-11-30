@@ -20,6 +20,8 @@
  * critical section. The names are the engine's (platform.h). */
 
 #include "uz_xcp_platform.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE
 #include <stdbool.h>
 #include "xparameters.h" /* XPAR_CPU_CORTEXR5_0_CPU_CLK_FREQ_HZ, XPAR_UZ_SYSTEM_TIMER_UPTIME_64BIT_CLOCK_FREQ_HZ */
 #include "../../third_party/xcplite/platform.h"
@@ -111,3 +113,4 @@ uint64_t clockGet(void)
 {
     return (uz_AxiTimer64Bit_ReadValue64Bit());
 }
+#endif /* UZ_XCP_ENABLE */

@@ -44,6 +44,7 @@ One of them is selected at compile time, for both processors at once, in ``vitis
       end
 
 After changing the switch, **build and flash both applications** (Baremetal and FreeRTOS).
+A JavaScope build does not contain the XCP code: each XCP source file compiles only when ``UZ_XCP_ENABLE`` is 1, which the same header sets for ``UZ_LOGGING_PATH_XCP``.
 The R5 publishes its setting at start-up and the A53 compares it with its own.
 If the two applications on the board were built with different settings, the A53 prints a warning on the serial console when the network is up:
 

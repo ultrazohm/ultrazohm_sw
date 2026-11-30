@@ -14,6 +14,8 @@
  * limitations under the License.
  ******************************************************************************/
 #include "uz_ocmRing.h"
+#include "uz_logging_path.h"
+#if UZ_XCP_ENABLE /* only the XCP transport uses the ring so far */
 #include <stddef.h>
 #if defined(ARMR5)
 #include "xpseudo_asm.h" /* mtcp(), dsb(), XREG_CP15_* */
@@ -391,3 +393,4 @@ uint32_t uz_ocmRing_get_resync_count(const uz_ocmRing_t *self)
 {
     return (self->resync_count);
 }
+#endif /* UZ_XCP_ENABLE */

@@ -159,11 +159,11 @@ All AXI-transactions use single-precision variables, which the IP-Core converts 
 The inputs :math:`\boldsymbol{u}(k)` and outputs :math:`\boldsymbol{y}(k)` use a shadow register that holds the value of the register until a sample signal is triggered.
 Upon triggering, the inputs from the shadow register are passed to the actual input registers of the IP-Core, and the current output :math:`\boldsymbol{y}(k)` is stored in the output shadow register (strobe functions of driver).
 The shadow registers can be triggered according to the requirements of the controller in the loop and ensure synchronous read/write operations. 
-The inputs and outputs are implemented as an vector, therefore the HDL-Coder adds the strobe / shadow register automatically - it is not visible in the model itself.
+The inputs and outputs are implemented as a vector, therefore the HDL-Coder adds the strobe / shadow register automatically - it is not visible in the model itself.
 Note that :math:`\omega_{mech}` is an input as well as an output.
 The IP-Core has two modes regarding the rotational speed :math:`\omega_{mech}`:
 
-1. Simulate the mechanical system and calcualte :math:`\omega_{mech}` according to the equations in `Friction`_.
+1. Simulate the mechanical system and calculate :math:`\omega_{mech}` according to the equations in `Friction`_.
 2. Use the rotational frequency :math:`\omega_{mech}` that is written as an input (written by AXI).
    
 When the flag ``simulate_mechanical_system`` is true, the rotational speed in the output struct is calculated by the IP-Core, and the input value of the rotational speed has no effect.
@@ -184,7 +184,7 @@ The model integrates flux linkage and derives current from the present flux stat
 For smooth dynamics, the local truncation error of explicit Euler is :math:`\mathcal{O}(t_s^2)`, but the step size alone does not guarantee negligible error or stability.
 Accuracy depends on the machine parameters, speed-dependent coupling, and operating conditions and should be checked against a converged reference solution.
 The software counterpart :ref:`uz_pmsm_swmodel <uz_pmsm_swmodel>` additionally offers a 2nd-order Heun integration option, which may reach comparable accuracy with a larger step after checking stability and convergence.
-The new value at time :math:`k+1` of the state variable is calcualted for every time step based on the *old* values (:math:`k`):
+The new value at time :math:`k+1` of the state variable is calculated for every time step based on the *old* values (:math:`k`):
 
 .. math:: 
 
@@ -196,7 +196,7 @@ For the mechanical system:
 
 .. math::
 
-    \omega_{mech}(k+1) =ts \bigg( \frac{ T_I(k) - T_F(k) - T_L(k) }{J_{sum}} \bigg) + \omega_{mech}(k)
+    \omega_{mech}(k+1) =t_s \bigg( \frac{ T_I(k) - T_F(k) - T_L(k) }{J_{sum}} \bigg) + \omega_{mech}(k)
 
 IP-Core Hardware
 ----------------
@@ -349,13 +349,13 @@ Vitis
 - Configure the Javascope to transmit the pmsm output data:
 
 .. code-block:: c
-  :caption: Adjust ``JavaScope_initalize`` function in ``javascope.c`` (R5) to measure pmsm_outputs
+  :caption: Adjust ``JavaScope_initialize`` function in ``javascope.c`` (R5) to measure pmsm_outputs
     
     #include "../IP_Cores/uz_pmsmmodel/uz_pmsmModel.h"
     extern struct uz_pmsmModel_outputs_t pmsm_outputs;
     extern struct uz_pmsmModel_inputs_t pmsm_inputs;
 
-    int JavaScope_initalize(DS_Data* data){
+    int JavaScope_initialize(DS_Data* data){
     // existing code
     // [...]
     // Store every observable signal into the Pointer-Array.
@@ -375,10 +375,10 @@ Comparison between reference and IP-Core
 - Program UltraZohm with included PMSM IP-Core and software as described above
 - Start Javascope
 - Connect to javascope, set scope to running and time scale to 100x
-- Start logging of data after a falling edge on the setpoint and stop at the next fallning edge
-- Copy measured ``.csv`` data to ``ultrazohm_sw/ip-cores/uz_pmsm_model``
+- Start logging of data after a falling edge on the setpoint and stop at the next falling edge
+- Copy measured ``.csv`` data to ``ultrazohm_sw/ip_cores/uz_pmsm_model``
 - Rename it to ``open_loop_mearuement.csv``
-- Run ``compare_simulation_to_measurement.m`` in ``ultrazohm_sw/ip-cores/uz_pmsm_model``
+- Run ``compare_simulation_to_measurement.m`` in ``ultrazohm_sw/ip_cores/uz_pmsm_model``
 
 .. figure:: ref_open_loop_compare.svg
    :width: 800
@@ -445,6 +445,6 @@ Driver reference
 Sources
 -------
 
-.. [#Ruderman_ZurModellierungReibung] Zur Modellierung und Kompensationdynamischer Reibung in Aktuatorsystemen, Michael Ruderman, Dissertation, 2012, TU Dortmund (German)
+.. [#Ruderman_ZurModellierungReibung] Zur Modellierung und Kompensation dynamischer Reibung in Aktuatorsystemen, Michael Ruderman, Dissertation, 2012, TU Dortmund (German)
 .. [#Schroeder_Regelung] Elektrische Antriebe - Regelung von Antriebssystemen, Dierk Schröder, Springer, 2015, 4. Edition (German)
 .. [#Sanchez_LimitsOfFloat] Exploring the Limits of Floating-Point Resolution for Hardware-In-the-Loop Implemented with FPGAs, Alberto Sanchez, Elías Todorovich, and Angel De Castro, Applications of Power Electronics, https://doi.org/10.3390/electronics7100219

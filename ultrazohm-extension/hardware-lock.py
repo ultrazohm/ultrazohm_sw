@@ -4,7 +4,7 @@ Prints one JSON line: {"locked": true} or {"locked": false, "message": ...} (exi
 The OS releases the lock when this process ends, so a crashed extension host
 never leaves a stale lock.
 
-Cross-repository contract (uz_cpld cpld_toolchain/toolchain/locking.py,
+Cross-repository contract (uz_cpld cpld_toolchain/toolchain/hardware_locks.py,
 docs/programmer_web.rst): settings.user_directory('data') / 'locks' /
 'uz-hardware.lock', exclusive lock on byte 0. Never derived from TMP/TEMP.
 """

@@ -82,6 +82,28 @@ CANape project still have the old ones and must be generated again):
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
 
+## 2026-11-30: no printf and malloc of the C library on the R5; library audit
+
+The user asked for it after the JavaScope-build fix had shown newlib's
+printf family and malloc in the XCP build (IMPROVEMENTS 5).
+- Build (bench config, with LA/FC/AX): R5 `.text` 355351 -> 318990 B,
+  `.data` 5348 -> 3944 B. No `printf`, `puts`, `snprintf`, `malloc`,
+  `_malloc_r`, `_vfprintf_r`, `abort` or `strstr` left; `__assert_func` is
+  the new one (calls `xil_printf` and `Xil_Assert`). No new warning; the
+  format warnings of the direct `printf` calls in the engine's command trace
+  stay, that code is not linked at level 1.
+- Unit tests (CI container `2f93599`, the five `uz_xcp` files with
+  `test_uz_xcp_snprintf.c`): 385 of 385 passed.
+- Board, first build (with `strstr` in `__assert_func`): functional checks
+  41/41, stress 938 B 60 s passed. The engine's message came through
+  `uz_printf` correctly on the serial console: `[XCP  ] ERROR: DAQ memory
+  overflow, 6787 of 6144 Bytes required` (the DAQ table check).
+- Board, final build (without `strstr`, 1.2 KB less): functional checks
+  41/41, stress 938 B 30 s passed.
+- Library audit (linker maps, XCP against JavaScope builds): IMPROVEMENTS 5.
+- The final build stays on the board and in the main workspace for the
+  user (R5 md5 bd88f780, A53 91167ae3); A is in the scratchpad (bench/A_*.elf).
+
 ## Bench run 2026-11-30: LA, FC and AX in the firmware
 
 Requested by the user through session uz-sw-xcp-lite-d7, after its AX bench

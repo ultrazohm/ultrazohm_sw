@@ -826,3 +826,39 @@ at a concrete type.
   formatting, malloc, division helpers); the A53 lost 7.6 KB. Not chosen:
   `--gc-sections`, a change of the build flags for every user and module.
   STATUS 2026-11-30.
+- 2026-11-30, the user: **no printf and no malloc of the C library on the R5**
+  ("i thought the malloc was on the apu side": right, the R5 XCP code
+  allocates nothing itself). The engine pulled them in: `printf`/`puts` for
+  its messages (fixed level 1, errors only), `snprintf` for the name of an
+  event instance and of the A2L file, and `assert()` (newlib's
+  `__assert_func` prints with `fiprintf` and calls `abort()`, an endless loop
+  with the outputs on). newlib's stdio allocates the stream buffer with
+  `malloc` at the first print (about 1 KB of the 8 KB R5 heap, once). None
+  of it ran in the ISR. Now: `DBG_PRINT_FUNCTION uz_printf` (UZ patch in
+  `dbg_print.h`), `SNPRINTF` -> `uz_xcp_snprintf()` (`%s %u %d %%`, new
+  file, Ceedling test; UZ patch in `platform.h`), and `__assert_func()` in
+  `uz_xcp_platform.c` -> `Xil_Assert()`, the path of `uz_assert` (callback
+  prints file and line and sets the error state). The R5 ELF has no
+  `printf`, `puts`, `snprintf`, `malloc`, `abort` or `_vfprintf_r` any more:
+  `.text` -36 KB, `.data` -1.4 KB (bench config). `xil_printf` knows
+  `%d %u %x %X %s %c`, width and zero padding; of the engine's messages in
+  the ELF only "event name '%.*s' too long (%zu > %d chars)" uses more, and it
+  can only appear when an event with a too-long name is created at start-up.
+  STATUS 2026-11-30.
+- 2026-11-30, library audit of both ELFs (linker maps, XCP against JavaScope
+  builds). R5: libxil 23 KB (BSP drivers), libm 14 KB (UltraZohm modules:
+  `powf`, `sinf`, `cosf`, `atan*`, double `cos`), libc 4.6 KB (string and
+  memory functions), libgcc 2 KB; no stdio, malloc, C++ runtime or unwind
+  tables. XCP adds 30 KB of its own and 2.8 KB of small helpers (`strcmp`,
+  `strncpy`, `strchr`, `memcmp`, 64-bit and float conversions). A53: XCP adds
+  7 KB of code and data, 720 KB `.bss` for the 513 transmit buffers of the
+  gateway (XLWIP_CONFIG_N_TX_DESC + 1, IMPROVEMENTS 2.8) and, through the BSP
+  settings of this branch, the lwIP heap of 1 MB instead of 128 KB and 512
+  instead of 64 transmit descriptors; all of it RAM. **Not from XCP, also in
+  develop:** newlib's printf family with long-double formatting and malloc
+  (about 45 KB: `_svfprintf_r`, `_ldtoa_r`, `_vfiprintf_r`, `mprec`,
+  `mallocr`) on the A53. FreeRTOS's `tasks.o` pulls it in with `sprintf` in
+  `vTaskList()`, because the Xilinx FreeRTOS BSP sets
+  `configUSE_STATS_FORMATTING_FUNCTIONS 1` and nothing in the repo calls the
+  formatting functions. `bsp config use_stats_formatting_functions false` in
+  the platform scripts would drop it; a change for develop, not tried.

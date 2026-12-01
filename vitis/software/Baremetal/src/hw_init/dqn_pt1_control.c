@@ -1,7 +1,7 @@
 #include "../include/dqn_pt1_control.h"
 #include "../uz/uz_global_configuration.h"
 
-#if (UZ_APP != UZ_APP_DESKBENCH)
+#if (UZ_APP == UZ_APP_DQN_PT1) || (UZ_APP == UZ_APP_DDPG_PT1)
 #include "../IP_Cores/uz_plantPT1/uz_plantPT1.h"
 #include "../uz/uz_nn/uz_nn.h"
 #include "../uz/uz_matrix/uz_matrix.h"
@@ -216,6 +216,9 @@ void pt1_control_init(DS_Data *data)
     struct uz_ddpg_agent_config ddpg_config = {
         .layers = ddpg_layers,
         .number_of_layers = PT1_DDPG_NUMBER_OF_LAYERS,
+        .number_of_inputs = PT1_DDPG_NUMBER_OF_INPUTS,
+        .number_of_outputs = PT1_DDPG_NUMBER_OF_OUTPUTS,
+        .input_data = data->av.RL_obs,
         .action_min = PT1_CONTROL_ACTION_MIN,
         .action_max = PT1_CONTROL_ACTION_MAX,
     };
@@ -302,10 +305,13 @@ void pt1_control_step(DS_Data *data)
         }
     }
 
-    data->av.RL_act0_PT1input = uz_ddpg_agent_step(
+    data->av.RL_obs[0] = data->av.RL_obs0_PT1state;
+    data->av.RL_obs[1] = data->av.RL_obs1_PT1ref;
+    uz_ddpg_agent_step(
         data->objects.ddpg_agent,
-        data->av.RL_obs0_PT1state,
-        data->av.RL_obs1_PT1ref);
+        data->av.RL_obs,
+        data->av.RL_act);
+    data->av.RL_act0_PT1input = data->av.RL_act[0];
 
     if (squares3 == NULL) {
         squares3 = uz_prng_init(uz_prng_generator_squares, uz_prng_float_scale_fp_shift_multiply, 1U);

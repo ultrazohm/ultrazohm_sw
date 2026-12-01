@@ -10,6 +10,7 @@ from Replay_Buffer_DSAR import ReplayBuffer
 import threading
 import subprocess
 import ultrazohm_cli as uz
+from pathlib import Path
 
 
 result = subprocess.run(
@@ -326,6 +327,7 @@ class DDPG_Agent:
 
         self.uz_client.set_observable("JSO_RL_TRAINING_COMPLETION", assign_channels_from_nb + ch_idx + 1)
 
+
         self.activate_learning = False
         self.client_alive = True
         self.training_completion = 0.0
@@ -431,6 +433,7 @@ class DDPG_Agent:
         self.reading_cursor = page.cursor
 
         experiences = page.data[*self.captured_channels].to_numpy()
+        print(experiences)
 
         if len(experiences) > 0:
             self.activate_learning = experiences[-1, 0]
@@ -472,6 +475,7 @@ class DDPG_Agent:
             self.uz_client.set_variable("RL_training_completion", self.training_completion)
 
         print(time.time()-start)
+        time.sleep(0.1)
                     
 
     def while_client_alive(self, loop_fcn):
@@ -535,6 +539,8 @@ class DDPG_Agent:
 
             print("Saving weights")
             self.actor_params = jax.tree.leaves(nnx.state(self.actor, nnx.Param))
+            script_location = Path(__file__).resolve().parent
+
             for i, actor_weight in enumerate(self.actor_params):
 
                 layer_idx = i // 2 + 1
@@ -548,7 +554,11 @@ class DDPG_Agent:
                     filename = f"layer{layer_idx}_weights.csv"
 
                 values = np.asarray(actor_weight, dtype=np.float32).reshape(1, -1)
-                np.savetxt(filename, values, delimiter=",", fmt="%.10g")
+                np.savetxt(script_location + "/" + "exported_paras_ddpg" + "/" + filename, 
+                            values, 
+                            delimiter=",", 
+                            fmt="%.10g"
+                            )
 
 
 
@@ -559,14 +569,22 @@ class DDPG_Agent:
 rng_seed = 0
 gamma = 0.9
 
-observation_dim=2
-action_dim=1
+observation_dim=9
+action_dim=2
 
 captured_channels = ["JSO_RL_ACTIVATE_LEARNING",
                      "JSO_RL_DONE_FLAG", # done
-                     "JSO_RL_OBS0_PT1STATE", # observations
-                     "JSO_RL_OBS1_PT1REF", 
-                     "JSO_RL_ACT0_PT1INPUT", # actions
+                     "JSO_RL_PMSM_OBS0_I_D", # observations
+                     "JSO_RL_PMSM_OBS1_I_Q",
+                     "JSO_RL_PMSM_OBS2_I_S",
+                     "JSO_RL_PMSM_OBS3_U_D_PREV",
+                     "JSO_RL_PMSM_OBS4_U_Q_PREV",
+                     "JSO_RL_PMSM_OBS5_OMEGA",
+                     "JSO_RL_PMSM_OBS6_U_DC",
+                     "JSO_RL_PMSM_OBS7_I_D_REF",
+                     "JSO_RL_PMSM_OBS8_I_Q_REF",
+                     "JSO_RL_PMSM_ACT0_U_D", # actions
+                     "JSO_RL_PMSM_ACT1_U_Q",
                      "JSO_RL_REWARD"] # reward
 
 critic_learning_rate_interval = [1e-2, 5e-5] # [start, end]

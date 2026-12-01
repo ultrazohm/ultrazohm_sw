@@ -8,15 +8,14 @@
 
 #include <stdbool.h>
 
-#define UZ_DDPG_AGENT_NUMBER_OF_INPUTS 2U
-#define UZ_DDPG_AGENT_NUMBER_OF_OUTPUTS 1U
-
 struct uz_ddpg_agent_t
 {
     bool is_ready;
     uz_nn_t *network;
     struct uz_matrix_t input_matrix;
-    float input_data[UZ_DDPG_AGENT_NUMBER_OF_INPUTS];
+    float *input_data;
+    uint32_t number_of_inputs;
+    uint32_t number_of_outputs;
     float action_min;
     float action_max;
 };
@@ -53,31 +52,45 @@ uz_ddpg_agent_t *uz_ddpg_agent_init(struct uz_ddpg_agent_config config)
 {
     uz_assert_not_NULL(config.layers);
     uz_assert(config.number_of_layers > 1U);
+    uz_assert(config.number_of_inputs > 0U);
+    uz_assert(config.number_of_outputs > 0U);
     uz_assert(config.action_max >= config.action_min);
-    uz_assert(config.layers[0].number_of_inputs == UZ_DDPG_AGENT_NUMBER_OF_INPUTS);
-    uz_assert(config.layers[config.number_of_layers - 1U].length_of_output == UZ_DDPG_AGENT_NUMBER_OF_OUTPUTS);
+    uz_assert(config.layers[0].number_of_inputs == config.number_of_inputs);
+    uz_assert(config.layers[config.number_of_layers - 1U].length_of_output == config.number_of_outputs);
 
     uz_ddpg_agent_t *self = uz_ddpg_agent_allocation();
     self->action_min = config.action_min;
     self->action_max = config.action_max;
-    self->input_data[0] = 0.0f;
-    self->input_data[1] = 0.0f;
-    uz_matrix_init(&self->input_matrix, self->input_data, UZ_MATRIX_SIZE(self->input_data), 1U, UZ_DDPG_AGENT_NUMBER_OF_INPUTS);
+    self->number_of_inputs = config.number_of_inputs;
+    self->number_of_outputs = config.number_of_outputs;
+    self->input_data = config.input_data;
+    for (uint32_t i = 0U; i < self->number_of_inputs; i++)
+    {
+        self->input_data[i] = 0.0f;
+    }
+    uz_matrix_init(&self->input_matrix, self->input_data, self->number_of_inputs, 1U, self->number_of_inputs);
     self->network = uz_nn_init(config.layers, config.number_of_layers);
     return (self);
 }
 
-float uz_ddpg_agent_step(uz_ddpg_agent_t *self, float actual_value, float reference_value)
+void uz_ddpg_agent_step(uz_ddpg_agent_t *self, const float *inputs, float *outputs)
 {
     uz_assert_not_NULL(self);
     uz_assert(self->is_ready);
-    self->input_data[0] = actual_value;
-    self->input_data[1] = reference_value;
+    uz_assert_not_NULL(inputs);
+    uz_assert_not_NULL(outputs);
+    for (uint32_t i = 0U; i < self->number_of_inputs; i++)
+    {
+        self->input_data[i] = inputs[i];
+    }
     uz_nn_ff(self->network, &self->input_matrix);
 
     uz_matrix_t *actor_output = uz_nn_get_output_data(self->network);
-    const float action = uz_matrix_get_element_zero_based(actor_output, 0U, 0U);
-    return clamp_action(self, action);
+    for (uint32_t i = 0U; i < self->number_of_outputs; i++)
+    {
+        const float action = uz_matrix_get_element_zero_based(actor_output, 0U, i);
+        outputs[i] = clamp_action(self, action);
+    }
 }
 
 #endif

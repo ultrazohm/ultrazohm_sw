@@ -159,6 +159,18 @@ int JavaScope_initialize(DS_Data* data)
 	js_ch_observable[JSO_RL_ACT0_PT1INPUT] = &data->av.RL_act0_PT1input;
 	js_ch_observable[JSO_RL_REWARD] = &data->av.RL_reward;
 
+	js_ch_observable[JSO_RL_PMSM_OBS0_I_D] = &data->av.RL_obs[0];
+	js_ch_observable[JSO_RL_PMSM_OBS1_I_Q] = &data->av.RL_obs[1];
+	js_ch_observable[JSO_RL_PMSM_OBS2_I_S] = &data->av.RL_obs[2];
+	js_ch_observable[JSO_RL_PMSM_OBS3_U_D_PREV] = &data->av.RL_obs[3];
+	js_ch_observable[JSO_RL_PMSM_OBS4_U_Q_PREV] = &data->av.RL_obs[4];
+	js_ch_observable[JSO_RL_PMSM_OBS5_OMEGA] = &data->av.RL_obs[5];
+	js_ch_observable[JSO_RL_PMSM_OBS6_U_DC] = &data->av.RL_obs[6];
+	js_ch_observable[JSO_RL_PMSM_OBS7_I_D_REF] = &data->av.RL_obs[7];
+	js_ch_observable[JSO_RL_PMSM_OBS8_I_Q_REF] = &data->av.RL_obs[8];
+	js_ch_observable[JSO_RL_PMSM_ACT0_U_D] = &data->av.RL_act[0];
+	js_ch_observable[JSO_RL_PMSM_ACT1_U_Q] = &data->av.RL_act[1];
+
 	js_ch_observable[JSO_RL_ACTIVATE_LEARNING] = &data->rasv.RL_activate_learning;
 	js_ch_observable[JSO_RL_TRAINING_COMPLETION] = &data->rasv.RL_training_completion;
 	js_ch_observable[JSO_RL_LAYER_IDX] = &data->rasv.RL_layer_idx;

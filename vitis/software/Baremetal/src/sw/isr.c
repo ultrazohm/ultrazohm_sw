@@ -92,7 +92,9 @@ void ISR_Control(void *data)
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d1, false);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d2, false);
         deskbench_enter_idle(&Global_Data);
-#if (UZ_APP != UZ_APP_DESKBENCH)
+#if (UZ_APP == UZ_APP_DDPG_PMSM)
+        pmsm_control_stop(&Global_Data);
+#elif (UZ_APP == UZ_APP_DDPG_PT1)
         pt1_control_stop(&Global_Data);
 #endif
         /* Project Wizard END: idle_state isr_actions */
@@ -116,6 +118,8 @@ void ISR_Control(void *data)
          * Enable and tristate are intentionally left untouched here. */
 #if (UZ_APP == UZ_APP_DESKBENCH)
         deskbench_control_step(&Global_Data);
+#elif (UZ_APP == UZ_APP_DDPG_PMSM)
+        pmsm_control_step(&Global_Data);
 #else
         pt1_control_step(&Global_Data);
         
@@ -138,7 +142,9 @@ void ISR_Control(void *data)
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d1, false);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d2, false);
         deskbench_enter_idle(&Global_Data);
-#if (UZ_APP != UZ_APP_DESKBENCH)
+#if (UZ_APP == UZ_APP_DDPG_PMSM)
+        pmsm_control_stop(&Global_Data);
+#elif (UZ_APP == UZ_APP_DDPG_PT1)
         pt1_control_stop(&Global_Data);
 #endif
         /* Project Wizard END: error_state isr_actions */

@@ -141,6 +141,10 @@ typedef struct _actualValues_ {
 	float RL_obs1_PT1ref;
 	float RL_act0_PT1input;
 	float RL_reward;
+	float RL_obs[9];
+	float RL_act[2];
+	float RL_i_d_ref;   /**< PMSM d-axis current reference in A. */
+	float RL_i_q_ref;   /**< PMSM q-axis current reference in A. */
 } actualValues;
 
 typedef struct _referenceAndSetValues_ {

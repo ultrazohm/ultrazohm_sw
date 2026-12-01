@@ -216,7 +216,7 @@ The profile is switched off with ``UZ_XCP_GATEWAY_PROFILE`` set to ``0`` in ``uz
 
 The engine contains consistency checks from upstream XCPlite, some of them in the code that runs in the control interrupt.
 The Debug build of Vitis keeps them active, and a failing check stops the R5.
-To measure what they cost, or to build without them, set ``XCP_R5_ENGINE_ASSERTS`` to ``0`` in ``xcplib_r5_cfg.h``.
+To measure what they cost, or to build without them, set ``UZ_XCP_ENGINE_ASSERTS`` to ``0`` in ``xcplib_r5_cfg.h``.
 
 Troubleshooting
 ---------------

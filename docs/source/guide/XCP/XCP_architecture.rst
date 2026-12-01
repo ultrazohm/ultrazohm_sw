@@ -425,7 +425,7 @@ The numbers come from the test bench, see :ref:`xcp_performance`.
    * - Values of 8 bytes are written with the interrupts masked
      - The R5 writes 8 bytes with two stores. Without the mask, the control interrupt could see one half new and the other half old.
    * - The consistency checks of the engine stay active
-     - They cost about 0.2 µs per control cycle while a DAQ list runs. A failing check stops the R5. ``XCP_R5_ENGINE_ASSERTS`` in ``xcplib_r5_cfg.h`` switches them off.
+     - They cost about 0.2 µs per control cycle while a DAQ list runs. A failing check stops the R5. ``UZ_XCP_ENGINE_ASSERTS`` in ``xcplib_r5_cfg.h`` switches them off.
    * - A deep DAQ queue on the A53
      - 65536 segments, about 2 s at 320 Mbit/s, bridge stalls of the network stack. UDP has no flow control, so pauses on the PC must be absorbed by the receive buffer of the PC instead; ``xcp_poll.py`` sets 32 MB.
 
@@ -438,6 +438,7 @@ The UltraZohm code of XCP follows the :ref:`software_development_guidelines`, wi
 
 - **Third-party engine.** The XCPlite engine in ``Baremetal/src/third_party/xcplite`` is code of Vector under the MIT license. It keeps the style of its upstream project, so that a newer release can be taken over file by file, and the static code check of the CI pipeline skips ``third_party``. The ``README.md`` in that folder names the upstream version and lists the local changes, and ``LICENSE`` is the license of the upstream project.
 - **Casts and inline assembly.** Fixed OCM addresses, cache maintenance by address and the bounds of the linker sections need casts between integers and pointers (rule 31). Every such cast carries a ``cppcheck-suppress`` comment with the reason. Inline assembly is used where C has no means: the CP15 cache line operations (through the BSP macros ``mtcp()`` and ``dsb()``), the cycle counter of the R5 and masking the interrupts.
+- **Ring objects.** ``uz_ocmRing`` is a multiple-instance module with an opaque data type and static allocation. Its number of instances (``UZ_OCMRING_MAX_INSTANCES``) is set in ``uz_ocmRing.h`` instead of ``uz_global_configuration.h``, because the A53 application compiles the module as well and has no such file.
 - **Dynamic memory.** The R5 side allocates no memory: the engine, the rings and all buffers are static. The gateway on the A53 creates its FreeRTOS tasks, queues and semaphore at start-up from the FreeRTOS heap (rule 36). This is accepted for the A53 only.
 - **No printf of the C library on the R5.** The C library's ``printf()`` family brings its stdio, which allocates its buffers with ``malloc()``. The engine's messages (errors only) therefore go to ``uz_printf``, which is ``xil_printf`` on the R5, its two name strings to ``uz_xcp_snprintf()``, and its ``assert()`` to the UltraZohm assert handling (``__assert_func()`` in ``uz_xcp_platform.c`` calls ``Xil_Assert()``, like ``uz_assert``). The R5 application links neither ``printf()`` nor ``malloc()``.
 - **Measurement variables.** Counters and other variables that the master reads are ``static volatile`` in the module that owns them and carry its prefix (``uz_xcp_``, ``uz_xcp_transport_``, ``uz_xcp_gateway_``). The master reads them by their address, so no other module needs access to them. They are ``volatile`` because the master reads and writes them without the knowledge of the compiler. They stay at file scope even where only one function uses them (MISRA rule 8.9, suppressed in the source): a ``static`` variable inside a function gets a symbol name made up by the compiler, and the master finds the variables by name.
@@ -459,6 +460,8 @@ Files
      - map of the OCM
    * - ``shared/uz_ocmRing.c``, ``uz_ocmRing.h``
      - ring buffer in the OCM, used by both processors
+   * - ``shared/uz_shared_HAL.h``
+     - gives the shared code the ``uz_HAL.h`` (``uz_assert``) of the application that compiles it
    * - ``shared/uz_xcp_ocm.c``, ``uz_xcp_ocm.h``
      - the three XCP rings, the XCP sizes both processors use and the addresses of the A53 counters
    * - ``shared/uz_xcp_frame.c``, ``uz_xcp_frame.h``
@@ -469,6 +472,8 @@ Files
      - all configuration of the engine for the R5
    * - ``Baremetal/src/uz/uz_xcp/uz_xcp.c``, ``uz_xcp.h``
      - the functions called by ``main.c`` and ``isr.c``, DAQ events, memory access checks and DAQ budget for the engine
+   * - ``Baremetal/src/uz/uz_xcp/uz_xcp_engine_hooks.h``
+     - the checks of ``uz_xcp.c`` that the engine calls through the hooks of ``xcplib_r5_cfg.h``
    * - ``Baremetal/src/uz/uz_xcp/uz_xcp_transport.c``
      - transport layer of the engine on the rings, command execution
    * - ``Baremetal/src/uz/uz_xcp/uz_xcp_daq.c``, ``uz_xcp_memory.c``

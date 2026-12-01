@@ -136,13 +136,14 @@ With ``UZ_REALTIME_MONITOR_TEST_HOOKS 1``, two variables can be written with the
 
 Expected in all cases: error LED on, outputs off (scope on a gate pin), the UART line, the error code in JavaScope, and STOP returns the system to idle.
 
-Measured on 2026-12-01 (hardware revision 04, 10 kHz, template ISR with JavaScope: 16.3 Âµs run time, 50000 cycles per period, load set through a send field):
+Measured on 2026-12-01 (carrier board revision 3, 10 kHz, template ISR with JavaScope: 16.3 µs run time, 50000 cycles per period, load set through a send field):
 
-- Load 110 % (ISR run time 110.5 Âµs): trip after three periods, ``ISR overrun``, error code 258 visible in JavaScope while the main loop was completely starved (42946 periods).
+- Load 110 % (ISR run time 110.5 µs): trip after three periods, ``ISR overrun``, error code 258 visible in JavaScope while the main loop was completely starved (42946 periods).
   The UART line appeared as soon as the load was removed, then STOP re-armed the monitor.
-- Load 98 % (98.1 Âµs): the main loop crawls and the monitor trips within 5 to 15 s, ``main loop starved``, error code 257, longest gap about 1050 periods.
-- Load 95 % (94.3 Âµs) for 30 s and 50 % (66.4 Âµs) for 60 s in control state: no trip.
+- Load 98 % (98.1 µs): the main loop crawls and the monitor trips within 5 to 15 s, ``main loop starved``, error code 257, longest gap about 1050 periods.
+- Load 95 % (94.3 µs) for 30 s and 50 % (66.4 µs) for 60 s in control state: no trip.
 - Main loop hang: error LED and error code 257 through the ISR within 100 ms; the error state completed once the main loop ran again.
+- While idle, the overrun load trips the monitor as well (error code 258 within 0.1 s). STOP returned the system to idle after every trip, it stayed idle, and the next enable worked; the starvation load then tripped the monitor again after 14 s.
 
 Implementation
 ==============

@@ -124,8 +124,13 @@
  * so dropping it tears a gap into the wire counter; the GEM drains its TX ring
  * in hardware in < 1 ms, so waiting one tick (10 ms at 100 Hz) turns the loss
  * into latency the deep queue absorbs. Bounded so that a persistent failure
- * (master gone, no route) cannot wedge the task: worst ~50 ms, then drop. */
-#define UZ_XCP_GATEWAY_SEND_RETRY_MAX 5U
+ * (master gone, no route) cannot wedge the task: worst ~200 ms, then drop.
+ * 20 retries since 2026-12-01: the GEM also stops while it receives PAUSE
+ * frames (the PC's USB adapter sends them during stalls of the PC), and the
+ * overnight CANape soak lost one datagram to a pause of 126-186 ms with 5
+ * retries. The session close after UZ_XCP_GATEWAY_SEND_FAIL_LIMIT dropped
+ * datagrams grows with the window: about 4 s instead of 1 s on a dead link. */
+#define UZ_XCP_GATEWAY_SEND_RETRY_MAX 20U
 
 /* With both queues empty the transmit task waits for the IPI handler's signal;
  * the timeout only keeps the master-change check alive. */

@@ -254,7 +254,7 @@ Troubleshooting
    * - CANape reports a timeout during a running measurement
      - Use a command timeout ``T1`` of 5000 ms in the A2L file.
    * - Measurement stops by itself, ``uz_xcp_gateway_master_lost_count`` increased
-     - The gateway could not send for about one second, for example because the Ethernet link was down, or the optional silence timeout expired.
+     - The gateway could not send for about four seconds, for example because the Ethernet link was down, or the optional silence timeout expired.
    * - CANape misses events or variables that the firmware should have, or reports errors right after a change of the firmware
      - Check first that both applications were built and flashed after the last change. A firmware that is older than the A2L file is the most common cause.
    * - CANape reports receive buffer overflows or command timeouts after the A2L file was changed

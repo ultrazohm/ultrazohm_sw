@@ -383,7 +383,7 @@ The gateway therefore ends an XCP session itself when it concludes that the mast
 The next ``CONNECT`` starts a new session.
 The A53 prints ``APU: XCP session closed, ...`` on the serial console with the reason and the address of the master.
 
-- Always active: 20 datagrams in a row could not be handed to the network, each after five retries. This is the case when the Ethernet link of the UltraZohm is down, and it takes one to two seconds. It does **not** detect a master that crashed or was unplugged behind a switch, because sending still succeeds then.
+- Always active: 20 datagrams in a row could not be handed to the network, each after 20 retries of 10 ms. This is the case when the Ethernet link of the UltraZohm is down, and it takes about four seconds. It does **not** detect a master that crashed or was unplugged behind a switch, because sending still succeeds then.
 - Optional: the master did not send anything for ``UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS`` (``uz_xcp_gateway.h``) while the gateway was sending. This covers the second case. It is switched off by default (value 0), because the XCP standard does not oblige a master to send anything during a measurement.
 
 Neither of the two has been tested on hardware yet.

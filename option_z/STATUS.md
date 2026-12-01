@@ -38,9 +38,10 @@ measurements and test steps of these notes.
 | `XCP_R5_DAQ_BUDGET_BYTES` | `UZ_XCP_DAQ_BUDGET_BYTES_PER_S` (a data rate, divided by the control rate at start-up) |
 | gateway switches `XCP_GW_*` | `UZ_XCP_GATEWAY_*` |
 
-Unchanged: the engine switches in `xcplib_r5_cfg.h` (`XCP_R5_ENGINE_ASSERTS`,
-`XCP_CHECKSUM_MAX_SIZE`, ...), `LOGGING_PATH_XCP_R5_GATEWAY` in
-`FreeRTOS/defines.h`, the OCM addresses.
+Unchanged: the engine switches in `xcplib_r5_cfg.h` (`XCP_CHECKSUM_MAX_SIZE`,
+...; `XCP_R5_ENGINE_ASSERTS` is `UZ_XCP_ENGINE_ASSERTS` since 2026-12-01, see
+the next section), `LOGGING_PATH_XCP_R5_GATEWAY` in `FreeRTOS/defines.h`, the
+OCM addresses.
 
 Measurement variables (the names in the A2L; `CANape/UZ_XCP/uz.A2L` and the
 CANape project still have the old ones and must be generated again):
@@ -81,6 +82,121 @@ CANape project still have the old ones and must be generated again):
 | `xcp_gw_master_lost` | `uz_xcp_gateway_master_lost_count` |
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
+
+## 2026-12-01: second pass against the coding guidelines (`27bb58b35`)
+
+Review of the XCP code against `software_development_guidlines.rst` and
+`coding_rules.csv`, and the refactoring that followed. No change of the
+protocol, the OCM map or the layout of the measurement structures.
+
+- `uz_ocmRing` is a multiple-instance module as the guidelines describe it:
+  opaque `uz_ocmRing_t`, `uz_ocmRing_init(config)` returns the object from a
+  static pool (`UZ_OCMRING_MAX_INSTANCES`, 3; set in `uz_ocmRing.h`, because
+  the A53 has no `uz_global_configuration.h`). The configuration is checked
+  with asserts (before: a size that was no multiple of 4 was rounded down
+  silently). An object is producer or consumer, and the functions of the
+  other side assert.
+- Arguments are checked with `uz_assert` in the interface functions of the
+  ring, the frame walker, the transport, the profile, the memory gate and the
+  gateway (rule 22). The shared code gets `uz_assert` through
+  `shared/uz_shared_HAL.h`. `uz_xcp_trigger_daq_events()` and
+  `uz_xcp_process_commands()` assert that `uz_xcp_init()` ran; before they did
+  nothing without it.
+- Duplicated code removed: one function reserves a response in the R5
+  transport (`queueAcquire()` and `XcpTlSendCrm()` had a copy each), one
+  function hands an item to a queue in the gateway and reports its losses if
+  the queue is full (DAQ segments and responses had a copy each), one pair of
+  functions reads and writes the 16-bit fields of the transport layer header.
+  `uz_xcp_gateway_drain_daq()` is split (packing the segments is a function of
+  its own), the state of the IPI handler is one structure, and the test switch
+  `UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS` no longer cuts an `if`/`else` in two.
+- `uz_xcp_init()` takes the period of the control ISR
+  (`Global_Data.av.isr_samplerate_s`); before, `uz_xcp.c` repeated the
+  expression of `main.c` and included `include/isr.h` for it.
+- The functions the engine calls are declared once, in headers of `uz_xcp`
+  (`uz_xcp_engine_hooks.h` is new), and `xcplib_r5_cfg.h` includes them
+  instead of declaring them again with `extern`.
+- Comments: history, dates and the labels of the hedrive notes are out of the
+  source; the reasons stay, the measurements are in the Sphinx pages. Stale
+  comments corrected (`uz_xcp_transport_publish_daq`, "abort() stops the R5",
+  "both code paths compile in either mode").
+- Not changed on purpose: the brace style (the XCP code has the style of the
+  reference module `uz_myIP2`, braces on their own line and four spaces; the
+  text of the guidelines asks for K&R and tabs of 8), the ISR diagnostics
+  (to be removed after the test phase) and the third-party engine.
+
+| Before | Now |
+|--------|-----|
+| `uz_ocmRing_setup(&ring, &config)` | `ring = uz_ocmRing_init(config)` |
+| `uz_ocmRing_producer_init()`, `uz_ocmRing_consumer_init()` | `uz_ocmRing_start_producer()`, `uz_ocmRing_start_consumer()` |
+| `uz_ocmRing_record_bytes()` | `uz_ocmRing_get_record_bytes()` |
+| `uz_xcp_ocm_setup_rings(&rings)` | `rings = uz_xcp_ocm_init_rings()` (`uz_xcp_rings_t` holds pointers) |
+| `uz_xcp_init(void)` | `uz_xcp_init(float control_isr_period_s)` |
+| `XCP_R5_ENGINE_ASSERTS` | `UZ_XCP_ENGINE_ASSERTS` |
+| `UZ_XCP_GATEWAY_DIAG_COUNT` | `UZ_XCP_GATEWAY_DIAG_SLOT_COUNT` |
+| slot names `..._TXQ_DROPPED`, `..._CTOQ_DROPPED`, `..._CMD_RECORDS`, ... | named like the counters: `..._DAQ_QUEUE_DROPPED_COUNT`, `..._RESPONSE_QUEUE_DROPPED_COUNT`, `..._COMMAND_COUNT`, ... (same slots) |
+| `uz_xcp_profile_t`: `cpu_hz`, `event_calls`, `event_cyc(_max)`, `sample_cyc`, `publish_cyc(_max)`, `elapsed_cyc`, `ipis`, `commands`, `isr_ns_all`, `cmd_cyc` | `cpu_frequency_Hz`, `daq_cycle_count`, `daq_cycle_cpu_cycles(_max)`, `sample_cpu_cycles`, `publish_cpu_cycles(_max)`, `elapsed_cpu_cycles`, `daq_notification_count`, `command_count`, `isr_time_ns`, `command_cpu_cycles` (same layout, version 3; `xcp_poll.py` follows) |
+
+Checked without hardware:
+
+- Both applications build in the XCP and in the JavaScope configuration. The
+  JavaScope ELFs contain no XCP symbol, and the R5 ELF of the XCP build still
+  contains neither `_vfprintf_r` nor `_malloc_r`.
+- The XCP files compile without a warning with `-Wall -Wextra -Wconversion
+  -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes` on both
+  toolchains.
+- `ceedling test:all` in the CI image: 1658 tested, 0 failed, 2 ignored
+  (1639 before). The 19 new tests cover the configuration and argument checks
+  of the ring, the frame walker and the 8-byte write.
+- cppcheck with the MISRA addon: no finding of a new kind in the XCP files.
+  The findings that came with the asserts are rule 11.9 (`uz_assert_not_NULL`)
+  and rule 8.9 (the static pool), as in every UltraZohm module that uses them
+  (`uz_piController.c`: 7 x 11.9, 2 x 8.9).
+- Size: R5 code +1.7 KB, A53 +2.4 KB, both from the asserts.
+- Control ISR: the asserts add about seven compare-and-branch pairs per
+  control cycle and five per DTO, estimated 0.05 us per cycle with one DTO.
+
+On the board the same afternoon (40 kHz, bench configuration, `UZ_ISR_DIAG` 0;
+N = this code, B = `7095dd971` built in the same worktree; flashed B, N, N, B):
+
+- N: `xcp_functional_checks.py` 41 of 41. `--stress` 938 B per cycle 60 s
+  three times and 500 B 30 s twice: every counter value once and in order.
+  1200 B accepted, 1300 B refused by the DAQ budget.
+- Loss reporting, N: A53 overloaded (`--stress-bytes 1400 --daq-budget 1600`):
+  192,529 counter gaps = 192,529 reported by the ECU. R5 ring full (A53 built
+  with `UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS` 50): 115,230 = 115,230 at 1200 B and
+  57,540 = 57,540 at 938 B. Nothing lost at or after sendto.
+- Control ISR, `isr_jitter.py` 30 s, execution time p50 in us:
+
+  | DAQ load on DAQ_R5 | B | B | N | N |
+  |--------------------|---|---|---|---|
+  | 0 B | 16.46 | 16.46 | 16.49 | 16.50 |
+  | 500 B | 18.03 | 18.00 | (failed, see below) | 17.85 |
+  | 900 B | 18.83 | 18.83 | 18.67 | 18.70 |
+
+  `xcp_poll.py` profile, uz_xcp part of the ISR: 2.96 / 2.96 (B) and
+  2.90 / 2.91 us (N) at 500 B, 3.99 (B) and 4.05 to 4.08 us (N) at 938 B. So
+  +0.03 us without DAQ, as estimated, and otherwise differences of both signs
+  below 0.2 us, which is code placement.
+- A53 unchanged: idle 68.9 % (B) and 68.3 to 68.5 % (N) at 500 B, 39.5 % and
+  38.9 to 39.0 % at 938 B.
+- One event without an explanation: in the first N run, the recording with
+  500 B ended with "no XCP response". After the 30 s of DAQ the line was
+  quiet and three SHORT_UPLOAD, 0.5 s each, got no response (the tool ignores
+  a timeout of its DAQ stop). Seven seconds later the next recording
+  connected and ran. It did not come back: 20 recordings of 10 s and 60 of
+  3 s on the same build all passed, and afterwards the board showed 1669
+  commands executed, no lost or waiting response, no dropped command, no
+  malformed frame, no closed session, main-loop gap at most 125 us. The 10
+  retried sendto errors since that flash show that the GEM had stopped
+  transmitting now and then (PAUSE frames of the PC adapter, as in the soak
+  of 11-30). No Windows event falls into those two seconds. The counters of
+  the failed run itself are gone (the board was programmed again before the
+  failure was seen), so the cause is open; if it shows again, read the A53
+  and R5 counters before anything else.
+
+The board and the ELFs of the main workspace are N (R5 md5 7c645b39...,
+A53 23b8ede3...).
 
 ## Soak 2026-11-30/12-01: CANape overnight, three counter gaps attributed
 

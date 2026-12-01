@@ -82,6 +82,64 @@ CANape project still have the old ones and must be generated again):
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
 
+## Soak 2026-11-30/12-01: CANape overnight, three counter gaps attributed
+
+CANape measurement by the user from 2026-11-30 21:22, no recorder, 13.5 h when
+the counters were read; firmware of the evening of 11-30 (`10c556f27`). One
+DTO per control cycle of ~228 B (`Global_Data.aa` 192 B, scalars, 4 B time
+stamp), so 6 messages per 1400 B datagram, ~6.7k datagrams/s, ~73 Mbit/s. The
+15 A53 counters were polled under their names of the 11-27 A2L (fixed slots,
+still valid).
+
+- Symptom: three "Ungültiger Zähler" in 12.4 h: 06:40:11 (6 lost),
+  09:43:27.59 (6), 09:43:27.82 (3213). All forward jumps, no timeout, the
+  measurement kept running. 3225 messages, 80 ms of the stream.
+- The two at 09:43:27 fall into the second of a Remote Desktop reconnect to
+  the bench PC (TerminalServices 09:43:25-26, "WDDM-Grafikmodus aktiviert"
+  09:43:27). Nothing is logged on the PC at 06:40 (a Lenovo Vantage task
+  82 s earlier).
+- Counters after the soak (since boot; dto_count 1.945e9 = 40 kHz x 13.5 h,
+  so they cover the soak only): sendto_drop 1, sendto_err 144, txq_dropped 0,
+  txq_level 3, daq_level_max 7032 B of 114688; ring_resync, cmd_dropped,
+  drain_capped, ctoq_dropped, rx/tx_malformed, master_lost all 0; cmd_count
+  47203 (the polling), ipi_count 105.6 M (2171/s, 18.4 DTOs per IPI).
+- Attribution: 6 of the 3225 messages were the A53's bounded-send drop (one
+  datagram after six failed `lwip_sendto` over 50 ms). The other 3219 were
+  lost after the A53 handed them to the GEM: USB adapter or PC. The DAQ ring
+  never exceeded 7032 B (0.8 ms), so the A53 never stalled and
+  `uz_xcp_transport_dto_lost_count` cannot have moved; the A53 queue never
+  dropped.
+- Why `lwip_sendto` fails at 73 Mbit/s: the GEM stops transmitting while it
+  receives PAUSE frames (`XEMACPS_FLOW_CONTROL_OPTION` is in
+  `XEMACPS_DEFAULT_OPTIONS`, and `XEmacPs_Reset` writes it into NWCFG). The
+  512 TX descriptors cover ~76 ms at this datagram rate; after that every
+  retry (one tick, 10 ms) counts an error and six in a row drop the datagram.
+  So the 144 errors are 28-138 link stalls of 76-126 ms that the queue
+  absorbed, and one stall of 126-186 ms during the RDP reconnect that cost
+  one datagram. The 2026-11-23 soak counted 166 + 249 pause frames from the
+  same PC adapter.
+- PC side: Windows UDP "Empfangsfehler" 0 and adapter discards 0 since boot.
+  Neither sees drops inside the Realtek USB GbE adapter (AMD xHCI; driver
+  with 37 receive buffers and 6 URBs; EEE, Green Ethernet and flow control
+  Rx & Tx on). Lost there: 3219 messages, ~537 datagrams.
+- No defect in the firmware. Done 2026-12-01 (the user's decision):
+  `UZ_XCP_GATEWAY_SEND_RETRY_MAX` 5 -> 20 (200 ms), so that a pause of that
+  length costs no datagram; the session close on a dead link grows with it
+  from about 1 s to 4 s (`UZ_XCP_GATEWAY_SEND_FAIL_LIMIT` x window). A
+  supervision by time since the last successful send would decouple the two
+  (not done). Open: (b) Bench PC: PCIe adapter
+  instead of the USB one, EEE and Green Ethernet off, more receive buffers,
+  no RDP reconnects during a soak. (c) Proof of the pause hypothesis in a
+  later soak: GEM "pause frames received" (`XEMACPS_RXPAUSECNT_OFFSET`
+  0x164) as a diag slot, or an A/B with flow control off on the PC adapter
+  (the GEM is then never paused: sendto_err must stay 0 and every loss shows
+  up as an adapter drop).
+- PC checks that need no board access: `netstat -s -p udp`,
+  `Get-NetAdapterStatistics`, `Get-WinEvent` (System, TerminalServices-*,
+  Winlogon, TaskScheduler) around the error times;
+  `CANape/UZ_XCP/WriteWindow.log` keeps every CANape message with
+  microsecond stamps.
+
 ## 2026-11-30: no printf and malloc of the C library on the R5; library audit
 
 The user asked for it after the JavaScope-build fix had shown newlib's

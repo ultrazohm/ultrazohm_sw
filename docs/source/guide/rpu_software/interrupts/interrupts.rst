@@ -33,6 +33,10 @@ Four defines in ``uz_global_configuration.h`` control how the **ISR** and the **
     #define ADC_TRIGGER_DELAY_IN_US                 0.0f
 
 
+.. note::
+   ``ISR_Control`` must leave time for the main loop in every control period, because the main loop serves the STOP button, the GUI and the state machine.
+   The :ref:`realtime_monitor` measures the run time of ``ISR_Control`` and the time left for the main loop, and enters the error state (outputs off) if ``ISR_Control`` overruns its period or starves the main loop.
+
 .. csv-table:: PWM trigger sources for ``INTERRUPT_ISR_SOURCE_USER_CHOICE``
    :header: "#","Define name", "Interrupt trigger"
    :widths: 10,20, 20

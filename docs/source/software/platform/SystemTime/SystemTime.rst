@@ -29,6 +29,9 @@ Usage
 
 .. warning:: The getter functions, e.g., ``uz_SystemTime_GetUptimeInMs()``, return the system time that was read out at the last call to ``uz_SystemTime_ISR_Tic()``! This is intended behavior to have the system time aligned with the start of the ISR.
 
+.. note:: ``uz_SystemTime_ISR_Tic()`` and ``uz_SystemTime_ISR_Toc()`` also call the hooks of the :ref:`realtime_monitor`, so every ``isr.c`` that calls them is monitored.
+   The measured execution time covers ``ISR_Control`` between the two calls; the interrupt entry and exit of the BSP are not included.
+
 Example
 -------
 

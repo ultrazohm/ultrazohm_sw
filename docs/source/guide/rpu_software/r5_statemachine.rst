@@ -53,7 +53,16 @@ The effective state machine inputs are updated in every ``ultrazohm_state_machin
 
 JavaScope requests are latched by the setter functions and consumed (cleared) once per ``ultrazohm_state_machine_step``.
 A stop input takes priority: any pending enable requests are discarded in the same step that stop is active.
-The input ``Error`` is only set from software functions.
+The input ``Error`` is only set from software:
+
+- ``ultrazohm_state_machine_set_error(true)``: the assertion callback (see :ref:`assertions`) and ``My_Button_1`` in ``ipc_ARM.c``.
+  It runs one state machine step in the caller's context, so it is not safe inside ``ISR_Control``.
+- ``ultrazohm_state_machine_request_error(code)``: safe from any context, including ``ISR_Control``.
+  It switches the FPGA outputs off at once, makes ``ultrazohm_state_machine_get_state()`` report the error state immediately (so the ISR skips the user control code from the next cycle on), and the main loop completes the transition at its next step.
+  The :ref:`realtime_monitor` uses it; user code can use it for its own errors (overcurrent, overspeed, ...).
+
+Every error carries an error code (``uz_error_code.h``, see :ref:`error_codes`) that JavaScope shows in the ``error code`` field.
+The code stays readable after STOP until ``Error Reset`` clears it.
 
 The different states are indicated by the status of the LEDs on the front panel.
 The main difference between the states is that no output signals are routed through the CPLD (*gate signals* are off) if the system is not in the state *Running* or *Control*.
@@ -86,6 +95,12 @@ Software reference
 .. doxygenfunction:: ultrazohm_state_machine_set_stop
 
 .. doxygenfunction:: ultrazohm_state_machine_set_error
+
+.. doxygenfunction:: ultrazohm_state_machine_request_error
+
+.. doxygenfunction:: ultrazohm_state_machine_get_error_code
+
+.. doxygenfunction:: ultrazohm_state_machine_clear_error_code
 
 .. doxygenfunction:: ultrazohm_state_machine_get_enable_system
 

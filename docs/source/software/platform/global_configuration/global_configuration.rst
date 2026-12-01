@@ -46,3 +46,11 @@ The following defines in ``uz_global_configuration.h`` are commonly adjusted tog
      - Sets the initial deadtime of the 2-level interlock/deadtime blocks. See :ref:`uz_interlockDeadtime2L`.
    * - ``UZ_PWM_MINIMUM_PULSE_WIDTH_IN_US``
      - Sets the initial minimum pulse width used by the 2-level PWM driver. See :ref:`uz_pwm_ss_2l`.
+   * - ``UZ_REALTIME_MONITOR_ENABLE``
+     - Switches the real-time monitor on (``1``, default) or off. See :ref:`realtime_monitor`.
+   * - ``UZ_REALTIME_MONITOR_MAIN_LOOP_TIMEOUT_MS``
+     - Time without a main-loop iteration after which the monitor enters the error state. See :ref:`realtime_monitor`.
+   * - ``UZ_REALTIME_MONITOR_OVERRUN_TRIP_COUNT``
+     - Consecutive ``ISR_Control`` overruns after which the monitor enters the error state. See :ref:`realtime_monitor`.
+   * - ``UZ_REALTIME_MONITOR_ISR_MISSING_MS``
+     - Time without a control interrupt (outputs on) after which the monitor enters the error state. See :ref:`realtime_monitor`.

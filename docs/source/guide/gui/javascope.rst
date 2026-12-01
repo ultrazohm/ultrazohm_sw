@@ -224,12 +224,14 @@ The ``Control`` tab is the main interface for state-machine control, user inputs
    The more values are displayed, the longer it takes until they are updated.
 #. ``Error Reset`` and the ``error code`` field provide fault handling.
 
-   a. The behavior of ``Error Reset`` must also be programmed in ``ipc_ARM.c``.
-   b. To send error codes to the GUI for display in the ``error code`` field, use the ``SlowData`` variable ``JSSD_FLOAT_Error_Code``.
+   a. The ``error code`` field shows the last error code of the platform (``JSSD_FLOAT_Error_Code``, see :ref:`error_codes`), as a decimal number.
+      The :ref:`realtime_monitor` and the assertion callback set it; user code sets its own with ``ultrazohm_state_machine_request_error()``.
+   b. ``Error Reset`` clears that code (``ultrazohm_state_machine_clear_error_code()`` in ``ipc_ARM.c``).
+      It does not leave the error state, use ``Stop`` for that.
 
    .. warning::
-      Error detection and handling have to be implemented by the user.
-      The GUI just provides an interface.
+      Error detection for the application (overcurrent, overspeed, ...) has to be implemented by the user.
+      The platform only detects real-time violations and assertions.
 
 
 Vitis-side user C-code integration is unchanged: ``send_field_x`` values, ``receive_field_x`` mappings, error-code handling, button labels, and the eight ``my buttons`` are configured in ``javascope.h`` and ``javascope.c``.

@@ -21,6 +21,7 @@
 #include "task.h"
 #include "xparameters.h" /* XPAR_CPU_CORTEXA53_0_TIMESTAMP_CLK_FREQ */
 #include "uz_xcp_ocm.h"  /* UZ_XCP_GATEWAY_DIAG_PROFILE_* */
+#include "../../uz/uz_HAL.h"
 
 /* Time base: the system counter CNTPCT_EL0 (33.3 MHz here, 30 ns). */
 #define UZ_XCP_GATEWAY_PROFILE_HZ ((uint64_t)XPAR_CPU_CORTEXA53_0_TIMESTAMP_CLK_FREQ)
@@ -111,16 +112,17 @@ void uz_xcp_gateway_profile_add_sendto(uint64_t start_ticks, bool sent, uint32_t
 
 void uz_xcp_gateway_profile_publish(volatile uint32_t *mirror)
 {
+    uz_assert_not_NULL(mirror);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_NOW_US] = uz_xcp_gateway_profile_ticks_to_us(uz_xcp_gateway_profile_now());
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_IDLE_US] = uz_xcp_gateway_profile_ticks_to_us(profile.idle_ticks);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_US] = uz_xcp_gateway_profile_ticks_to_us(profile.ipi_ticks);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_MAX_US] = uz_xcp_gateway_profile_ticks_to_us(profile.ipi_max.last);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_DRAIN_US] = uz_xcp_gateway_profile_ticks_to_us(profile.drain_ticks);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_ENQUEUE_US] = uz_xcp_gateway_profile_ticks_to_us(profile.enqueue_ticks);
-    mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_SEGMENTS] = profile.segments;
+    mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_SEGMENT_COUNT] = profile.segments;
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_TX_US] = uz_xcp_gateway_profile_ticks_to_us(profile.tx_ticks);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_US] = uz_xcp_gateway_profile_ticks_to_us(profile.sendto_ticks);
-    mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_CALLS] = profile.sendto_calls;
+    mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_CALL_COUNT] = profile.sendto_calls;
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_TX_KIB] = (uint32_t)(profile.tx_bytes >> 10U);
     mirror[UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_MAX_US] = uz_xcp_gateway_profile_ticks_to_us(profile.sendto_max.last);
 }

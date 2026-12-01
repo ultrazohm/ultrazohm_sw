@@ -29,47 +29,10 @@ typedef struct
     size_t length; /* of the complete text, also beyond size */
 } uz_xcp_snprintf_text_t;
 
-static void uz_xcp_snprintf_put(uz_xcp_snprintf_text_t *text, char c)
-{
-    if ((text->length + 1U) < text->size) {
-        text->dest[text->length] = c;
-    }
-    text->length++;
-}
-
-static void uz_xcp_snprintf_put_string(uz_xcp_snprintf_text_t *text, const char *string)
-{
-    const char *const shown = (string != NULL) ? string : "(null)";
-    for (size_t i = 0U; shown[i] != '\0'; i++) {
-        uz_xcp_snprintf_put(text, shown[i]);
-    }
-}
-
-static void uz_xcp_snprintf_put_unsigned(uz_xcp_snprintf_text_t *text, uint32_t value)
-{
-    char digits[UZ_XCP_SNPRINTF_MAX_DIGITS];
-    uint32_t count = 0U;
-    uint32_t rest = value;
-    do {
-        digits[count] = (char)((uint32_t)'0' + (rest % 10U));
-        count++;
-        rest = rest / 10U;
-    } while (rest != 0U);
-    while (count > 0U) {
-        count--;
-        uz_xcp_snprintf_put(text, digits[count]);
-    }
-}
-
-static void uz_xcp_snprintf_put_signed(uz_xcp_snprintf_text_t *text, int32_t value)
-{
-    if (value < 0) {
-        uz_xcp_snprintf_put(text, '-');
-        uz_xcp_snprintf_put_unsigned(text, 0U - (uint32_t)value);
-    } else {
-        uz_xcp_snprintf_put_unsigned(text, (uint32_t)value);
-    }
-}
+static void uz_xcp_snprintf_put(uz_xcp_snprintf_text_t *text, char character);
+static void uz_xcp_snprintf_put_string(uz_xcp_snprintf_text_t *text, const char *string);
+static void uz_xcp_snprintf_put_unsigned(uz_xcp_snprintf_text_t *text, uint32_t value);
+static void uz_xcp_snprintf_put_signed(uz_xcp_snprintf_text_t *text, int32_t value);
 
 // cppcheck-suppress misra-c2012-17.1 //. variadic like the snprintf() it replaces, the engine calls it through SNPRINTF
 int uz_xcp_snprintf(char *dest, size_t size, const char *format, ...)
@@ -81,27 +44,86 @@ int uz_xcp_snprintf(char *dest, size_t size, const char *format, ...)
     va_list args;
     va_start(args, format);
     size_t i = 0U;
-    while (format[i] != '\0') {
+    while (format[i] != '\0')
+    {
         const char conversion = (format[i] == '%') ? format[i + 1U] : '\0';
-        if (conversion == 's') {
+        if (conversion == 's')
+        {
             uz_xcp_snprintf_put_string(&text, va_arg(args, const char *));
             i += 2U;
-        } else if (conversion == 'u') {
+        }
+        else if (conversion == 'u')
+        {
             uz_xcp_snprintf_put_unsigned(&text, (uint32_t)va_arg(args, unsigned int));
             i += 2U;
-        } else if (conversion == 'd') {
+        }
+        else if (conversion == 'd')
+        {
             uz_xcp_snprintf_put_signed(&text, (int32_t)va_arg(args, int));
             i += 2U;
-        } else if (conversion == '%') {
+        }
+        else if (conversion == '%')
+        {
             uz_xcp_snprintf_put(&text, '%');
             i += 2U;
-        } else {
+        }
+        else
+        {
             uz_xcp_snprintf_put(&text, format[i]);
             i++;
         }
     }
     va_end(args);
     dest[(text.length < size) ? text.length : (size - 1U)] = '\0';
-    return (int)text.length;
+    return ((int)text.length);
+}
+
+static void uz_xcp_snprintf_put(uz_xcp_snprintf_text_t *text, char character)
+{
+    if ((text->length + 1U) < text->size)
+    {
+        text->dest[text->length] = character;
+    }
+    text->length++;
+}
+
+static void uz_xcp_snprintf_put_string(uz_xcp_snprintf_text_t *text, const char *string)
+{
+    const char *const shown = (string != NULL) ? string : "(null)";
+    for (size_t i = 0U; shown[i] != '\0'; i++)
+    {
+        uz_xcp_snprintf_put(text, shown[i]);
+    }
+}
+
+static void uz_xcp_snprintf_put_unsigned(uz_xcp_snprintf_text_t *text, uint32_t value)
+{
+    char digits[UZ_XCP_SNPRINTF_MAX_DIGITS] = {0};
+    uint32_t count = 0U;
+    uint32_t rest = value;
+    do
+    {
+        digits[count] = (char)((uint32_t)'0' + (rest % 10U));
+        count++;
+        rest = rest / 10U;
+    } while (rest != 0U);
+    while (count > 0U)
+    {
+        count--;
+        uz_xcp_snprintf_put(text, digits[count]);
+    }
+}
+
+static void uz_xcp_snprintf_put_signed(uz_xcp_snprintf_text_t *text, int32_t value)
+{
+    if (value < 0)
+    {
+        uz_xcp_snprintf_put(text, '-');
+        uz_xcp_snprintf_put_unsigned(text, 0U - (uint32_t)value);
+    }
+    else
+    {
+        uz_xcp_snprintf_put_unsigned(text, (uint32_t)value);
+    }
 }
 #endif /* UZ_XCP_ENABLE */

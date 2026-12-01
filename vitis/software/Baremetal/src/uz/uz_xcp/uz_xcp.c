@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "uz_xcp_daq.h"
+#include "uz_xcp_engine_hooks.h"
 #include "uz_xcp_memory.h"
 #include "uz_xcp_platform.h"
 #include "uz_xcp_profile.h"
@@ -26,7 +27,6 @@
 #include "uz_xcp_ocm.h"
 #include "../uz_HAL.h"
 #include "../uz_SystemTime/uz_SystemTime.h"
-#include "../../include/isr.h" /* UZ_PWM_FREQUENCY, Interrupt_ISR_freq_factor */
 #include "../../include/isr_diag.h"
 #include "../../third_party/xcplite/xcplite.h"
 
@@ -49,12 +49,11 @@
 #define UZ_XCP_OCM_END 0x100000000ULL
 
 /* DAQ budget: an XCP master can ask for more DAQ than the R5 can sample in the
- * control ISR. At 40 kHz the main loop starved from ~2800 B per cycle, and at
- * 3125 B the STOP command never ran (sweep 2026-11-27). The default, 50 MB/s
- * (400 Mbit/s) spread over the control cycles, is 1250 B per cycle at 40 kHz
- * and 5000 B at 10 kHz: about 5 us of the 25 us at 40 kHz (~1.5 us per cycle +
- * ~0.5 us per further ODT + ~2.2 us per KB), and inside what the A53 carried
- * without loss (1350 B per cycle at 40 kHz). */
+ * control ISR; from about 2800 B per cycle at 40 kHz the main loop starves and
+ * no command gets through any more. The default, 50 MB/s (400 Mbit/s) spread
+ * over the control cycles, is 1250 B per cycle at 40 kHz and 5000 B at 10 kHz:
+ * about 5 us of the 25 us at 40 kHz, and inside what the A53 carries without
+ * loss (docs: XCP performance). */
 #ifndef UZ_XCP_DAQ_BUDGET_BYTES_PER_S
 #define UZ_XCP_DAQ_BUDGET_BYTES_PER_S 50000000U
 #endif
@@ -96,7 +95,6 @@ typedef struct
 
 static uz_xcp_t self = {0};
 
-static uint32_t uz_xcp_get_isr_frequency_Hz(void);
 static void uz_xcp_init_memory_gate(void);
 static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz);
 static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks);
@@ -106,10 +104,11 @@ static bool uz_xcp_connect(uint8_t mode);
 static uint8_t uz_xcp_start_daq(void);
 static void uz_xcp_stop_daq(void);
 
-void uz_xcp_init(void)
+void uz_xcp_init(float control_isr_period_s)
 {
     uz_assert_false(self.is_ready);
-    const uint32_t isr_frequency_Hz = uz_xcp_get_isr_frequency_Hz();
+    uz_assert(control_isr_period_s > 0.0f);
+    const uint32_t isr_frequency_Hz = (uint32_t)lroundf(1.0f / control_isr_period_s);
     uz_assert(isr_frequency_Hz > 0U);
     self.isr_period_us = 1000000U / isr_frequency_Hz;
     uz_xcp_daq_budget_bytes = UZ_XCP_DAQ_BUDGET_BYTES_PER_S / isr_frequency_Hz;
@@ -132,41 +131,35 @@ void uz_xcp_init(void)
 
 void uz_xcp_trigger_daq_events(void)
 {
-    if (self.is_ready)
-    {
-        uz_xcp_profile_daq_cycle_t profile = {0};
-        uz_xcp_profile_begin_daq_cycle(&profile);
-        uz_xcp_control_cycle_count++;
-        /* Every sample of this cycle carries the cycle's start, the timer value
-         * uz_SystemTime_ISR_Tic() latched at ISR entry (the DAQ clock). */
-        uz_xcp_sample_daq_events(uz_SystemTime_GetIsrStartTicks());
-        uz_xcp_profile_mark_sampled(&profile);
-        uz_xcp_transport_daq_cycle_t transport_cycle = {0};
-        uz_xcp_transport_end_daq_cycle(&transport_cycle);
-        uz_xcp_profile_end_daq_cycle(&profile, &transport_cycle);
-    }
+    uz_assert(self.is_ready);
+    uz_xcp_profile_daq_cycle_t profile = {0};
+    uz_xcp_profile_begin_daq_cycle(&profile);
+    uz_xcp_control_cycle_count++;
+    /* Every sample of this cycle carries the cycle's start, the timer value
+     * uz_SystemTime_ISR_Tic() latched at ISR entry (the DAQ clock). */
+    uz_xcp_sample_daq_events(uz_SystemTime_GetIsrStartTicks());
+    uz_xcp_profile_mark_sampled(&profile);
+    uz_xcp_transport_daq_cycle_t transport_cycle = {0};
+    uz_xcp_transport_end_daq_cycle(&transport_cycle);
+    uz_xcp_profile_end_daq_cycle(&profile, &transport_cycle);
 }
 
 void uz_xcp_process_commands(void)
 {
-    if (self.is_ready)
+    uz_assert(self.is_ready);
+    uz_xcp_update_main_loop_health();
+    const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
+    const uint32_t executed = uz_xcp_transport_execute_commands();
+    if (executed != 0U)
     {
-        uz_xcp_update_main_loop_health();
-        const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
-        const uint32_t executed = uz_xcp_transport_execute_commands();
-        if (executed != 0U)
-        {
-            uz_xcp_profile_add_commands(start_cycles, executed);
-        }
+        uz_xcp_profile_add_commands(start_cycles, executed);
     }
 }
 
 /*----------------------------------------------------------------------------
- * Engine hooks (xcplib_r5_cfg.h)
+ * Engine hooks (uz_xcp_engine_hooks.h)
  *--------------------------------------------------------------------------*/
 
-/* XCP_MTA_WRITE_CHECK: every DOWNLOAD / SHORT_DOWNLOAD, after the read check
- * has accepted the address. */
 uint8_t uz_xcp_check_write(uint32_t address, uint8_t size)
 {
 #if UZ_XCP_READ_ONLY
@@ -185,8 +178,6 @@ uint8_t uz_xcp_check_write(uint32_t address, uint8_t size)
     return (result);
 }
 
-/* XCP_DAQ_START_CHECK: before DAQ starts, refuse what the worst control cycle
- * could not carry. */
 uint8_t uz_xcp_check_daq_start(void)
 {
     uz_xcp_daq_load_t load = {.control_cycle_bytes = XcpGetDaqEventLoad(self.control_event, NULL)};
@@ -208,12 +199,6 @@ uint8_t uz_xcp_check_daq_start(void)
 /*----------------------------------------------------------------------------
  * Internal
  *--------------------------------------------------------------------------*/
-
-/* Same expression as Global_Data.av.isr_samplerate_s in main.c. */
-static uint32_t uz_xcp_get_isr_frequency_Hz(void)
-{
-    return ((uint32_t)((UZ_PWM_FREQUENCY * Interrupt_ISR_freq_factor) / INTERRUPT_ADC_TO_ISR_RATIO_USER_CHOICE));
-}
 
 static void uz_xcp_init_memory_gate(void)
 {
@@ -285,7 +270,7 @@ static void uz_xcp_update_main_loop_health(void)
     if (isr_count != self.last_isr_count)
     {
         // cppcheck-suppress misra-c2012-11.6 //. the gateway counters are at a fixed OCM address
-        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_BASE, 8U + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_COUNT));
+        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_BASE, 8U + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT));
     }
     self.last_isr_count = isr_count;
     self.main_loop_seen = true; /* the boot-to-first-call gap is not a loop-health signal */

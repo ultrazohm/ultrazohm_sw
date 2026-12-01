@@ -26,7 +26,7 @@ typedef struct
     uint32_t milliseconds;
 } uz_xcp_daq_slice_t;
 
-/* Ported from the hedrive project (names as in the CANape project). */
+/* The names are the EVENT names of the A2L (CANape/UZ_XCP/uz.A2L, gen_a2l.py). */
 static const uz_xcp_daq_slice_t slices[UZ_XCP_DAQ_SLICE_COUNT] = {
     {.name = "daq_1ms", .period_ns = 1000000U, .milliseconds = 1U},
     {.name = "daq_10ms", .period_ns = 10000000U, .milliseconds = 10U},

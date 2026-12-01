@@ -16,6 +16,7 @@
 #include "uz_xcp_memory.h"
 #include "uz_logging_path.h"
 #if UZ_XCP_ENABLE
+#include <stddef.h>
 #include <string.h>
 #include "../uz_HAL.h"
 
@@ -53,6 +54,8 @@ bool uz_xcp_memory_is_writable(uint32_t address, uint32_t bytes)
 
 void uz_xcp_memory_write64(uint8_t *destination, const uint8_t *source)
 {
+    uz_assert_not_NULL(destination);
+    uz_assert_not_NULL(source);
     const uint32_t saved_cpsr = uz_xcp_memory_mask_interrupts();
     (void)memcpy(destination, source, 8U); /* LDRD/STRD would fault on unaligned pointers */
     uz_xcp_memory_restore_interrupts(saved_cpsr);

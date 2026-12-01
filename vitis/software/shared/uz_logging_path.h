@@ -7,8 +7,8 @@
  *
  *   UZ_LOGGING_PATH_JAVASCOPE  JavaScope: R5 JavaScope_update() -> OCM -> A53
  *                              TCP server -> JavaScope GUI
- *   UZ_LOGGING_PATH_XCP        XCP ("Option Z"): XCPlite engine on the R5 ->
- *                              OCM -> A53 UDP gateway -> CANape / xcp_poll.py
+ *   UZ_LOGGING_PATH_XCP        XCP: XCPlite engine on the R5 -> OCM -> A53 UDP
+ *                              gateway -> XCP master (CANape, xcp_poll.py)
  *
  * Change UZ_LOGGING_PATH below, then rebuild and flash BOTH applications.
  * The R5 publishes its setting in the OCM at boot (APU_RPU_shared.h); the A53

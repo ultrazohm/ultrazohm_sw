@@ -104,7 +104,7 @@ uint64_t uz_SystemTime_GetInterruptCounter() {
 	return (timingR5.interrupt_counter);
 }
 
-uint64_t uz_SystemTime_GetIsrStartTicks() {
+uint64_t uz_SystemTime_GetIsrStartTicks(void) {
 	uz_assert(timingR5.IsReady);
 	return (timingR5.timestamp_ISR_start);
 }

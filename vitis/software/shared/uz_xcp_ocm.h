@@ -126,43 +126,43 @@
  */
 typedef enum
 {
-    UZ_XCP_GATEWAY_DIAG_RING_RESYNCS = 0, /**< DAQ/response ring: corrupt data skipped   */
-    UZ_XCP_GATEWAY_DIAG_DAQ_LEVEL_MAX,    /**< fullest DAQ ring seen at a drain, bytes   */
-    UZ_XCP_GATEWAY_DIAG_CMD_DROPPED,      /**< command ring full: datagram lost          */
-    UZ_XCP_GATEWAY_DIAG_DRAIN_CAPPED,     /**< per-IPI drain limit hit (rest later)      */
-    UZ_XCP_GATEWAY_DIAG_TXQ_DROPPED,      /**< DAQ queue full: segment dropped           */
-    UZ_XCP_GATEWAY_DIAG_CTOQ_DROPPED,     /**< response queue full: frame dropped        */
-    UZ_XCP_GATEWAY_DIAG_CMD_RECORDS,      /**< command datagrams handed to the R5        */
-    UZ_XCP_GATEWAY_DIAG_DAQ_RECORDS,      /**< DTOs taken from the DAQ ring              */
-    UZ_XCP_GATEWAY_DIAG_TX_MALFORMED,     /**< frame walk failed on transmit             */
-    UZ_XCP_GATEWAY_DIAG_RX_MALFORMED,     /**< frame walk failed on receive              */
-    UZ_XCP_GATEWAY_DIAG_SENDTO_ERRORS,    /**< transient lwip_sendto failures            */
-    UZ_XCP_GATEWAY_DIAG_SENDTO_DROPPED,   /**< datagram dropped after the retries        */
-    UZ_XCP_GATEWAY_DIAG_IPI_COUNT,        /**< IPIs handled (A53 liveness)               */
-    UZ_XCP_GATEWAY_DIAG_TXQ_LEVEL,        /**< DAQ queue fill (gauge)                    */
-    UZ_XCP_GATEWAY_DIAG_MASTER_LOST,      /**< sessions closed by the gateway            */
+    UZ_XCP_GATEWAY_DIAG_RING_RESYNC_COUNT = 0,        /**< DAQ/response ring: corrupt data skipped   */
+    UZ_XCP_GATEWAY_DIAG_DAQ_LEVEL_MAX_BYTES,          /**< fullest DAQ ring seen at a drain          */
+    UZ_XCP_GATEWAY_DIAG_COMMAND_DROPPED_COUNT,        /**< command ring full: datagram lost          */
+    UZ_XCP_GATEWAY_DIAG_DRAIN_CAPPED_COUNT,           /**< per-IPI drain limit hit (rest later)      */
+    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_COUNT,      /**< DAQ queue full: segment dropped           */
+    UZ_XCP_GATEWAY_DIAG_RESPONSE_QUEUE_DROPPED_COUNT, /**< response queue full: response dropped     */
+    UZ_XCP_GATEWAY_DIAG_COMMAND_COUNT,                /**< command datagrams handed to the R5        */
+    UZ_XCP_GATEWAY_DIAG_DTO_COUNT,                    /**< DTOs taken from the DAQ ring              */
+    UZ_XCP_GATEWAY_DIAG_TX_MALFORMED_COUNT,           /**< frame walk failed on transmit             */
+    UZ_XCP_GATEWAY_DIAG_RX_MALFORMED_COUNT,           /**< frame walk failed on receive              */
+    UZ_XCP_GATEWAY_DIAG_SENDTO_ERROR_COUNT,           /**< transient lwip_sendto failures            */
+    UZ_XCP_GATEWAY_DIAG_SENDTO_DROPPED_COUNT,         /**< datagram dropped after the retries        */
+    UZ_XCP_GATEWAY_DIAG_IPI_COUNT,                    /**< IPIs handled (A53 liveness)               */
+    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_LEVEL,              /**< DAQ queue fill (gauge)                    */
+    UZ_XCP_GATEWAY_DIAG_MASTER_LOST_COUNT,            /**< sessions closed by the gateway            */
     /* A53 time profile (UZ_XCP_GATEWAY_PROFILE; 0 when off): microsecond sums of
      * the A53 system counter that wrap after ~71 min, so the master uses
      * differences over a run. Read by tools/xcp_test/xcp_poll.py --stress only,
      * not part of the A2L. */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_NOW_US,        /**< A53 time base                      */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_IDLE_US,       /**< CPU time left to the idle probe    */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_US,        /**< in the IPI handler                 */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_MAX_US,    /**< longest IPI handler, last second   */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_DRAIN_US,      /**< DAQ ring -> segments copy          */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_ENQUEUE_US,    /**< segments -> queue (FromISR copies) */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SEGMENTS,      /**< segments queued (count)            */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_TX_US,         /**< transmit task: batching + sendto   */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_US,     /**< inside lwip_sendto                 */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_CALLS,  /**< lwip_sendto calls (count)          */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_TX_KIB,        /**< datagram bytes handed to lwIP, KiB */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_MAX_US, /**< longest sendto, last second        */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_NOW_US,            /**< A53 time base                      */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_IDLE_US,           /**< CPU time left to the idle probe    */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_US,            /**< in the IPI handler                 */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_MAX_US,        /**< longest IPI handler, last second   */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_DRAIN_US,          /**< DAQ ring -> segments copy          */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_ENQUEUE_US,        /**< segments -> queue (FromISR copies) */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_SEGMENT_COUNT,     /**< segments queued                    */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_TX_US,             /**< transmit task: batching + sendto   */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_US,         /**< inside lwip_sendto                 */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_CALL_COUNT, /**< lwip_sendto calls                  */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_TX_KIB,            /**< datagram bytes handed to lwIP, KiB */
+    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_MAX_US,     /**< longest sendto, last second        */
     /* Counters appended after the profile (append only). */
-    UZ_XCP_GATEWAY_DIAG_TXQ_DROPPED_DTOS, /**< DTOs in the dropped DAQ segments */
-    UZ_XCP_GATEWAY_DIAG_COUNT
+    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT, /**< DTOs in the dropped DAQ segments */
+    UZ_XCP_GATEWAY_DIAG_SLOT_COUNT
 } uz_xcp_gateway_diag_slot_t;
 
-_Static_assert((UZ_XCP_OCM_GATEWAY_DIAG_ADDR + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_COUNT)) <= UZ_XCP_OCM_DAQ_PRODUCER_LINE_ADDR,
+_Static_assert((UZ_XCP_OCM_GATEWAY_DIAG_ADDR + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT)) <= UZ_XCP_OCM_DAQ_PRODUCER_LINE_ADDR,
                "uz_xcp_ocm.h: the gateway counters overlap the ring position lines");
 
 /*----------------------------------------------------------------------------
@@ -170,21 +170,23 @@ _Static_assert((UZ_XCP_OCM_GATEWAY_DIAG_ADDR + (4U * (uint32_t)UZ_XCP_GATEWAY_DI
  *--------------------------------------------------------------------------*/
 
 /**
- * @brief The rings as one core sees them (local state of that core).
+ * @brief The rings as one core sees them (ring objects of that core).
  */
 typedef struct
 {
-    uz_ocmRing_t daq;      /**< R5 control ISR -> A53 */
-    uz_ocmRing_t response; /**< R5 main loop -> A53   */
-    uz_ocmRing_t command;  /**< A53 -> R5 main loop   */
+    uz_ocmRing_t *daq;      /**< R5 control ISR -> A53 */
+    uz_ocmRing_t *response; /**< R5 main loop -> A53   */
+    uz_ocmRing_t *command;  /**< A53 -> R5 main loop   */
 } uz_xcp_rings_t;
 
 /**
- * @brief Describes the three rings at their OCM addresses. No shared memory is
- * touched; each core then initialises its side of every ring.
+ * @brief Creates the ring objects of the calling core for the three rings at
+ * their OCM addresses. No shared memory is touched; each core then starts its
+ * side of every ring (uz_ocmRing_start_producer(), uz_ocmRing_start_consumer()).
+ * Call once.
  *
- * @param rings Local ring state of the calling core
+ * @return The three rings
  */
-void uz_xcp_ocm_setup_rings(uz_xcp_rings_t *rings);
+uz_xcp_rings_t uz_xcp_ocm_init_rings(void);
 
 #endif /* UZ_XCP_OCM_H */

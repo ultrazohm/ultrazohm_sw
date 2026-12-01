@@ -31,33 +31,34 @@
 #include "uz_xcp_transport.h"
 
 /**
- * @brief Layout of uz_xcp_profile, version 3, 88 bytes, little endian. *_cyc are
- * R5 CPU cycles (cpu_hz per second), isr_ns_all comes from uz_SystemTime. All
- * values count from the last reset: the master writes 1 to reset, the next
- * control cycle clears everything. tools/xcp_test/xcp_poll.py (PROF_FMT)
- * reads this layout: keep both in sync.
+ * @brief Layout of uz_xcp_profile, version 3, 88 bytes, little endian.
+ * *_cpu_cycles are R5 CPU cycles (cpu_frequency_Hz per second), isr_time_ns
+ * comes from uz_SystemTime. All values count from the last reset: the master
+ * writes 1 to reset, the next control cycle clears everything.
+ * tools/xcp_test/xcp_poll.py (PROF_FMT, PROF_FIELDS) reads this layout: keep
+ * both in sync.
  */
 typedef struct
 {
-    uint32_t version;         /**<  0  3                                          */
-    uint32_t cpu_hz;          /**<  4  R5 clock                                   */
-    uint32_t reset;           /**<  8  write 1 to clear                           */
-    uint32_t event_calls;     /**< 12  DAQ cycles = control cycles                */
-    uint32_t event_cyc_max;   /**< 16  longest DAQ cycle                          */
-    uint32_t publish_cyc_max; /**< 20  longest publish of one cycle's DTOs        */
-    uint32_t ipis;            /**< 24  DAQ notifications from the control ISR     */
-    uint32_t commands;        /**< 28  commands executed                          */
-    uint64_t elapsed_cyc;     /**< 32  wall time covered                          */
-    uint64_t event_cyc;       /**< 40  cycles in the DAQ cycle, the XCP part of the ISR */
-    uint64_t sample_cyc;      /**< 48  of it: the DAQ events, DTOs into the ring  */
-    uint64_t publish_cyc;     /**< 56  of it: cache clean + write position        */
-    uint64_t daq_bytes;       /**< 64  bytes published into the DAQ ring          */
-    uint64_t isr_ns_all;      /**< 72  all control-ISR time                       */
-    uint64_t cmd_cyc;         /**< 80  main loop: command execution, wall         */
+    uint32_t version;                  /**<  0  3                                              */
+    uint32_t cpu_frequency_Hz;         /**<  4  R5 clock                                       */
+    uint32_t reset;                    /**<  8  write 1 to clear                               */
+    uint32_t daq_cycle_count;          /**< 12  DAQ cycles = control cycles                    */
+    uint32_t daq_cycle_cpu_cycles_max; /**< 16  longest DAQ cycle                              */
+    uint32_t publish_cpu_cycles_max;   /**< 20  longest publish of one cycle's DTOs            */
+    uint32_t daq_notification_count;   /**< 24  DAQ notifications (IPIs) from the control ISR  */
+    uint32_t command_count;            /**< 28  commands executed                              */
+    uint64_t elapsed_cpu_cycles;       /**< 32  wall time covered                              */
+    uint64_t daq_cycle_cpu_cycles;     /**< 40  time in the DAQ cycle, the XCP part of the ISR */
+    uint64_t sample_cpu_cycles;        /**< 48  of it: the DAQ events, DTOs into the ring      */
+    uint64_t publish_cpu_cycles;       /**< 56  of it: cache clean + write position            */
+    uint64_t daq_bytes;                /**< 64  bytes published into the DAQ ring              */
+    uint64_t isr_time_ns;              /**< 72  all control-ISR time                           */
+    uint64_t command_cpu_cycles;       /**< 80  main loop: command execution, wall             */
 } uz_xcp_profile_t;
 
 _Static_assert(sizeof(uz_xcp_profile_t) == 88U, "uz_xcp_profile_t layout changed (xcp_poll.py PROF_FMT)");
-_Static_assert(__builtin_offsetof(uz_xcp_profile_t, elapsed_cyc) == 32U, "uz_xcp_profile_t layout changed (xcp_poll.py PROF_FMT)");
+_Static_assert(__builtin_offsetof(uz_xcp_profile_t, elapsed_cpu_cycles) == 32U, "uz_xcp_profile_t layout changed (xcp_poll.py PROF_FMT)");
 
 /**
  * @brief Time stamps of one DAQ cycle (control ISR).

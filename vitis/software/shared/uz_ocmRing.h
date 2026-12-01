@@ -21,11 +21,9 @@
  * @brief Ring buffer of variable-length records in memory that the R5 and the
  * A53 share (OCM). One producer core, one consumer core, no locks.
  *
- * Both applications compile uz_ocmRing.c (shared folder). All fields of
- * uz_ocmRing_t are private: use the functions below.
- *
- * Each core keeps its own uz_ocmRing_t (local state) that points at the shared
- * parts:
+ * Both applications compile uz_ocmRing.c (shared folder). Each core creates
+ * its own object for a ring (uz_ocmRing_init()), which holds the local state
+ * of that core and points at the shared parts:
  *  - the record area, written by the producer only,
  *  - the producer line (one cache line): write position, written by the producer only,
  *  - the consumer line (one cache line): read position, written by the consumer only.
@@ -42,8 +40,10 @@
  * would make the write position reach the read position (equal positions
  * mean empty).
  *
- * Producer: uz_ocmRing_reserve() -> write payload -> ... -> uz_ocmRing_publish().
- * Consumer: uz_ocmRing_poll() -> uz_ocmRing_read_next() ... -> uz_ocmRing_release().
+ * Producer: uz_ocmRing_start_producer(), then uz_ocmRing_reserve() -> write
+ * payload -> ... -> uz_ocmRing_publish().
+ * Consumer: uz_ocmRing_start_consumer(), then uz_ocmRing_poll() ->
+ * uz_ocmRing_read_next() ... -> uz_ocmRing_release().
  *
  * Start-up: each side starts with its own position equal to the other side's
  * position, i.e. with an empty ring, whichever core comes first. A position
@@ -53,12 +53,29 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/**
+ * @brief Number of rings one application can create (static allocation): the
+ * three rings of the XCP exchange (uz_xcp_ocm.h). It is set here and not in
+ * uz_global_configuration.h, because the A53 application compiles this module
+ * as well.
+ */
+#ifdef TEST
+#define UZ_OCMRING_MAX_INSTANCES 256U
+#else
+#define UZ_OCMRING_MAX_INSTANCES 3U
+#endif
+
 /** Size of one shared position line: the A53 cache line (the R5 uses 32 bytes). */
 #define UZ_OCMRING_LINE_BYTES 64U
 /** Size of the record header {uint16 payload bytes, uint16 aux}. */
 #define UZ_OCMRING_HEADER_BYTES 4U
 /** Payload length in the header of a wrap marker. */
 #define UZ_OCMRING_WRAP_MARKER 0xFFFFU
+
+/**
+ * @brief Object of one core for one ring (local state of that core).
+ */
+typedef struct uz_ocmRing_t uz_ocmRing_t;
 
 /**
  * @brief One shared position line. Only position is part of the protocol;
@@ -76,29 +93,13 @@ typedef struct
  */
 typedef struct
 {
-    uint8_t *records;                 /**< shared record area, 4-byte aligned            */
-    uint32_t size_bytes;              /**< size of the record area, multiple of 4        */
-    uint32_t max_payload_bytes;       /**< largest payload of one record, at most 0xFFFE */
-    uz_ocmRing_line_t *producer_line; /**< shared, written by the producer               */
-    uz_ocmRing_line_t *consumer_line; /**< shared, written by the consumer               */
+    uint8_t *records;                 /**< shared record area, 4-byte aligned                     */
+    uint32_t size_bytes;              /**< size of the record area, multiple of 4                 */
+    uint32_t max_payload_bytes;       /**< largest payload of one record, at most 0xFFFE; such a
+                                           record must fit into the record area                   */
+    uz_ocmRing_line_t *producer_line; /**< shared, written by the producer                        */
+    uz_ocmRing_line_t *consumer_line; /**< shared, written by the consumer                        */
 } uz_ocmRing_config_t;
-
-/**
- * @brief Local state of one core for one ring. Private, use the functions.
- */
-typedef struct
-{
-    uz_ocmRing_config_t config;
-    /* producer side */
-    uint32_t write_position;      /**< the next record goes here               */
-    uint32_t published_position;  /**< write position the consumer can see     */
-    uint32_t read_position_seen;  /**< consumer position at the last check     */
-    uint32_t dropped_records;     /**< records refused: ring full or too large */
-    /* consumer side */
-    uint32_t read_position;       /**< the next record to read                 */
-    uint32_t write_position_seen; /**< producer position at the last poll      */
-    uint32_t resync_count;        /**< corrupt data skipped                    */
-} uz_ocmRing_t;
 
 /**
  * @brief One record handed to the consumer by uz_ocmRing_read_next().
@@ -109,6 +110,16 @@ typedef struct
     uint16_t payload_bytes; /**< payload length from the header */
     uint16_t aux;           /**< aux field from the header      */
 } uz_ocmRing_record_t;
+
+/**
+ * @brief Creates the object of the calling core for a ring. No shared memory
+ * is touched; call uz_ocmRing_start_producer() or uz_ocmRing_start_consumer()
+ * afterwards. Asserts if the configuration is not valid.
+ *
+ * @param config Location and size of the shared parts
+ * @return Pointer to the ring object
+ */
+uz_ocmRing_t *uz_ocmRing_init(uz_ocmRing_config_t config);
 
 /**
  * @brief Writes the data cache lines of an address range back to memory
@@ -138,39 +149,26 @@ void uz_ocmRing_invalidate_cache(const volatile void *start, uint32_t bytes);
  * @param payload_bytes Payload length
  * @return Bytes of the record
  */
-uint32_t uz_ocmRing_record_bytes(uint32_t payload_bytes);
-
-/*----------------------------------------------------------------------------
- * Setup
- *--------------------------------------------------------------------------*/
-
-/**
- * @brief Describes a ring. No shared memory is touched; call
- * uz_ocmRing_producer_init() or uz_ocmRing_consumer_init() afterwards.
- *
- * @param self Local ring state of the calling core
- * @param config Location and size of the shared parts
- */
-void uz_ocmRing_setup(uz_ocmRing_t *self, const uz_ocmRing_config_t *config);
+uint32_t uz_ocmRing_get_record_bytes(uint32_t payload_bytes);
 
 /*----------------------------------------------------------------------------
  * Producer
  *--------------------------------------------------------------------------*/
 
 /**
- * @brief Starts the producer with an empty ring: write position = the
- * consumer's read position.
+ * @brief Makes the calling core the producer of the ring and starts with an
+ * empty ring: write position = the consumer's read position.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object
  */
-void uz_ocmRing_producer_init(uz_ocmRing_t *self);
+void uz_ocmRing_start_producer(uz_ocmRing_t *self);
 
 /**
  * @brief Reserves a record and writes its header. The consumer position is
  * read from shared memory only when the last one seen leaves too little
  * space. The record stays invisible to the consumer until uz_ocmRing_publish().
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the producer
  * @param payload_bytes Payload length, 1 ... max_payload_bytes
  * @param aux Value for the aux field of the header
  * @return Payload start (4-byte aligned, payload_bytes rounded up to 4 bytes
@@ -184,7 +182,7 @@ uint8_t *uz_ocmRing_reserve(uz_ocmRing_t *self, uint32_t payload_bytes, uint16_t
  * records from the data cache, then publishes the write position (and the
  * dropped-records counter) in its own line.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the producer
  * @return Number of bytes published (records and wrap markers)
  */
 uint32_t uz_ocmRing_publish(uz_ocmRing_t *self);
@@ -195,7 +193,7 @@ uint32_t uz_ocmRing_publish(uz_ocmRing_t *self);
  * a caller can ask for room for several records at once (one record of their
  * total size needs at least as much space as they do).
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the producer
  * @param payload_bytes Payload length of the record
  * @return true if a record of payload_bytes fits into the free space
  */
@@ -205,7 +203,7 @@ bool uz_ocmRing_has_space_for(uz_ocmRing_t *self, uint32_t payload_bytes);
  * @brief Checks whether the consumer has read everything published. Reads the
  * consumer position.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the producer
  * @return true if nothing published is left unread
  */
 bool uz_ocmRing_is_drained(uz_ocmRing_t *self);
@@ -215,18 +213,18 @@ bool uz_ocmRing_is_drained(uz_ocmRing_t *self);
  *--------------------------------------------------------------------------*/
 
 /**
- * @brief Starts the consumer with an empty ring: read position = the
- * producer's write position.
+ * @brief Makes the calling core the consumer of the ring and starts with an
+ * empty ring: read position = the producer's write position.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object
  */
-void uz_ocmRing_consumer_init(uz_ocmRing_t *self);
+void uz_ocmRing_start_consumer(uz_ocmRing_t *self);
 
 /**
  * @brief Reads the producer position and invalidates the records published
  * since the last poll.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the consumer
  * @return Number of bytes available to read
  */
 uint32_t uz_ocmRing_poll(uz_ocmRing_t *self);
@@ -237,7 +235,7 @@ uint32_t uz_ocmRing_poll(uz_ocmRing_t *self);
  * data (impossible length) skips everything up to the last poll and is
  * counted (uz_ocmRing_get_resync_count()).
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the consumer
  * @param record The record, valid if true is returned
  * @return true if a record was taken, false if nothing is left
  */
@@ -246,7 +244,7 @@ bool uz_ocmRing_read_next(uz_ocmRing_t *self, uz_ocmRing_record_t *record);
 /**
  * @brief Checks whether records are left up to the last poll.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the consumer
  * @return true if uz_ocmRing_read_next() would find more without a new poll
  */
 bool uz_ocmRing_has_unread(const uz_ocmRing_t *self);
@@ -254,15 +252,15 @@ bool uz_ocmRing_has_unread(const uz_ocmRing_t *self);
 /**
  * @brief Hands the space of the records read so far back to the producer.
  *
- * @param self Local ring state
+ * @param self Pointer to the ring object of the consumer
  */
 void uz_ocmRing_release(uz_ocmRing_t *self);
 
 /**
  * @brief Number of times the consumer skipped corrupt data. Must stay 0.
  *
- * @param self Local ring state
- * @return Resynchronisations since setup
+ * @param self Pointer to the ring object of the consumer
+ * @return Resynchronisations since the start
  */
 uint32_t uz_ocmRing_get_resync_count(const uz_ocmRing_t *self);
 

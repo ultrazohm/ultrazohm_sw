@@ -217,4 +217,13 @@ void test_uz_xcp_memory_write64_leaves_the_neighbouring_bytes_alone(void)
     TEST_ASSERT_EACH_EQUAL_HEX8(0xEEU, &destination[11], 5U);
 }
 
+void test_uz_xcp_memory_write64_asserts_on_NULL(void)
+{
+    const uint8_t source[8] = {1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U};
+    uint8_t destination[8] = {0};
+
+    TEST_ASSERT_FAIL_ASSERT(uz_xcp_memory_write64(NULL, source));
+    TEST_ASSERT_FAIL_ASSERT(uz_xcp_memory_write64(destination, NULL));
+}
+
 #endif // TEST

@@ -86,8 +86,8 @@ bool uz_xcp_memory_is_writable(uint32_t address, uint32_t bytes);
  * or an int64 with one half new and one half old. Neither pointer needs to be
  * 8-byte aligned.
  *
- * @param destination Target of the write
- * @param source The 8 bytes to write
+ * @param destination Target of the write, not NULL
+ * @param source The 8 bytes to write, not NULL
  */
 void uz_xcp_memory_write64(uint8_t *destination, const uint8_t *source);
 

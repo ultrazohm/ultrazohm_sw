@@ -130,7 +130,8 @@ void __assert_func(const char *file, int line, const char *func, const char *fai
     uz_printf("\r\n RPU: XCP engine check failed: %s in %s\r\n", (failedexpr != NULL) ? failedexpr : "?",
               (func != NULL) ? func : "?");
     Xil_Assert((file != NULL) ? file : "?", line);
-    for (;;) {
+    for (;;)
+    {
         /* __assert_func() must not return */
     }
 }

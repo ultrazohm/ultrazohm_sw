@@ -17,7 +17,7 @@
 #include "uz_logging_path.h"
 #if UZ_XCP_ENABLE
 
-void uz_xcp_ocm_setup_rings(uz_xcp_rings_t *rings)
+uz_xcp_rings_t uz_xcp_ocm_init_rings(void)
 {
     // cppcheck-suppress misra-c2012-11.4 //. the rings are at fixed OCM addresses
     const uz_ocmRing_config_t daq = {.records = (uint8_t *)UZ_XCP_OCM_DAQ_RECORDS_ADDR,
@@ -37,8 +37,7 @@ void uz_xcp_ocm_setup_rings(uz_xcp_rings_t *rings)
                                          .max_payload_bytes = UZ_XCP_DATAGRAM_MAX_BYTES,
                                          .producer_line = (uz_ocmRing_line_t *)UZ_XCP_OCM_COMMAND_PRODUCER_LINE_ADDR,
                                          .consumer_line = (uz_ocmRing_line_t *)UZ_XCP_OCM_COMMAND_CONSUMER_LINE_ADDR};
-    uz_ocmRing_setup(&rings->daq, &daq);
-    uz_ocmRing_setup(&rings->response, &response);
-    uz_ocmRing_setup(&rings->command, &command);
+    const uz_xcp_rings_t rings = {.daq = uz_ocmRing_init(daq), .response = uz_ocmRing_init(response), .command = uz_ocmRing_init(command)};
+    return (rings);
 }
 #endif /* UZ_XCP_ENABLE */

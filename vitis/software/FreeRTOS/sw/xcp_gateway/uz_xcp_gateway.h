@@ -99,7 +99,7 @@ typedef enum
  * once the IP address is up. Until it returns UZ_XCP_GATEWAY_OK,
  * uz_xcp_gateway_handle_ipi() does nothing.
  *
- * @param thread_stack_size Stack size of the receive and the transmit task
+ * @param thread_stack_size Stack size of the receive and the transmit task, > 0
  * @param thread_priority Priority of the receive and the transmit task
  * @return UZ_XCP_GATEWAY_OK, or the step that failed (the gateway stays off)
  */

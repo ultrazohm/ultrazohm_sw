@@ -53,19 +53,24 @@
  * @brief Initializes the XCP engine, the OCM rings and the DAQ events. Call
  * once after uz_SystemTime is initialized and before the control ISR is
  * enabled. Asserts if the engine cannot be set up.
+ *
+ * @param control_isr_period_s Period of ISR_Control in seconds
+ * (Global_Data.av.isr_samplerate_s): sets the rate of the DAQ event DAQ_R5,
+ * the time slices and the DAQ budget per control cycle
  */
-void uz_xcp_init(void);
+void uz_xcp_init(float control_isr_period_s);
 
 /**
  * @brief Samples every running DAQ list of the control-ISR event and of the
  * time slices that are due, publishes the DTOs to the A53 and signals it when
- * enough data waits. Call from ISR_Control, once per control cycle.
+ * enough data waits. Call from ISR_Control, once per control cycle, after
+ * uz_xcp_init().
  */
 void uz_xcp_trigger_daq_events(void);
 
 /**
  * @brief Executes the commands the A53 has handed over; their responses go out
- * at once. Call from the main loop, every iteration.
+ * at once. Call from the main loop, every iteration, after uz_xcp_init().
  */
 void uz_xcp_process_commands(void);
 

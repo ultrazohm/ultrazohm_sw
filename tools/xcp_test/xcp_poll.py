@@ -513,9 +513,9 @@ def stress_geometry(target_bytes, max_dto):
 # R5 transport profile (uz_xcp_profile, uz/uz_xcp/uz_xcp_profile.h, UZ_XCP_PROFILE). Layout
 # version 3 (OCM rings): 8 x u32, 7 x u64 = 88 bytes. Keep in sync with uz_xcp_profile.h.
 PROF_FMT = "<8I7Q"
-PROF_FIELDS = ("version cpu_hz reset event_calls event_cyc_max publish_cyc_max ipis "
-               "commands elapsed_cyc event_cyc sample_cyc publish_cyc daq_bytes "
-               "isr_ns_all cmd_cyc").split()
+PROF_FIELDS = ("version cpu_frequency_Hz reset daq_cycle_count daq_cycle_cpu_cycles_max publish_cpu_cycles_max "
+               "daq_notification_count command_count elapsed_cpu_cycles daq_cycle_cpu_cycles sample_cpu_cycles "
+               "publish_cpu_cycles daq_bytes isr_time_ns command_cpu_cycles").split()
 
 
 def prof_reset(xcp, addr):
@@ -536,30 +536,31 @@ def print_prof(p):
     """Where the R5 spends its XCP time: the XCP part of the control ISR
     (sampling into the DAQ ring, publishing), the ISR in total, and the
     command execution in the main loop."""
-    hz = float(p["cpu_hz"])
-    calls = p["event_calls"]
-    if not calls or not hz or not p["elapsed_cyc"]:
+    hz = float(p["cpu_frequency_Hz"])
+    calls = p["daq_cycle_count"]
+    if not calls or not hz or not p["elapsed_cpu_cycles"]:
         print("    R5 transport profile: no data")
         return
 
     def us(cyc):
         return 1e6 * cyc / hz
 
-    elapsed = us(p["elapsed_cyc"])
-    isr = p["isr_ns_all"] / 1000.0
+    elapsed = us(p["elapsed_cpu_cycles"])
+    isr = p["isr_time_ns"] / 1000.0
     print("    R5 transport profile while DAQ ran (%.1f s, %d control cycles):" % (elapsed / 1e6, calls))
     print("      per control cycle      ISR %5.2f us; uz_xcp DAQ   avg %5.2f us, max %5.2f us"
-          % (isr / calls, us(p["event_cyc"]) / calls, us(p["event_cyc_max"])))
+          % (isr / calls, us(p["daq_cycle_cpu_cycles"]) / calls, us(p["daq_cycle_cpu_cycles_max"])))
     print("        of it                sampling into the ring %5.2f us, publish %5.2f us (max %5.2f us)"
-          % (us(p["sample_cyc"]) / calls, us(p["publish_cyc"]) / calls, us(p["publish_cyc_max"])))
+          % (us(p["sample_cpu_cycles"]) / calls, us(p["publish_cpu_cycles"]) / calls, us(p["publish_cpu_cycles_max"])))
     kb = p["daq_bytes"] / 1024.0
     if kb > 0:
         print("      DAQ ring               %.1f MB = %.1f MB/s; publish %5.2f us/KB; sampling %5.2f us/KB"
-              % (p["daq_bytes"] / 1e6, p["daq_bytes"] / elapsed, us(p["publish_cyc"]) / kb,
-                 us(p["sample_cyc"]) / kb))
-    print("      IPIs from the ISR      %d = %.0f/s" % (p["ipis"], p["ipis"] / (elapsed / 1e6)))
+              % (p["daq_bytes"] / 1e6, p["daq_bytes"] / elapsed, us(p["publish_cpu_cycles"]) / kb,
+                 us(p["sample_cpu_cycles"]) / kb))
+    print("      IPIs from the ISR      %d = %.0f/s"
+          % (p["daq_notification_count"], p["daq_notification_count"] / (elapsed / 1e6)))
     print("      R5 time split          control ISR %5.1f %%   commands %5.1f %% (%d commands)"
-          % (100.0 * isr / elapsed, 100.0 * us(p["cmd_cyc"]) / elapsed, p["commands"]))
+          % (100.0 * isr / elapsed, 100.0 * us(p["command_cpu_cycles"]) / elapsed, p["command_count"]))
 
 
 class CtrCheck:

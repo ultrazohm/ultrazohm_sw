@@ -16,6 +16,7 @@
 #include "uz_xcp_transport.h"
 #include "uz_logging_path.h"
 #if UZ_XCP_ENABLE
+#include <stddef.h>
 #include <string.h>
 #include "xparameters.h" /* XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK */
 #include "xipipsu.h"
@@ -104,6 +105,8 @@ struct Queue
 
 static struct Queue transport = {0};
 
+static uint8_t *uz_xcp_transport_reserve_dto(uint16_t size);
+static uint8_t *uz_xcp_transport_reserve_response(uint16_t size);
 static uint16_t uz_xcp_transport_get_reportable(uint32_t losses);
 static void uz_xcp_transport_notify_a53(void);
 static void uz_xcp_transport_notify_daq(uint32_t published_bytes);
@@ -118,10 +121,10 @@ void uz_xcp_transport_init(uint32_t isr_frequency_Hz)
     /* Rounded up, at least one control period. */
     const uint64_t notify_periods = (((uint64_t)UZ_XCP_DAQ_NOTIFY_US * isr_frequency_Hz) + 999999U) / 1000000U;
     transport.notify_periods = (notify_periods > 0U) ? (uint32_t)notify_periods : 1U;
-    uz_xcp_ocm_setup_rings(&transport.rings);
-    uz_ocmRing_producer_init(&transport.rings.daq);
-    uz_ocmRing_producer_init(&transport.rings.response);
-    uz_ocmRing_consumer_init(&transport.rings.command);
+    transport.rings = uz_xcp_ocm_init_rings();
+    uz_ocmRing_start_producer(transport.rings.daq);
+    uz_ocmRing_start_producer(transport.rings.response);
+    uz_ocmRing_start_consumer(transport.rings.command);
     transport.is_ready = true;
 }
 
@@ -132,9 +135,10 @@ void uz_xcp_transport_begin_daq_cycle(void)
 
 void uz_xcp_transport_end_daq_cycle(uz_xcp_transport_daq_cycle_t *cycle)
 {
+    uz_assert_not_NULL(cycle);
     transport.sampling_daq = false;
     const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
-    cycle->published_bytes = uz_ocmRing_publish(&transport.rings.daq);
+    cycle->published_bytes = uz_ocmRing_publish(transport.rings.daq);
     cycle->publish_cycles = uz_xcp_platform_read_cpu_cycles() - start_cycles;
     uz_xcp_transport_notify_daq(cycle->published_bytes);
     cycle->daq_notifications = uz_xcp_transport_daq_notify_count;
@@ -143,7 +147,7 @@ void uz_xcp_transport_end_daq_cycle(uz_xcp_transport_daq_cycle_t *cycle)
 uint32_t uz_xcp_transport_execute_commands(void)
 {
     uint32_t executed = 0U;
-    const bool has_work = transport.command.in_progress || (uz_ocmRing_poll(&transport.rings.command) != 0U);
+    const bool has_work = transport.command.in_progress || (uz_ocmRing_poll(transport.rings.command) != 0U);
     if (has_work)
     {
         uz_isr_diag_set_main_phase(UZ_ISR_DIAG_MAIN_XCP_COMMANDS);
@@ -162,7 +166,7 @@ uint32_t uz_xcp_transport_execute_commands(void)
                 {
                     transport.command.in_progress = false;
                     uz_xcp_transport_command_count++;
-                    uz_ocmRing_release(&transport.rings.command); /* the A53 may reuse the space */
+                    uz_ocmRing_release(transport.rings.command); /* the A53 may reuse the space */
                 }
             }
             else
@@ -174,7 +178,7 @@ uint32_t uz_xcp_transport_execute_commands(void)
         {
             uz_xcp_transport_command_wait_count++;
         }
-        uz_xcp_transport_command_corrupt_count = uz_ocmRing_get_resync_count(&transport.rings.command);
+        uz_xcp_transport_command_corrupt_count = uz_ocmRing_get_resync_count(transport.rings.command);
         uz_isr_diag_set_main_phase(UZ_ISR_DIAG_MAIN_OTHER);
     }
     return (executed);
@@ -192,59 +196,42 @@ tQueueHandle queueInit(size_t queue_buffer_size)
     return (&transport);
 }
 
+/* The buffer's handle is the ring the message went into. */
 tQueueBuffer queueAcquire(tQueueHandle queue_handle, uint16_t payload_size)
 {
+    uz_assert(queue_handle == &transport);
     /* Rounded up to XCPTL_PACKET_ALIGNMENT (4): the dlc includes the fill,
      * so the next message in a datagram starts aligned. */
     const uint16_t size = (uint16_t)(((uint32_t)payload_size + 3U) & ~3U);
-    tQueueBuffer buffer = {.handle = NULL, .buffer = NULL, .size = size};
-    if (queue_handle->sampling_daq)
+    tQueueBuffer buffer = {.handle = NULL, .buffer = NULL, .size = 0U};
+    uz_ocmRing_t *ring = transport.rings.response;
+    uint8_t *payload = NULL;
+    if (transport.sampling_daq)
     {
-        /* The record header is the transport layer header: its counter field
-         * reports the DTOs lost before this one (UZ_XCP_CTR_SKIP_MAX), the
-         * A53 stamps the counter. */
-        const uint32_t lost = queue_handle->daq_lost_pending;
-        const uint16_t reported = uz_xcp_transport_get_reportable(lost);
-        buffer.handle = &queue_handle->rings.daq;
-        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.daq, size, reported);
-        if (buffer.buffer == NULL)
-        {
-            uz_xcp_transport_dto_lost_count++;
-            queue_handle->daq_lost_pending = lost + 1U;
-        }
-        else
-        {
-            queue_handle->daq_lost_pending = lost - reported; /* a larger loss goes on with the next DTOs */
-        }
+        ring = transport.rings.daq;
+        payload = uz_xcp_transport_reserve_dto(size);
     }
     else
     {
-        const uint16_t reported = uz_xcp_transport_get_reportable(queue_handle->response_lost_report);
-        buffer.handle = &queue_handle->rings.response;
-        buffer.buffer = uz_ocmRing_reserve(&queue_handle->rings.response, size, reported);
-        if (buffer.buffer == NULL)
-        {
-            uz_xcp_transport_response_lost_count++;
-        }
-        else
-        {
-            queue_handle->response_lost_report -= reported;
-        }
+        payload = uz_xcp_transport_reserve_response(size);
     }
-    if (buffer.buffer == NULL)
+    if (payload != NULL)
     {
-        buffer.handle = NULL;
-        buffer.size = 0U;
+        buffer.handle = ring;
+        buffer.buffer = payload;
+        buffer.size = size;
     }
     return (buffer);
 }
 
-/* DTOs are published once per control cycle (uz_xcp_transport_publish_daq);
+/* DTOs are published once per control cycle (uz_xcp_transport_end_daq_cycle());
  * an event from command context goes out at once. */
 void queuePush(tQueueHandle queue_handle, const tQueueBuffer *queue_buffer, bool priority)
 {
+    uz_assert(queue_handle == &transport);
+    uz_assert_not_NULL(queue_buffer);
     (void)priority;
-    if (queue_buffer->handle == &queue_handle->rings.response)
+    if (queue_buffer->handle == transport.rings.response)
     {
         uz_xcp_transport_publish_response();
     }
@@ -280,22 +267,15 @@ void uz_xcp_transport_connect(void)
  *--------------------------------------------------------------------------*/
 
 /* Command response (XcpCommand, main loop). Room for it was checked before
- * the command ran (uz_xcp_transport_execute_frames). The A53 stamps the
- * transport counter; the counter field reports DTO losses left from the end
- * of a measurement (uz_xcp_transport_stop_daq). */
+ * the command ran (uz_xcp_transport_execute_frames()). */
 void XcpTlSendCrm(const uint8_t *data, uint8_t size)
 {
-    const uint16_t reported = uz_xcp_transport_get_reportable(transport.response_lost_report);
-    uint8_t *const payload = uz_ocmRing_reserve(&transport.rings.response, size, reported);
+    uz_assert_not_NULL(data);
+    uint8_t *const payload = uz_xcp_transport_reserve_response(size);
     if (payload != NULL)
     {
-        transport.response_lost_report -= reported;
         (void)memcpy(payload, data, size);
         uz_xcp_transport_publish_response();
-    }
-    else
-    {
-        uz_xcp_transport_response_lost_count++;
     }
 }
 
@@ -317,12 +297,12 @@ bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
         const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
         uz_xcp_transport_notify_a53();
         uz_xcp_transport_response_notify_count++;
-        drained = uz_ocmRing_is_drained(&transport.rings.daq);
+        drained = uz_ocmRing_is_drained(transport.rings.daq);
         bool timed_out = false;
         while ((!drained) && (!timed_out))
         {
             timed_out = ((uz_xcp_platform_read_cpu_cycles() - start_cycles) >= wait_cycles);
-            drained = uz_ocmRing_is_drained(&transport.rings.daq);
+            drained = uz_ocmRing_is_drained(transport.rings.daq);
         }
     }
     return (drained);
@@ -331,6 +311,44 @@ bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
 /*----------------------------------------------------------------------------
  * Internal
  *--------------------------------------------------------------------------*/
+
+/* Room for one DTO in the DAQ ring (control ISR). The record header is the
+ * transport layer header: its counter field reports the DTOs lost before this
+ * one, the A53 stamps the counter. */
+static uint8_t *uz_xcp_transport_reserve_dto(uint16_t size)
+{
+    const uint32_t lost = transport.daq_lost_pending;
+    const uint16_t reported = uz_xcp_transport_get_reportable(lost);
+    uint8_t *const payload = uz_ocmRing_reserve(transport.rings.daq, size, reported);
+    if (payload == NULL)
+    {
+        uz_xcp_transport_dto_lost_count++;
+        transport.daq_lost_pending = lost + 1U;
+    }
+    else
+    {
+        transport.daq_lost_pending = lost - reported; /* a larger loss goes on with the next DTOs */
+    }
+    return (payload);
+}
+
+/* Room for one response or event in the response ring (command context). Its
+ * counter field reports the DTO losses left from the end of a measurement
+ * (uz_xcp_transport_stop_daq()). */
+static uint8_t *uz_xcp_transport_reserve_response(uint16_t size)
+{
+    const uint16_t reported = uz_xcp_transport_get_reportable(transport.response_lost_report);
+    uint8_t *const payload = uz_ocmRing_reserve(transport.rings.response, size, reported);
+    if (payload == NULL)
+    {
+        uz_xcp_transport_response_lost_count++;
+    }
+    else
+    {
+        transport.response_lost_report -= reported;
+    }
+    return (payload);
+}
 
 /* Losses one message can report in its counter field; a larger loss goes on
  * with the next messages (UZ_XCP_CTR_SKIP_MAX). */
@@ -372,7 +390,7 @@ static void uz_xcp_transport_notify_daq(uint32_t published_bytes)
 
 static void uz_xcp_transport_publish_response(void)
 {
-    (void)uz_ocmRing_publish(&transport.rings.response);
+    (void)uz_ocmRing_publish(transport.rings.response);
     uz_xcp_transport_response_count++;
     uz_xcp_transport_notify_a53();
     uz_xcp_transport_response_notify_count++;
@@ -383,7 +401,7 @@ static void uz_xcp_transport_publish_response(void)
 static bool uz_xcp_transport_take_next_command_datagram(void)
 {
     uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
-    const bool found = uz_ocmRing_read_next(&transport.rings.command, &record);
+    const bool found = uz_ocmRing_read_next(transport.rings.command, &record);
     if (found)
     {
         transport.command.datagram.bytes = &record.message[UZ_OCMRING_HEADER_BYTES];
@@ -402,7 +420,7 @@ static bool uz_xcp_transport_execute_frames(uint32_t *executed)
     uint16_t dlc = uz_xcp_frame_get_dlc(&transport.command.datagram, transport.command.offset);
     while ((dlc != 0U) && has_room)
     {
-        has_room = uz_ocmRing_has_space_for(&transport.rings.response, UZ_XCP_RESPONSE_SPACE_BYTES);
+        has_room = uz_ocmRing_has_space_for(transport.rings.response, UZ_XCP_RESPONSE_SPACE_BYTES);
         if (has_room)
         {
             if (dlc > UZ_XCP_MAX_CTO_BYTES)

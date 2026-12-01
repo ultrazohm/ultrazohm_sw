@@ -33,15 +33,16 @@
 #define JS_SAMPLES_PER_PACKET 15
 
 //==============================================================================================================================================================
-// Logging path -- compile-time XOR: JavaScope (TCP) vs XCP (UDP).
+// Logging path: either JavaScope (TCP) or XCP (UDP).
 //
 // Selected for BOTH processors by UZ_LOGGING_PATH in
 // vitis/software/shared/uz_logging_path.h; do not edit the values here.
-//   LOGGING_PATH_JAVASCOPE      -- JavaScope TCP logger
-//   LOGGING_PATH_XCP_R5_GATEWAY -- Option Z: UDP<->OCM gateway to the XCPlite
-//                                  engine on the R5 (CANape-compatible)
-// Both code paths compile in either mode; only the server start in main.c and
-// the APU_IPI_ISR branch in sw/isr.c change.
+//   LOGGING_PATH_JAVASCOPE      -- JavaScope TCP server
+//   LOGGING_PATH_XCP_R5_GATEWAY -- XCP: UDP <-> OCM gateway to the XCPlite
+//                                  engine on the R5 (sw/xcp_gateway)
+// They select the server that main.c starts and the branch of APU_IPI_ISR in
+// sw/isr.c. The gateway code itself compiles only in an XCP build
+// (UZ_XCP_ENABLE).
 //==============================================================================================================================================================
 #include "uz_logging_path.h"
 #define LOGGING_PATH_JAVASCOPE      (UZ_LOGGING_PATH == UZ_LOGGING_PATH_JAVASCOPE)

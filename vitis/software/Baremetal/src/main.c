@@ -125,7 +125,7 @@ int main(void)
         case init_interrupts:
             uz_axigpio_enable_datamover();
 #if UZ_XCP_ENABLE
-            uz_xcp_init();
+            uz_xcp_init(Global_Data.av.isr_samplerate_s);
 #endif
             Initialize_ISR();
             Global_Data.objects.mux_axi = initialize_uz_mux_axi(); // Initialize the Interrupt-Mux - last line of code before infinite loop

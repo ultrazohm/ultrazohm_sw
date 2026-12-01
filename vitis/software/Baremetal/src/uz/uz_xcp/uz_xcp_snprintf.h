@@ -40,4 +40,4 @@
  */
 int uz_xcp_snprintf(char *dest, size_t size, const char *format, ...);
 
-#endif // UZ_XCP_SNPRINTF_H
+#endif /* UZ_XCP_SNPRINTF_H */

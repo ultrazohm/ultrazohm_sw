@@ -1,6 +1,7 @@
 #include "uz_SystemTime.h"
 #include "uz_AxiTimer64Bit.h"
 #include "../uz_HAL.h"
+#include "../uz_realtime_monitor/uz_realtime_monitor.h"
 
 static void uz_SystemTime_update();
 
@@ -57,6 +58,7 @@ static void uz_SystemTime_update() {
 }
 
 void uz_SystemTime_ISR_Tic() {
+	uz_realtime_monitor_isr_enter(); // first: stamps the start of the ISR with the CPU cycle counter
 	uz_assert(timingR5.IsReady);
 	timingR5.timestamp_ISR_start = uz_AxiTimer64Bit_ReadValue64Bit();
 	uz_SystemTime_update();
@@ -67,6 +69,7 @@ void uz_SystemTime_ISR_Toc() {
 	uz_assert(timingR5.IsReady);
 	uz_assert(timingR5.TicTocLock);
 	timingR5.TicTocLock = false;
+	uz_realtime_monitor_isr_exit(); // last: checks the control period, its cost is part of the measured execution time
 	timingR5.timestamp_ISR_end = uz_AxiTimer64Bit_ReadValue64Bit();
 }
 

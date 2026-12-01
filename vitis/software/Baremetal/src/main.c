@@ -88,6 +88,7 @@ int main(void)
             break;
         case init_software:
             uz_SystemTime_init();
+            uz_realtime_monitor_init(Global_Data.av.isr_samplerate_s);
             JavaScope_initialize(&Global_Data);
             initialization_chain = init_ip_cores;
             break;
@@ -116,6 +117,7 @@ int main(void)
             uz_printf("RPU: Build Date of main.c: %s at %s,\r\n", __DATE__, __TIME__);
             uz_print_bitstream_timestamp();
             uz_print_control_frequency(Global_Data.av.pwm_frequency_hz, Global_Data.av.isr_samplerate_s);
+            uz_realtime_monitor_print_configuration();
             initialization_chain = init_interrupts;
             break;
         case init_interrupts:

@@ -298,7 +298,7 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			break;
 
 		case (Error_Reset):
-
+			ultrazohm_state_machine_clear_error_code();
 			break;
 
 		case (0xFFFF):

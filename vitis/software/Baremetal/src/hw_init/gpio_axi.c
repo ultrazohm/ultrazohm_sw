@@ -15,6 +15,7 @@
 #include "../uz/uz_HAL.h"
 #include "../include/gpio_axi.h"
 #include "xgpio.h"
+#include "xil_exception.h"
 
 #define GPIO_out_ID XPAR_UZ_SYSTEM_UZ_ENABLE_AXI_GPIO_2_DEVICE_ID /* GPIO device that GPIO is connected to output*/
 
@@ -38,6 +39,9 @@
 // Initialize the  GPIO structure
 static XGpio Gpio_OUT; /* GPIO Device driver instance for the real GPIOs */
 
+static void set_output_bits_with_irq_masked(u32 mask);
+static void clear_output_bits_with_irq_masked(u32 mask);
+
 //----------------------------------------------------
 // INITIALIZE & SET DIRECTIONS OF GPIOs that are instanced on the FPGA
 //----------------------------------------------------
@@ -52,19 +56,38 @@ void Initialize_AXI_GPIO(void)
 
 void uz_axigpio_disable_pwm_and_power_electronics(void)
 {
-    XGpio_DiscreteClear(&Gpio_OUT, AXI_GPIO_CHANNEL_OUT, (AXI_GPIO_PWM_MODULES | AXI_GPIO_DIGITAL_ENABLE));
+    clear_output_bits_with_irq_masked(AXI_GPIO_PWM_MODULES | AXI_GPIO_DIGITAL_ENABLE);
 }
 void uz_axigpio_enable_pwm_and_power_electronics(void)
 {
-    XGpio_DiscreteSet(&Gpio_OUT, AXI_GPIO_CHANNEL_OUT, (AXI_GPIO_PWM_MODULES | AXI_GPIO_DIGITAL_ENABLE));
+    set_output_bits_with_irq_masked(AXI_GPIO_PWM_MODULES | AXI_GPIO_DIGITAL_ENABLE);
 }
 void uz_axigpio_disable_datamover(void)
 {
-    XGpio_DiscreteClear(&Gpio_OUT, AXI_GPIO_CHANNEL_OUT, AXI_GPIO_AXI2TCM_ENABLE);
+    clear_output_bits_with_irq_masked(AXI_GPIO_AXI2TCM_ENABLE);
 }
 void uz_axigpio_enable_datamover(void)
 {
-    XGpio_DiscreteSet(&Gpio_OUT, AXI_GPIO_CHANNEL_OUT, AXI_GPIO_AXI2TCM_ENABLE);
+    set_output_bits_with_irq_masked(AXI_GPIO_AXI2TCM_ENABLE);
+}
+
+// XGpio_DiscreteSet/Clear read, modify and write the output register. If ISR_Control switches the outputs off
+// (real-time monitor) between the read and the write of the main loop, the main loop would switch them on again.
+// IRQ is masked around the access and restored afterwards, so the helpers also work inside ISR_Control.
+static void set_output_bits_with_irq_masked(u32 mask)
+{
+    const u32 cpsr = mfcpsr();
+    mtcpsr(cpsr | XIL_EXCEPTION_IRQ);
+    XGpio_DiscreteSet(&Gpio_OUT, AXI_GPIO_CHANNEL_OUT, mask);
+    mtcpsr(cpsr);
+}
+
+static void clear_output_bits_with_irq_masked(u32 mask)
+{
+    const u32 cpsr = mfcpsr();
+    mtcpsr(cpsr | XIL_EXCEPTION_IRQ);
+    XGpio_DiscreteClear(&Gpio_OUT, AXI_GPIO_CHANNEL_OUT, mask);
+    mtcpsr(cpsr);
 }
 
 uint32_t uz_get_bitstream_timestamp_raw(void)

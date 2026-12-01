@@ -52,6 +52,7 @@
 #include "uz/uz_MioGpio_mediator/uz_MioGpioMapping.h"
 
 #include "uz/uz_SystemTime/uz_SystemTime.h"
+#include "uz/uz_realtime_monitor/uz_realtime_monitor.h"
 
 #include "include/pwm_init.h"
 

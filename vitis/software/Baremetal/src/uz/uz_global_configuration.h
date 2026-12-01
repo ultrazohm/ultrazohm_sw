@@ -35,6 +35,13 @@
 #define UZ_PWM_DEADTIME_IN_US                   1.0f
 #define UZ_PWM_MINIMUM_PULSE_WIDTH_IN_US        0.5f
 
+// Real-time monitor: notices when ISR_Control starves the main loop, overruns its period, or stops. See realtime_monitor in the docs.
+#define UZ_REALTIME_MONITOR_ENABLE               1U   // 0: the monitor hooks are empty
+#define UZ_REALTIME_MONITOR_MAIN_LOOP_TIMEOUT_MS 100U // no main-loop iteration for this long: error state, outputs off. 0: check off
+#define UZ_REALTIME_MONITOR_OVERRUN_TRIP_COUNT   3U   // consecutive ISR_Control runs of at least one control period: error state. 0: count only
+#define UZ_REALTIME_MONITOR_ISR_MISSING_MS       10U  // no control interrupt for this long while the outputs are on: error state. 0: check off
+#define UZ_REALTIME_MONITOR_TEST_HOOKS           0U   // 1: writable ISR load and main-loop hang for bench tests, see the docs
+
 #define UZ_D5_INCREMENTAL_ENCODER_RESOLUTION    5000.0f
 #define UZ_D5_MOTOR_POLE_PAIR_NUMBER            4.0f
 
@@ -106,6 +113,8 @@
 
 // Configuration defines for the number of used instances for testing with ceedling
 #ifdef TEST
+    #define UZ_HARDWARE_VERSION_MAX                         6U
+    #define UZ_USE_EXTERNAL_STOP                            0U
     #define UZ_WAVEGEN_CHIRP_MAX_INSTANCES                  13U
     #define UZ_WAVEGEN_THREE_PHASE_MAX_INSTANCES            10U
     #define UZ_WAVEGEN_SINE_MAX_INSTANCES                   10U

@@ -3,6 +3,7 @@
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import os
 import pathlib
 import sys
 
@@ -75,6 +76,15 @@ html_theme_options = {
         "<a href='https://zohm-control.com'>Zohm Control</a>."
     ),
     "github_url": "https://github.com/ultrazohm/ultrazohm_sw",
+    # Version dropdown: main is published at the site root, develop under /dev/.
+    # CI sets DOCS_VERSION to "stable" or "dev"; see .github/workflows/github_pages.yml.
+    "switcher": {
+        "json_url": "https://ultrazohm.org/_static/switcher.json",
+        "version_match": os.environ.get("DOCS_VERSION", "dev"),
+    },
+    # Do not fetch switcher.json during the build, so -W builds work offline.
+    "check_switcher": False,
+    "navbar_end": ["version-switcher", "theme-switcher", "navbar-icon-links"],
     # Privacy-friendly analytics by Plausible (no cookies), see
     # https://pydata-sphinx-theme.readthedocs.io/en/stable/user_guide/analytics.html
     "analytics": {
@@ -83,7 +93,7 @@ html_theme_options = {
     },
 }
 
-# html_static_path = ['_static']
+html_static_path = ['_static']
 
 
 # The theme only loads the Plausible script. The site-specific pa-*.js script

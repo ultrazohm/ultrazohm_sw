@@ -1,0 +1,13 @@
+[
+  {
+    "name": "main (stable)",
+    "version": "stable",
+    "url": "https://ultrazohm.org/",
+    "preferred": true
+  },
+  {
+    "name": "develop",
+    "version": "dev",
+    "url": "https://ultrazohm.org/dev/"
+  }
+]

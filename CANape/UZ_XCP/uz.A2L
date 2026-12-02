@@ -1173,6 +1173,22 @@ DUAL: on falling and rising edge*/
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
     /end TYPEDEF_MEASUREMENT
 
+    /begin TYPEDEF_MEASUREMENT Measurement_Float32 ""
+      FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
+    /end TYPEDEF_MEASUREMENT
+
+    /begin TYPEDEF_MEASUREMENT Measurement_UByte ""
+      UBYTE NO_COMPU_METHOD 0 0 0 255
+    /end TYPEDEF_MEASUREMENT
+
+    /begin TYPEDEF_MEASUREMENT Measurement_UInt64 ""
+      A_UINT64 NO_COMPU_METHOD 0 0 0 1.84467440737E+19
+    /end TYPEDEF_MEASUREMENT
+
+    /begin TYPEDEF_MEASUREMENT Measurement_ULong ""
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+    /end TYPEDEF_MEASUREMENT
+
     /begin TYPEDEF_STRUCTURE Measurements "union Measurements: only the first alternative is described, skipped: ADC_array"
       0x20
       /begin STRUCTURE_COMPONENT
@@ -1358,6 +1374,10 @@ DUAL: on falling and rising edge*/
       /end STRUCTURE_COMPONENT
     /end TYPEDEF_STRUCTURE
 
+    /begin TYPEDEF_MEASUREMENT platform_state_t ""
+      UBYTE platform_state_t 0 0 0 255
+    /end TYPEDEF_MEASUREMENT
+
     /begin TYPEDEF_STRUCTURE referenceAndSetValues ""
       0x30
       /begin STRUCTURE_COMPONENT
@@ -1410,132 +1430,294 @@ DUAL: on falling and rising edge*/
       /end STRUCTURE_COMPONENT
     /end TYPEDEF_STRUCTURE
 
+    /begin TYPEDEF_STRUCTURE ultrazohm_state_t ""
+      0x18
+      SYMBOL_TYPE_LINK "ultrazohm_state_t"
+      /begin STRUCTURE_COMPONENT
+        current_state platform_state_t
+        0
+        SYMBOL_TYPE_LINK "current_state"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        uz_led_states uz_led_states_t
+        1
+        SYMBOL_TYPE_LINK "uz_led_states"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        event_handled Measurement_UByte
+        5
+        SYMBOL_TYPE_LINK "event_handled"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        entry Measurement_UByte
+        6
+        SYMBOL_TYPE_LINK "entry"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        enable_system Measurement_UByte
+        7
+        SYMBOL_TYPE_LINK "enable_system"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        enable_control Measurement_UByte
+        8
+        SYMBOL_TYPE_LINK "enable_control"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        stop_flag Measurement_UByte
+        9
+        SYMBOL_TYPE_LINK "stop_flag"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        btn_enable_system Measurement_UByte
+        10
+        SYMBOL_TYPE_LINK "btn_enable_system"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        btn_enable_control Measurement_UByte
+        11
+        SYMBOL_TYPE_LINK "btn_enable_control"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        btn_stop Measurement_UByte
+        12
+        SYMBOL_TYPE_LINK "btn_stop"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        js_enable_system Measurement_UByte
+        13
+        SYMBOL_TYPE_LINK "js_enable_system"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        js_enable_control Measurement_UByte
+        14
+        SYMBOL_TYPE_LINK "js_enable_control"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        js_stop Measurement_UByte
+        15
+        SYMBOL_TYPE_LINK "js_stop"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        error_flag Measurement_UByte
+        16
+        SYMBOL_TYPE_LINK "error_flag"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        platform_revision Measurement_ULong
+        20
+        SYMBOL_TYPE_LINK "platform_revision"
+      /end STRUCTURE_COMPONENT
+    /end TYPEDEF_STRUCTURE
+
+    /begin TYPEDEF_STRUCTURE uz_SystemTime ""
+      0x40
+      SYMBOL_TYPE_LINK "uz_SystemTime"
+      /begin STRUCTURE_COMPONENT
+        isr_period_us Measurement_Float32
+        0
+        SYMBOL_TYPE_LINK "isr_period_us"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        isr_execution_time_us Measurement_Float32
+        4
+        SYMBOL_TYPE_LINK "isr_execution_time_us"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        interrupt_counter Measurement_UInt64
+        8
+        SYMBOL_TYPE_LINK "interrupt_counter"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        uptime_us Measurement_UInt64
+        16
+        SYMBOL_TYPE_LINK "uptime_us"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        uptime_ms Measurement_ULong
+        24
+        SYMBOL_TYPE_LINK "uptime_ms"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        uptime_sec Measurement_ULong
+        28
+        SYMBOL_TYPE_LINK "uptime_sec"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        uptime_min Measurement_ULong
+        32
+        SYMBOL_TYPE_LINK "uptime_min"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        timestamp_ISR_start Measurement_UInt64
+        40
+        SYMBOL_TYPE_LINK "timestamp_ISR_start"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        timestamp_ISR_end Measurement_UInt64
+        48
+        SYMBOL_TYPE_LINK "timestamp_ISR_end"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        TicTocLock Measurement_UByte
+        56
+        SYMBOL_TYPE_LINK "TicTocLock"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        IsReady Measurement_UByte
+        57
+        SYMBOL_TYPE_LINK "IsReady"
+      /end STRUCTURE_COMPONENT
+    /end TYPEDEF_STRUCTURE
+
+    /begin TYPEDEF_STRUCTURE uz_led_states_t ""
+      0x4
+      SYMBOL_TYPE_LINK "uz_led_states_t"
+      /begin STRUCTURE_COMPONENT
+        readyLED Measurement_UByte
+        0
+        SYMBOL_TYPE_LINK "readyLED"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        runningLED Measurement_UByte
+        1
+        SYMBOL_TYPE_LINK "runningLED"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        errorLED Measurement_UByte
+        2
+        SYMBOL_TYPE_LINK "errorLED"
+      /end STRUCTURE_COMPONENT
+      /begin STRUCTURE_COMPONENT
+        userLED Measurement_UByte
+        3
+        SYMBOL_TYPE_LINK "userLED"
+      /end STRUCTURE_COMPONENT
+    /end TYPEDEF_STRUCTURE
+
     /begin INSTANCE Global_Data "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      DS_Data 0x4004DD7C
+      DS_Data 0x4004D950
       SYMBOL_LINK "Global_Data" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.aa "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      AnalogAdapters 0x4004DE8C
+      AnalogAdapters 0x4004DA60
       SYMBOL_LINK "Global_Data.aa" 0
     /end INSTANCE
 
-    /begin MEASUREMENT Global_Data.aa.A1.me.ADC_array ""
-      FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x4004DEAC
-      MATRIX_DIM 8
-      SYMBOL_LINK "Global_Data.aa.A1.me.ADC_array" 0
-    /end MEASUREMENT
-
     /begin INSTANCE Global_Data.av "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      actualValues 0x4004DDAC
+      actualValues 0x4004D980
       SYMBOL_LINK "Global_Data.av" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.rasv "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      referenceAndSetValues 0x4004DD7C
+      referenceAndSetValues 0x4004D950
       SYMBOL_LINK "Global_Data.rasv" 0
     /end INSTANCE
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge10DutyCycle ""
-      VALUE 0x4004DDA0 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D974 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge10DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge11DutyCycle ""
-      VALUE 0x4004DDA4 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D978 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge11DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge12DutyCycle ""
-      VALUE 0x4004DDA8 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D97C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge12DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge1DutyCycle ""
-      VALUE 0x4004DD7C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D950 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge1DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge2DutyCycle ""
-      VALUE 0x4004DD80 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D954 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge2DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge3DutyCycle ""
-      VALUE 0x4004DD84 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D958 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge3DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge4DutyCycle ""
-      VALUE 0x4004DD88 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D95C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge4DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge5DutyCycle ""
-      VALUE 0x4004DD8C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D960 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge5DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge6DutyCycle ""
-      VALUE 0x4004DD90 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D964 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge6DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge7DutyCycle ""
-      VALUE 0x4004DD94 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D968 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge7DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge8DutyCycle ""
-      VALUE 0x4004DD98 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D96C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge8DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge9DutyCycle ""
-      VALUE 0x4004DD9C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004D970 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge9DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin MEASUREMENT ISR_execution_time_us "live from timingR5 (uz_SystemTime)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x4004F0DC
+      ECU_ADDRESS 0x4004EC8C
       SYMBOL_LINK "timingR5.isr_execution_time_us" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT ISR_period_us "live from timingR5 (uz_SystemTime)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x4004F0D8
+      ECU_ADDRESS 0x4004EC88
       SYMBOL_LINK "timingR5.isr_period_us" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT System_UpTime_seconds ""
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x400AE9F0
+      ECU_ADDRESS 0x400AE5A0
       SYMBOL_LINK "System_UpTime_seconds" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT interrupt_counter "ISR tick counter, live from timingR5 (complete count, no wrap)"
       A_UINT64 NO_COMPU_METHOD 0 0 0 1.84467440737E+19
-      ECU_ADDRESS 0x4004F0E0
+      ECU_ADDRESS 0x4004EC90
       SYMBOL_LINK "timingR5.interrupt_counter" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT lifecheck "control cycles since start modulo 1000, refreshed every control cycle right before the DAQ_R5 sampling; a jump in a DAQ_R5 recording = lost samples (javascope/check_lifecheck.py)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 0 999
-      ECU_ADDRESS 0x400AE9E8
+      ECU_ADDRESS 0x400AE598
       SYMBOL_LINK "lifecheck" 0
     /end MEASUREMENT
 
-    /begin MEASUREMENT timingR5 ""
-      UBYTE NO_COMPU_METHOD 0 0 0 255
-      ECU_ADDRESS 0x4004F0D8
+    /begin INSTANCE timingR5 ""
+      uz_SystemTime 0x4004EC88
       SYMBOL_LINK "timingR5" 0
-    /end MEASUREMENT
+    /end INSTANCE
+
+    /begin INSTANCE ultrazohm_state ""
+      ultrazohm_state_t 0x4004D8CC
+      SYMBOL_LINK "ultrazohm_state" 0
+    /end INSTANCE
 
     /begin MEASUREMENT ultrazohm_state.current_state ""
       UBYTE platform_state_t 0 0 0 255
-      ECU_ADDRESS 0x4004DCF8
+      ECU_ADDRESS 0x4004D8CC
       SYMBOL_LINK "ultrazohm_state.current_state" 0
     /end MEASUREMENT
 

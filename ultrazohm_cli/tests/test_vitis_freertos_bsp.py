@@ -1,0 +1,232 @@
+"""Run vitis_patch_UltraZohm_freertos_bsp.tcl against a fake Vitis platform."""
+
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import fake_vitis_platform as fake
+
+HELPER = Path(__file__).resolve().parents[2] / (
+    "tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl"
+)
+# "app build" writes the ELF. $::silent_failures makes that many builds return
+# without one (the BSP failure that Vitis only prints), $::compiler_error makes
+# the build raise an error.
+APP_STUB = """
+set silent_failures 0
+set compiler_error 0
+set build_config debug
+proc app {args} {
+    puts "CALL app $args"
+    if {[lindex $args 0] eq "list"} {
+        return "====\\n NAME   DOMAIN   PLATFORM\\n====\\n Baremetal  d  p\\n FreeRTOS  d  p\\n"
+    }
+    if {[lindex $args 0] eq "config"} {return $::build_config}
+    if {$::compiler_error} {error "make: *** \\[main.o\\] Error 1"}
+    if {$::silent_failures > 0} {incr ::silent_failures -1; return}
+    set name [lindex $args 2]
+    set folder [file join $::workspace $name [string totitle $::build_config]]
+    file mkdir $folder
+    set stream [open [file join $folder $name.elf] w]
+    puts -nonewline $stream fresh
+    close $stream
+}
+"""
+
+
+@unittest.skipUnless(shutil.which("tclsh"), "Tcl interpreter required")
+class FreertosBspTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.workspace = self.root / "workspace"
+        self.header = self.workspace / fake.FREERTOS_SRC / "FreeRTOSConfig.h"
+        fake.write_fixtures(self.root / "fixtures")
+        fake.write_bsp_sources(self.workspace)
+
+    def tcl(self, script):
+        harness = self.root / "test.tcl"
+        harness.write_text(
+            f"set workspace {{{self.workspace.as_posix()}}}\n"
+            f"set fixtures {{{(self.root / 'fixtures').as_posix()}}}\n"
+            f"{fake.STUBS}{APP_STUB}source {{{HELPER.as_posix()}}}\n{script}\n"
+        )
+        return subprocess.run(
+            ["tclsh", str(harness)], capture_output=True, text=True, timeout=10
+        )
+
+    def passes(self, script):
+        result = self.tcl(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def fails(self, script):
+        result = self.tcl(script)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        return result
+
+    def assert_patched_once(self):
+        text = self.header.read_text()
+        self.assertEqual(text.count("portMEMORY_BARRIER()"), 1)
+        self.assertEqual(text.count(fake.MARKER), 1)
+        self.assertLess(text.index(fake.MARKER), text.index(fake.ASSERT))
+
+    def test_patch_inserts_the_block_once(self):
+        output = self.passes(
+            "uz_vitis_patch_freertos_bsp $workspace\n"
+            "uz_vitis_patch_freertos_bsp $workspace"
+        )
+        self.assertEqual(output.count("inserted portMEMORY_BARRIER"), 2)
+        self.assertEqual(output.count("already present"), 2)
+        self.assert_patched_once()
+        include = self.workspace / fake.BSP / "include/FreeRTOSConfig.h"
+        self.assertEqual(include.read_text(), self.header.read_text())
+
+    def test_patch_replaces_the_define_of_the_old_patch(self):
+        fake.write_bsp_sources(self.workspace, fake.OLD_DEFINE + fake.CONFIG_H)
+        output = self.passes("uz_vitis_patch_freertos_bsp $workspace")
+        self.assertEqual(output.count("replaced the portMEMORY_BARRIER define"), 2)
+        self.assert_patched_once()
+
+    def test_patch_stops_if_the_header_has_changed(self):
+        fake.write_bsp_sources(self.workspace, "#define configUSE_TIMERS 1\n")
+        self.assertIn(
+            "'#define configASSERT' not found",
+            self.fails("uz_vitis_patch_freertos_bsp $workspace").stderr,
+        )
+
+    def test_port_that_defines_the_barrier_is_left_alone(self):
+        (self.workspace / fake.FREERTOS_SRC / "portmacro.h").write_text(
+            "/* portMEMORY_BARRIER */\n  #define portMEMORY_BARRIER( ) __asm()\n"
+        )
+        output = self.passes(
+            "uz_vitis_generate_platform $workspace 1 0\n"
+            "uz_vitis_check_freertos_elf $workspace missing.elf"
+        )
+        self.assertIn("nothing to patch", output)
+        self.assertIn("no check of missing.elf needed", output)
+        self.assertEqual(self.header.read_text(), fake.CONFIG_H)
+
+    def test_platform_is_built_with_the_barrier(self):
+        output = self.passes("uz_vitis_generate_platform $workspace 1 0")
+        self.assertEqual(output.count("CALL platform generate"), 1)
+        self.assertNotIn("CALL bsp regenerate", output)
+        self.assertIn("are built with portMEMORY_BARRIER", output)
+        self.assert_patched_once()
+
+    def test_platform_build_regenerates_missing_sources(self):
+        self.header.unlink()
+        output = self.passes("uz_vitis_generate_platform $workspace 1 0")
+        self.assertLess(
+            output.index("CALL bsp regenerate"), output.index("CALL platform generate")
+        )
+        self.assert_patched_once()
+
+    def test_platform_build_is_repeated_until_the_kernel_has_the_barrier(self):
+        # Vitis generated the sources during the build, after the patch.
+        output = self.passes(
+            "set unpatched_builds 1\nuz_vitis_generate_platform $workspace 2 0"
+        )
+        self.assertIn("attempt 1 of 2", output)
+        self.assertLess(
+            output.index("CALL platform clean"), output.index("CALL bsp regenerate")
+        )
+        self.assertEqual(output.count("CALL platform generate"), 2)
+        self.assertIn("are built with portMEMORY_BARRIER", output)
+
+    def test_platform_build_stops_if_the_kernel_never_gets_the_barrier(self):
+        result = self.fails(
+            "set unpatched_builds 2\nuz_vitis_generate_platform $workspace 2 0"
+        )
+        self.assertIn("is compiled without portMEMORY_BARRIER", result.stderr)
+        self.assertIn("no current portMEMORY_BARRIER define", result.stderr)
+        self.assertIn("uz_vitis_generate_platform [getws]", result.stderr)
+        self.assertEqual(result.stdout.count("CALL platform generate"), 2)
+
+    def test_applications_are_built_once(self):
+        stale = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("stale")
+        output = self.passes("uz_vitis_build_apps $workspace")
+        for name in ("Baremetal", "FreeRTOS"):
+            self.assertEqual(output.count(f"CALL app build -name {name}"), 1)
+        self.assertNotIn("CALL platform", output)
+        self.assertEqual(stale.read_text(), "fresh")
+
+    def test_application_of_another_build_configuration(self):
+        output = self.passes(
+            "set build_config release\nuz_vitis_build_apps $workspace FreeRTOS"
+        )
+        self.assertEqual(output.count("CALL app build"), 1)
+        self.assertTrue((self.workspace / "FreeRTOS/Release/FreeRTOS.elf").is_file())
+
+    def test_build_without_elf_is_repeated_with_a_new_platform(self):
+        output = self.passes(
+            "set silent_failures 1\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
+        )
+        self.assertIn("produced no ELF (attempt 1 of 2)", output)
+        first, second = (
+            index
+            for index, line in enumerate(output.splitlines())
+            if line == "CALL app build -name FreeRTOS"
+        )
+        generate = output.splitlines().index("CALL platform generate")
+        self.assertTrue(first < generate < second)
+        self.assert_patched_once()
+
+    def test_build_without_elf_stops_after_the_last_attempt(self):
+        result = self.fails(
+            "set silent_failures 2\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
+        )
+        self.assertIn("FreeRTOS was not built (2 attempts)", result.stderr)
+
+    def test_compiler_error_is_reported_at_once(self):
+        result = self.fails(
+            "set compiler_error 1\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
+        )
+        self.assertIn("Error 1", result.stderr)
+        self.assertEqual(result.stdout.count("CALL app build"), 1)
+        self.assertNotIn("CALL platform", result.stdout)
+
+    def launch_check(self, *sections, override=None):
+        elf = self.root / "FreeRTOS.elf"
+        elf.write_bytes(fake.elf64(".text", *sections))
+        if override:
+            (self.workspace / override).touch()
+        return self.tcl(f"uz_vitis_check_freertos_elf $workspace {{{elf.as_posix()}}}")
+
+    def test_launch_accepts_a_kernel_with_the_barrier(self):
+        result = self.launch_check(fake.MARKER, ".comment")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("is built with portMEMORY_BARRIER", result.stdout)
+
+    def test_launch_stops_without_the_barrier(self):
+        result = self.launch_check(".comment")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("The UltraZohm was not programmed", result.stderr)
+        self.assertIn("uz_vitis_build_apps [getws] FreeRTOS", result.stderr)
+        self.assertIn("uz_start_without_memory_barrier.txt", result.stderr)
+
+    def test_launch_only_warns_if_the_override_file_exists(self):
+        for name in (
+            "uz_start_without_memory_barrier.txt",
+            "uz_start_without_memory_barrier.txt.txt",
+            "uz_start_without_memory_barrier",
+        ):
+            result = self.launch_check(override=name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("starting anyway", result.stdout)
+            (self.workspace / name).unlink()
+
+    def test_launch_stops_if_the_elf_cannot_be_checked(self):
+        missing = self.fails("uz_vitis_check_freertos_elf $workspace missing.elf")
+        self.assertIn("missing.elf not found", missing.stderr)
+        elf = self.root / "FreeRTOS.elf"
+        elf.write_bytes(b"\x7fELF" + bytes([1, 1, 1]) + bytes(57))
+        unreadable = self.fails(
+            f"uz_vitis_check_freertos_elf $workspace {{{elf.as_posix()}}}"
+        )
+        self.assertIn("not a 64 bit little endian ELF file", unreadable.stderr)

@@ -34,7 +34,7 @@ cd ..
 set FOLDER_PATH [pwd]
 cd $WS_PATH
 
-# Shared patch portMEMORY_BARRIER bug
+# portMEMORY_BARRIER patch of the FreeRTOS BSP and the build helpers
 source [file join $::uz_vitis_script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
 
 set PLATFORM_NAME 	UltraZohm
@@ -64,9 +64,9 @@ bsp config total_heap_size  200000000
 # .xsa re-import resets BSP settings)
 bsp config use_task_fpu_support 2
 platform write
-# (again if it fails, and portMEMORY_BARRIER is inserted by
-# uz_vitis_generate_platform right before the platform build, see
-# vitis_patch_UltraZohm_freertos_bsp.tcl)
+# Regenerate the BSP, again if it fails. portMEMORY_BARRIER is inserted later,
+# by uz_vitis_generate_platform right before the platform build (see
+# vitis_patch_UltraZohm_freertos_bsp.tcl).
 uz_vitis_bsp_regenerate $WS_PATH FreeRTOS_domain
 
 #####################################################

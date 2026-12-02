@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import fake_vitis_platform as fake
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -28,14 +30,23 @@ class HeadlessBuildTest(unittest.TestCase):
                 folder = repo / "vitis/workspace" / name / "Debug"
                 folder.mkdir(parents=True)
                 (folder / f"{name}.elf").touch()
+            fake.write_fixtures(repo / "fixtures")
+            fake.write_bsp_sources(repo / "vitis/workspace")
             harness = scripts / "test.tcl"
-            harness.write_text("""set ::env(XILINX_VITIS) /fake/vitis
+            harness.write_text(
+                """set ::env(XILINX_VITIS) /fake/vitis
+set fixtures [file join [file dirname [info script]] .. fixtures]
 proc setws {args} {}
-proc platform {args} {puts "CALL platform $args"}
+"""
+                + fake.STUBS
+                + """
 proc app {args} {
     puts "CALL app $args"
-    if {[lindex $args 0] eq "config" && [llength $args] == 4} {
-        return $::config
+    if {[lindex $args 0] eq "config"} {
+        set name [lindex $args 2]
+        if {[llength $args] == 5} {set ::config($name) [lindex $args 4]}
+        if {![info exists ::config($name)]} {return $::initial_config}
+        return $::config($name)
     }
     if {[lindex $args 0] eq "build"} {
         if {$::fail} {error "build failed"}
@@ -45,11 +56,12 @@ proc app {args} {
     }
 }
 proc sysproj {args} {error "Unexpected system project operation"}
-set config [lindex $argv 1]
+set initial_config [lindex $argv 1]
 set fail [lindex $argv 2]
 set argv [list [lindex $argv 0]]
 source [file join [file dirname [info script]] vitis_headless.tcl]
-""")
+"""
+            )
             return subprocess.run(
                 ["tclsh", str(harness), action, config, str(int(fail))],
                 env={

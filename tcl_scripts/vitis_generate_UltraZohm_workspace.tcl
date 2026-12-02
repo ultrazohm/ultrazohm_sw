@@ -40,31 +40,6 @@ set uzcfg(ENABLE_DHCP)		false
 ### End of the Configuration (i.e., you might not want to change anything after this line ;))
 
 
-proc app_clean {{name *}} {
-  set tmplist [app list]
-  set tmplist [split $tmplist "\n"]
-  set index 0
-  foreach element $tmplist {
-    if {[catch {
-      if {![string match "*==*" $element] && ! [string match "*NAME*" $element] && ! [string match "" $element]} {
-        set tmpname [lindex [split $element " "] 1];
-        if {[string match $name $tmpname]} {
-          app clean $tmpname
-          puts "clean -name $tmpname "
-        } else {
-          puts "skip $tmpname"
-        }
-      } else {
-        puts "Debug: (UZ) $element"
-      }
-    } result]} {
-      puts "Error:(UZ) Script (app_clean) failed failed at $element with: $result."
-    }
-    incr index
-  }
-}
-
-
 proc vitis_main {} {
 
   global uzcfg
@@ -111,10 +86,9 @@ proc vitis_main {} {
   uz_vitis_apply_freertos_bsp_settings $uzcfg(ENABLE_DHCP)
 
   puts "Info (UltraZohm): regenerate FreeRTOS BSP"
-  #regenerate board support package
-  # (again if it fails, and portMEMORY_BARRIER is inserted by
-  # uz_vitis_generate_platform right before each platform build, see
-  # vitis_patch_UltraZohm_freertos_bsp.tcl)
+  # Regenerate the board support package, again if it fails. portMEMORY_BARRIER
+  # is inserted later, by uz_vitis_generate_platform right before each platform
+  # build (see vitis_patch_UltraZohm_freertos_bsp.tcl).
   uz_vitis_bsp_regenerate $WS_PATH FreeRTOS_domain
 
 
@@ -231,7 +205,9 @@ proc vitis_main {} {
   ####################################################
   puts "Info (UltraZohm): clean platform and all application projects"
   platform clean
-  app_clean
+  foreach app_name [uz_vitis_app_names] {
+    app clean -name $app_name
+  }
   puts "Info (UltraZohm): build platform and all application projects"
   # Builds the platform with portMEMORY_BARRIER in the FreeRTOS kernel, also if
   # it could not be inserted at first (e.g. after a failed 'bsp regenerate'),

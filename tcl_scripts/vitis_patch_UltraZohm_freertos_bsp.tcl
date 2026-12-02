@@ -45,9 +45,10 @@
 #       and tries again, so that the scripts run through even if the define
 #       cannot be inserted at first.
 #   uz_vitis_bsp_regenerate ws_path domain, uz_vitis_build_apps ws_path ?names?
-#       "bsp regenerate" and "app build" for the workspace scripts, repeated
-#       if they fail on files held open by another process (see the procs).
-#       A compiler or linker error of an application is reported at once.
+#       "bsp regenerate" and "app build" for the workspace scripts and
+#       vitis_headless.tcl, repeated if they fail on files held open by another
+#       process (see the procs). A compiler or linker error of an application
+#       is reported at once.
 #   uz_vitis_patch_freertos_bsp ws_path
 #       inserts the define into every generated copy, or replaces an older
 #       define (idempotent).
@@ -164,9 +165,15 @@ proc uz_vitis_defines_patched_barrier {text} {
   return 1
 }
 
+# The generated FreeRTOS source file 'name' of the BSP (a list, empty if the
+# sources are missing).
+proc uz_vitis_freertos_src {bsp name} {
+  return [glob -nocomplain -- [file join $bsp libsrc freertos10_xilinx_* src $name]]
+}
+
 # 1 if the FreeRTOS port of the BSP defines portMEMORY_BARRIER itself.
 proc uz_vitis_freertos_port_has_barrier {bsp} {
-  foreach f [glob -nocomplain -- [file join $bsp libsrc freertos10_xilinx_* src portmacro.h]] {
+  foreach f [uz_vitis_freertos_src $bsp portmacro.h] {
     if {[uz_vitis_defines_memory_barrier [uz_vitis_read_text $f]]} {
       return 1
     }
@@ -178,15 +185,8 @@ proc uz_vitis_freertos_port_has_barrier {bsp} {
 # include/. The exported copy that the applications compile against is left to
 # "platform generate", which copies it together with the rebuilt library.
 proc uz_vitis_freertos_config_headers {bsp} {
-  set headers {}
-  foreach pat [list \
-      [file join $bsp libsrc freertos10_xilinx_* src FreeRTOSConfig.h] \
-      [file join $bsp include FreeRTOSConfig.h]] {
-    foreach f [glob -nocomplain -- $pat] {
-      lappend headers $f
-    }
-  }
-  return $headers
+  return [concat [uz_vitis_freertos_src $bsp FreeRTOSConfig.h] \
+      [glob -nocomplain -- [file join $bsp include FreeRTOSConfig.h]]]
 }
 
 # The section names of an ELF file given as binary data (64 bit little endian,
@@ -342,7 +342,7 @@ proc uz_vitis_verify_freertos_bsp {ws_path} {
     if {[uz_vitis_freertos_port_has_barrier $bsp]} {
       continue
     }
-    set src [glob -nocomplain -- [file join $bsp libsrc freertos10_xilinx_* src FreeRTOSConfig.h]]
+    set src [uz_vitis_freertos_src $bsp FreeRTOSConfig.h]
     if {[llength $src] != 1} {
       lappend problems "expected one FreeRTOSConfig.h in [file join $bsp libsrc], found [llength $src]"
       continue
@@ -397,9 +397,10 @@ proc uz_vitis_bsp_sources_present {ws_path domain} {
     if {![file exists [file join $bsp include xparameters.h]]} {
       return 0
     }
-  }
-  if {$domain eq "FreeRTOS_domain"} {
-    return [uz_vitis_freertos_bsp_sources_present $ws_path]
+    if {$domain eq "FreeRTOS_domain"
+        && [llength [uz_vitis_freertos_src $bsp FreeRTOSConfig.h]] == 0} {
+      return 0
+    }
   }
   return 1
 }
@@ -430,21 +431,6 @@ proc uz_vitis_bsp_regenerate {ws_path domain {attempts 4} {pause_ms 30000}} {
         $attempts): $msg, trying again in [expr {$pause_ms / 1000}] s"
     after $pause_ms
   }
-}
-
-# 1 if the generated sources of the FreeRTOS BSP are there.
-proc uz_vitis_freertos_bsp_sources_present {ws_path} {
-  set bsps [uz_vitis_freertos_bsp_dirs $ws_path]
-  if {[llength $bsps] == 0} {
-    return 0
-  }
-  foreach bsp $bsps {
-    set src [file join $bsp libsrc freertos10_xilinx_* src FreeRTOSConfig.h]
-    if {[llength [glob -nocomplain -- $src]] == 0} {
-      return 0
-    }
-  }
-  return 1
 }
 
 # Builds the active platform with portMEMORY_BARRIER in the FreeRTOS kernel
@@ -500,6 +486,20 @@ proc uz_vitis_app_names {} {
   return $names
 }
 
+# The ELF file(s) of the application 'name' in the folder of its active build
+# configuration. "app config" reports the configuration in lower case
+# ("debug"), the folder is named Debug.
+proc uz_vitis_app_elfs {ws_path name} {
+  set config [app config -name $name build-config]
+  set elfs {}
+  foreach dir [glob -nocomplain -types d -directory [file join $ws_path $name] -- *] {
+    if {[string equal -nocase [file tail $dir] $config]} {
+      set elfs [concat $elfs [glob -nocomplain -directory $dir -- *.elf]]
+    }
+  }
+  return $elfs
+}
+
 # Builds the application projects 'names' ("app build"), or every application
 # of the workspace if 'names' is empty, each again if no ELF results: "app
 # build" rebuilds the BSPs first, and if that fails (e.g. on a BSP header held
@@ -517,13 +517,12 @@ proc uz_vitis_build_apps {ws_path {names {}} {attempts 4} {pause_ms 30000}} {
     set names [uz_vitis_app_names]
   }
   foreach name $names {
-    set debug_dir [file join $ws_path $name Debug]
     for {set attempt 1} {1} {incr attempt} {
-      foreach elf [glob -nocomplain -- [file join $debug_dir *.elf]] {
+      foreach elf [uz_vitis_app_elfs $ws_path $name] {
         file delete -- $elf
       }
       app build -name $name
-      if {[llength [glob -nocomplain -- [file join $debug_dir *.elf]]] > 0} {
+      if {[llength [uz_vitis_app_elfs $ws_path $name]] > 0} {
         puts "Info (UltraZohm): built the application $name"
         break
       }
@@ -534,7 +533,7 @@ proc uz_vitis_build_apps {ws_path {names {}} {attempts 4} {pause_ms 30000}} {
       puts "Warning (UltraZohm): building $name produced no ELF (attempt $attempt of\
           $attempts), building the platform and $name again"
       after $pause_ms
-      uz_vitis_generate_platform $ws_path
+      uz_vitis_generate_platform $ws_path $attempts $pause_ms
       after $pause_ms
     }
   }

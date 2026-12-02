@@ -70,6 +70,11 @@ html_theme = 'pydata_sphinx_theme'
 html_theme_options = {
     "navigation_with_keys": True,
     "use_edit_page_button": True,
+    "announcement": (
+        "The UltraZohm hardware is distributed by and available from "
+        "<a href='https://zohm-control.com'>Zohm Control</a>."
+    ),
+    "github_url": "https://github.com/ultrazohm/ultrazohm_sw",
     # Privacy-friendly analytics by Plausible (no cookies), see
     # https://pydata-sphinx-theme.readthedocs.io/en/stable/user_guide/analytics.html
     "analytics": {

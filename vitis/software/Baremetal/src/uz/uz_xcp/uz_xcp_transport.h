@@ -45,16 +45,6 @@
 void uz_xcp_transport_init(uint32_t isr_frequency_Hz);
 
 /**
- * @brief Result of one DAQ cycle.
- */
-typedef struct
-{
-    uint32_t published_bytes;   /**< bytes published in this cycle                   */
-    uint32_t publish_cycles;    /**< CPU cycles of the publish (cache clean, position) */
-    uint32_t daq_notifications; /**< DAQ notifications sent to the A53 so far          */
-} uz_xcp_transport_daq_cycle_t;
-
-/**
  * @brief Starts a DAQ cycle: the engine's queue writes into the DAQ ring until
  * uz_xcp_transport_end_daq_cycle(). Call in the control ISR before the DAQ
  * events.
@@ -66,19 +56,15 @@ void uz_xcp_transport_begin_daq_cycle(void);
  * ring, makes the DTOs of this cycle visible to the A53 (one cache clean for
  * all of them) and signals the A53 if enough data, or old enough data, waits
  * (one interrupt per control cycle would cost the A53 too much at 40 kHz).
- *
- * @param cycle Result of this cycle
  */
-void uz_xcp_transport_end_daq_cycle(uz_xcp_transport_daq_cycle_t *cycle);
+void uz_xcp_transport_end_daq_cycle(void);
 
 /**
  * @brief Executes the command datagrams the A53 has handed over. A command
  * runs only when the response ring has room for its response; otherwise the
  * datagram waits for the next call.
- *
- * @return Number of commands executed
  */
-uint32_t uz_xcp_transport_execute_commands(void);
+void uz_xcp_transport_execute_commands(void);
 
 /**
  * @brief Counts DTOs the engine skipped after the DAQ ring refused a DTO of

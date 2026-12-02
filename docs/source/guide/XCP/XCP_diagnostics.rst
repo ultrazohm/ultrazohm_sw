@@ -185,34 +185,8 @@ A53 gateway counters
      - 0
      - DTOs in the segments that the full DAQ queue dropped (``uz_xcp_gateway_daq_queue_dropped_count`` counts the segments). The master sees each of them as a gap in the transport counter.
 
-Time profile of the R5
-----------------------
-
-The R5 also measures where its time goes.
-It times every call of ``uz_xcp_trigger_daq_events()`` and the execution of commands with its CPU cycle counter and keeps the sums in the structure ``uz_xcp_profile`` (``uz_xcp_profile.c``).
-``xcp_poll.py --stress`` clears the sums before a run, reads them at the end of the run while DAQ is still running, and prints:
-
-- the run time of the control interrupt per cycle and the part of it spent in ``uz_xcp_trigger_daq_events()``, on average and at most,
-- how this part splits into writing the DTOs into the DAQ ring and publishing them (cache clean and write position),
-- the data rate into the DAQ ring and the cost of sampling and publishing per KB,
-- the IPIs from the control interrupt per second,
-- how the time of the R5 splits into the control interrupt and the execution of commands.
-
-The profile costs a few reads of the cycle counter per control cycle.
-It is switched off with ``UZ_XCP_PROFILE`` set to ``0`` in ``uz/uz_xcp/uz_xcp.h``.
-
-Time profile of the A53
------------------------
-
-The gateway measures its own time with the system counter of the A53 and writes the sums behind its counters into the OCM.
-``xcp_poll.py --stress`` prints them next to the profile of the R5:
-
-- how the time of the A53 splits into idle time, the interrupt hook, the tx task and everything else (network stack, interrupts of the Ethernet controller, other tasks, and the task switch after every datagram of the tx task),
-- the interrupts per second and the time of the interrupt hook, and per segment of measurement data the time to copy it out of the OCM and into the queue,
-- the datagrams per second, their average size, the time of one ``lwip_sendto()`` call and the time of the tx task per datagram.
-
-The idle time comes from a task at the idle priority that only runs when nothing else needs the processor.
-The profile is switched off with ``UZ_XCP_GATEWAY_PROFILE`` set to ``0`` in ``uz_xcp_gateway_profile.h``.
+Consistency checks of the engine
+--------------------------------
 
 The engine contains consistency checks from upstream XCPlite, some of them in the code that runs in the control interrupt.
 The Debug build of Vitis keeps them active, and a failing check stops the R5.

@@ -111,7 +111,7 @@ static void uz_xcp_transport_notify_a53(void);
 static void uz_xcp_transport_notify_daq(uint32_t published_bytes);
 static void uz_xcp_transport_publish_response(void);
 static bool uz_xcp_transport_take_next_command_datagram(void);
-static bool uz_xcp_transport_execute_frames(uint32_t *executed);
+static bool uz_xcp_transport_execute_frames(void);
 
 void uz_xcp_transport_init(uint32_t isr_frequency_Hz)
 {
@@ -132,20 +132,14 @@ void uz_xcp_transport_begin_daq_cycle(void)
     transport.sampling_daq = true;
 }
 
-void uz_xcp_transport_end_daq_cycle(uz_xcp_transport_daq_cycle_t *cycle)
+void uz_xcp_transport_end_daq_cycle(void)
 {
-    uz_assert_not_NULL(cycle);
     transport.sampling_daq = false;
-    const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
-    cycle->published_bytes = uz_ocmRing_publish(transport.rings.daq);
-    cycle->publish_cycles = uz_xcp_platform_read_cpu_cycles() - start_cycles;
-    uz_xcp_transport_notify_daq(cycle->published_bytes);
-    cycle->daq_notifications = uz_xcp_transport_daq_notify_count;
+    uz_xcp_transport_notify_daq(uz_ocmRing_publish(transport.rings.daq));
 }
 
-uint32_t uz_xcp_transport_execute_commands(void)
+void uz_xcp_transport_execute_commands(void)
 {
-    uint32_t executed = 0U;
     const bool has_work = transport.command.in_progress || (uz_ocmRing_poll(transport.rings.command) != 0U);
     if (has_work)
     {
@@ -159,7 +153,7 @@ uint32_t uz_xcp_transport_execute_commands(void)
             }
             if (transport.command.in_progress)
             {
-                waiting = !uz_xcp_transport_execute_frames(&executed);
+                waiting = !uz_xcp_transport_execute_frames();
                 if (!waiting)
                 {
                     transport.command.in_progress = false;
@@ -178,7 +172,6 @@ uint32_t uz_xcp_transport_execute_commands(void)
         }
         uz_xcp_transport_command_corrupt_count = uz_ocmRing_get_resync_count(transport.rings.command);
     }
-    return (executed);
 }
 
 /*----------------------------------------------------------------------------
@@ -411,7 +404,7 @@ static bool uz_xcp_transport_take_next_command_datagram(void)
 /* Executes the frames of the current datagram. Padding or a malformed frame
  * ends the datagram. Returns false if a frame has to wait for room in the
  * response ring (the datagram resumes there at the next call). */
-static bool uz_xcp_transport_execute_frames(uint32_t *executed)
+static bool uz_xcp_transport_execute_frames(void)
 {
     bool has_room = true;
     uint16_t dlc = uz_xcp_frame_get_dlc(&transport.command.datagram, transport.command.offset);
@@ -430,7 +423,6 @@ static bool uz_xcp_transport_execute_frames(uint32_t *executed)
                 const uint8_t *const packet = &transport.command.datagram.bytes[transport.command.offset + UZ_XCP_TL_HEADER_BYTES];
                 // cppcheck-suppress misra-c2012-11.5 //. the engine API takes the command as uint32_t words, the R5 allows unaligned word loads
                 (void)XcpCommand((const uint32_t *)(const void *)packet, (uint8_t)dlc);
-                (*executed)++;
             }
             transport.command.offset = uz_xcp_frame_get_next_offset(transport.command.offset, dlc);
             dlc = uz_xcp_frame_get_dlc(&transport.command.datagram, transport.command.offset);

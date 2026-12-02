@@ -19,7 +19,7 @@
 /**
  * @file uz_xcp_platform.h
  * @brief R5 CPU cycle counter (PMU PMCCNTR, 2 ns at 500 MHz) for the time-outs
- * and the profile of uz_xcp. It wraps every ~8.6 s, so only differences are
+ * of uz_xcp. It wraps every ~8.6 s, so only differences are
  * meaningful. uz_xcp_platform.c also implements the platform functions the
  * XCPlite engine needs (mutex, clock).
  */

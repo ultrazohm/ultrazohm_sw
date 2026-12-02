@@ -141,24 +141,9 @@ typedef enum
     UZ_XCP_GATEWAY_DIAG_IPI_COUNT,                    /**< IPIs handled (A53 liveness)               */
     UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_LEVEL,              /**< DAQ queue fill (gauge)                    */
     UZ_XCP_GATEWAY_DIAG_MASTER_LOST_COUNT,            /**< sessions closed by the gateway            */
-    /* A53 time profile (UZ_XCP_GATEWAY_PROFILE; 0 when off): microsecond sums of
-     * the A53 system counter that wrap after ~71 min, so the master uses
-     * differences over a run. Read by tools/xcp_test/xcp_poll.py --stress only,
-     * not part of the A2L. */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_NOW_US,            /**< A53 time base                      */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_IDLE_US,           /**< CPU time left to the idle probe    */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_US,            /**< in the IPI handler                 */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_IPI_MAX_US,        /**< longest IPI handler, last second   */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_DRAIN_US,          /**< DAQ ring -> segments copy          */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_ENQUEUE_US,        /**< segments -> queue (FromISR copies) */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SEGMENT_COUNT,     /**< segments queued                    */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_TX_US,             /**< transmit task: batching + sendto   */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_US,         /**< inside lwip_sendto                 */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_CALL_COUNT, /**< lwip_sendto calls                  */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_TX_KIB,            /**< datagram bytes handed to lwIP, KiB */
-    UZ_XCP_GATEWAY_DIAG_PROFILE_SENDTO_MAX_US,     /**< longest sendto, last second        */
-    /* Counters appended after the profile (append only). */
-    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT, /**< DTOs in the dropped DAQ segments */
+    /* Words 15 ... 26 held the A53 time profile (removed 2026-12-02). They stay
+     * unused, so the addresses of the following counters (A2L) do not change. */
+    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT = 27, /**< DTOs in the dropped DAQ segments */
     UZ_XCP_GATEWAY_DIAG_SLOT_COUNT
 } uz_xcp_gateway_diag_slot_t;
 

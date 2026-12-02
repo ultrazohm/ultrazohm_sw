@@ -40,16 +40,6 @@
 #endif
 
 /**
- * @brief Transport profile. 1 (default): uz_xcp_trigger_daq_events() and the
- * command execution are timed with the CPU cycle counter, the sums are in
- * uz_xcp_profile (tools/xcp_test/xcp_poll.py --stress prints them). Costs a few
- * cycle counter reads per control cycle. 0: no profile.
- */
-#ifndef UZ_XCP_PROFILE
-#define UZ_XCP_PROFILE 1
-#endif
-
-/**
  * @brief Initializes the XCP engine, the OCM rings and the DAQ events. Call
  * once after uz_SystemTime is initialized and before the control ISR is
  * enabled. Asserts if the engine cannot be set up.

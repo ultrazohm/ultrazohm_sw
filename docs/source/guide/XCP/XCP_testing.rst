@@ -86,7 +86,7 @@ Step 5: throughput and losses
     python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --stress --stress-bytes 938 --daq-seconds 60
 
 The stress test measures a block of the OCM on ``DAQ_R5`` with the given number of bytes per control cycle (938 bytes are 300 Mbit/s at 40 kHz).
-It prints the data rate, the frames per datagram, a check of the transport counter, the change of the counters of both processors and the time profiles of both processors.
+It prints the data rate, the frames per datagram, a check of the transport counter and the change of the counters of both processors.
 The meaning of its exit code is given in :ref:`xcp_usage`.
 
 The A53 stamps the transport counter when it sends a datagram, in the order of sending.

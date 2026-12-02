@@ -49,7 +49,6 @@
 #include "uz_xcp_gateway.h"
 #include "uz_logging_path.h"
 #if UZ_XCP_ENABLE
-#include "uz_xcp_gateway_profile.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -186,7 +185,6 @@ typedef struct
      * The next queued message carries them in its counter field. */
     uint32_t unreported_losses;
     uint32_t losses_generation; /* master generation the losses belong to */
-    uint64_t enqueue_ticks;     /* profile: time in the DAQ queue calls of this drain */
 } uz_xcp_gateway_ipi_handler_t;
 
 static uz_xcp_gateway_t gateway = {.udp_socket = -1};
@@ -271,7 +269,7 @@ static QueueHandle_t uz_xcp_gateway_peek_frame(uz_xcp_gateway_frame_t *frame);
 static uint32_t uz_xcp_gateway_append_frame(uz_xcp_gateway_transmitter_t *self, uint32_t fill);
 static uint32_t uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t fill);
 static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self);
-static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length, uint64_t batch_start);
+static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length);
 static void uz_xcp_gateway_supervise_master(uz_xcp_gateway_transmitter_t *self);
 static bool uz_xcp_gateway_master_is_silent(void);
 static void uz_xcp_gateway_close_lost_session(const char *reason);
@@ -304,7 +302,6 @@ uz_xcp_gateway_status_t uz_xcp_gateway_init(uint32_t thread_stack_size, uint32_t
     }
     if (status == UZ_XCP_GATEWAY_OK)
     {
-        uz_xcp_gateway_profile_init();
         gateway.is_ready = true; /* from here on the IPI handler may touch the queues and rings */
     }
     return (status);
@@ -315,7 +312,6 @@ void uz_xcp_gateway_handle_ipi(BaseType_t *higher_priority_task_woken)
     uz_assert_not_NULL(higher_priority_task_woken);
     if (gateway.is_ready) /* otherwise a pre-init IPI (the R5 boots first); isr.c still clears the status */
     {
-        const uint64_t start = uz_xcp_gateway_profile_now();
         uz_xcp_gateway_ipi_count++;
         uz_xcp_gateway_follow_session();
         bool enqueued = uz_xcp_gateway_drain_responses(higher_priority_task_woken);
@@ -332,7 +328,6 @@ void uz_xcp_gateway_handle_ipi(BaseType_t *higher_priority_task_woken)
             (void)xSemaphoreGiveFromISR(gateway.transmit_signal, higher_priority_task_woken); /* wake the transmit task */
         }
         uz_xcp_gateway_publish_diagnostics();
-        uz_xcp_gateway_profile_add_ipi(start);
     }
 }
 
@@ -396,7 +391,6 @@ static bool uz_xcp_gateway_enqueue_frame(QueueHandle_t queue, uz_xcp_gateway_fra
  * transmit task stalled for longer than the queue depth covers. */
 static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken)
 {
-    const uint64_t start = uz_xcp_gateway_profile_now();
     bool enqueued = false;
     const bool master_valid = gateway.master.is_valid;
     if ((ipi_handler.daq_segment.length != 0U) && master_valid) /* no master yet: drop */
@@ -407,11 +401,9 @@ static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_wo
             uz_xcp_gateway_daq_queue_dropped_count++;
             uz_xcp_gateway_daq_queue_dropped_dto_count += ipi_handler.daq_segment_dtos;
         }
-        uz_xcp_gateway_profile_count_segment();
     }
     ipi_handler.daq_segment.length = 0U;
     ipi_handler.daq_segment_dtos = 0U;
-    ipi_handler.enqueue_ticks += uz_xcp_gateway_profile_now() - start;
     return (enqueued);
 }
 
@@ -451,15 +443,12 @@ static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
         {
             uz_xcp_gateway_daq_level_max_bytes = available_bytes;
         }
-        const uint64_t drain_start = uz_xcp_gateway_profile_now();
-        ipi_handler.enqueue_ticks = 0U;
         enqueued = uz_xcp_gateway_pack_daq_segments(higher_priority_task_woken);
         if (uz_xcp_gateway_queue_daq_segment(higher_priority_task_woken)) /* the last, partly filled segment */
         {
             enqueued = true;
         }
         uz_ocmRing_release(gateway.rings.daq);
-        uz_xcp_gateway_profile_add_drain(uz_xcp_gateway_profile_now() - drain_start, ipi_handler.enqueue_ticks);
     }
     return (enqueued);
 }
@@ -525,7 +514,6 @@ static void uz_xcp_gateway_publish_diagnostics(void)
     mirror[UZ_XCP_GATEWAY_DIAG_IPI_COUNT] = uz_xcp_gateway_ipi_count;
     mirror[UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_LEVEL] = (uint32_t)uxQueueMessagesWaitingFromISR(gateway.daq_queue);
     mirror[UZ_XCP_GATEWAY_DIAG_MASTER_LOST_COUNT] = uz_xcp_gateway_master_lost_count;
-    uz_xcp_gateway_profile_publish(mirror);
     mirror[UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT] = uz_xcp_gateway_daq_queue_dropped_dto_count;
     uz_ocmRing_clean_cache(mirror, 4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT);
 }
@@ -714,7 +702,6 @@ static void uz_xcp_gateway_transmit_task(void *argument)
 static void uz_xcp_gateway_transmit_next_datagram(uz_xcp_gateway_transmitter_t *self)
 {
     uz_xcp_gateway_follow_master_change(self);
-    const uint64_t batch_start = uz_xcp_gateway_profile_now();
     if (uz_xcp_gateway_take_frame(&self->frame))
     {
         uint32_t fill = uz_xcp_gateway_append_frame(self, 0U);
@@ -722,7 +709,7 @@ static void uz_xcp_gateway_transmit_next_datagram(uz_xcp_gateway_transmitter_t *
         const bool master_valid = gateway.master.is_valid;
         if ((fill != 0U) && master_valid) /* otherwise nothing valid to send, or no master yet (DAQ before CONNECT) */
         {
-            uz_xcp_gateway_send_datagram(self, fill, batch_start);
+            uz_xcp_gateway_send_datagram(self, fill);
             uz_xcp_gateway_supervise_master(self);
             /* Lets lwIP's tcpip thread and the receive task run between
              * datagrams. They run at this task's priority, FreeRTOS does not
@@ -847,13 +834,12 @@ static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self)
     return (valid);
 }
 
-static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length, uint64_t batch_start)
+static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length)
 {
     struct sockaddr_in destination = {0};
     taskENTER_CRITICAL();
     destination = gateway.master.endpoint; /* consistent copy against a concurrent endpoint change */
     taskEXIT_CRITICAL();
-    uz_xcp_gateway_profile_add_batching(batch_start);
     ssize_t sent = -1;
     uint32_t attempt = 0U;
     bool done = false;
@@ -863,10 +849,8 @@ static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uin
         {
             vTaskDelay(1U); /* one tick: the GEM drains its TX ring in hardware */
         }
-        const uint64_t send_start = uz_xcp_gateway_profile_now();
         // cppcheck-suppress misra-c2012-11.3 //. the socket API takes a generic socket address
         sent = lwip_sendto(gateway.udp_socket, &self->buffers[self->next_buffer][0], length, 0, (struct sockaddr *)&destination, (socklen_t)sizeof(destination));
-        uz_xcp_gateway_profile_add_sendto(send_start, (sent >= 0), length);
         if (sent >= 0)
         {
             done = true;

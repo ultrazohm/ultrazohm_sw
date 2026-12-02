@@ -478,12 +478,12 @@ Files
      - transport layer of the engine on the rings, command execution
    * - ``Baremetal/src/uz/uz_xcp/uz_xcp_daq.c``, ``uz_xcp_memory.c``
      - time slices and DAQ budget arithmetic, readable and writable memory, 8-byte writes (unit-tested)
-   * - ``Baremetal/src/uz/uz_xcp/uz_xcp_platform.c``, ``uz_xcp_profile.c``
-     - mutex, clock and ``assert()`` handler for the engine, transport profile
+   * - ``Baremetal/src/uz/uz_xcp/uz_xcp_platform.c``
+     - mutex, clock and ``assert()`` handler for the engine
    * - ``Baremetal/src/uz/uz_xcp/uz_xcp_snprintf.c``
      - small ``snprintf()`` for the engine, without the C library's stdio (unit-tested)
-   * - ``FreeRTOS/sw/xcp_gateway/uz_xcp_gateway.c``, ``uz_xcp_gateway_profile.c``
-     - UDP gateway: two tasks and the hook in ``APU_IPI_ISR``; its time profile
+   * - ``FreeRTOS/sw/xcp_gateway/uz_xcp_gateway.c``
+     - UDP gateway: two tasks and the hook in ``APU_IPI_ISR``
 
 Changes to the upstream engine files are kept minimal, are marked with ``UZ patch`` in the source and are activated through ``xcplib_r5_cfg.h``, so that a newer XCPlite release can be taken over file by file.
 Among them are the memory access checks, the DAQ budget and the 8-byte write, and that the engine compiles only in an XCP build.

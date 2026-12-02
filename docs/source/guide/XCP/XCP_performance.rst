@@ -127,10 +127,10 @@ The bytes per cycle include the 48 bytes that ``isr_jitter.py`` itself measures.
 - Most of the 16 µs belong to the control application, not to XCP. The register writes to the PWM IP core alone take 9.8 µs, see `Jitter of the control interrupt`_.
 - The XCP part follows the costs given in :ref:`xcp_architecture`: about 2.2 µs per KB of data and about 0.5 µs for every further ODT.
 - The run time varies little. The 99.9th percentile is at most 0.7 µs above the median up to 2 KB per cycle and 1 µs above it at 3.6 KB. In 99 % of the cycles the interrupt starts at most 0.19 µs late at every load (one run: 0.37 µs at 3648 bytes per cycle).
-- Share of the R5 taken by ``ISR_Control`` (without the ISR diagnostics): 69 % at 500 bytes per cycle and 73 % at 938 bytes per cycle at 40 kHz, 26 % at 3750 bytes per cycle at 10 kHz. The rest is left to the main loop.
+- Share of the R5 taken by ``ISR_Control`` (without the ISR diagnostics; this and the idle time of the A53 come from the time profiles of both processors, removed since): 69 % at 500 bytes per cycle and 73 % at 938 bytes per cycle at 40 kHz, 26 % at 3750 bytes per cycle at 10 kHz. The rest is left to the main loop.
 - Idle time of the A53: 69 % at 500 bytes per cycle and 40 % at 938 bytes per cycle at 40 kHz, 43 % at 3750 bytes per cycle at 10 kHz.
 - The DAQ ring was at most 4.6 % full (40 kHz, 938 bytes per cycle) and 6.9 % full (10 kHz, 3750 bytes per cycle). At 300 Mbit/s the A53 received about 8000 IPIs per second.
-- The diagnostics cost no more than a different link order of the same code (see the next point), measured with entries of 240 bytes: ``UZ_XCP_PROFILE``, the asserts of the engine and ``XCP_ENABLE_TEST_CHECKS`` each, and 0.35 µs all three together. Only the two checks per ODT entry in the copy loop of the engine matter, with many small entries (see `Many separate signals`_).
+- The diagnostics cost no more than a different link order of the same code (see the next point), measured with entries of 240 bytes: the R5 time profile (``UZ_XCP_PROFILE``, removed since), the asserts of the engine and ``XCP_ENABLE_TEST_CHECKS`` each, and 0.35 µs all three together. Only the two checks per ODT entry in the copy loop of the engine matter, with many small entries (see `Many separate signals`_).
 - Two builds of the same code with a different link order differ by up to 0.7 µs at 938 bytes per cycle (median), through conflicts in the instruction cache, while the same build repeats within 0.03 µs. Compare two firmware versions only by differences clearly above 0.5 µs, or link both in several orders (``link_order.py`` of the bench in November 2026 reordered the ``subdir.mk`` includes of ``Debug/makefile``).
 - Example: the loss report in the counter field (see :ref:`xcp_diagnostics`) first seemed to cost 0.5 µs. Linked in five orders, the firmware with it took 16.12 to 16.76 µs at 0 bytes and 18.26 to 18.90 µs at 900 bytes per cycle, the firmware without it 16.25 and 18.28 to 18.38 µs (median, without the ISR diagnostics). The loss report costs no measurable time.
 
@@ -236,8 +236,8 @@ Do not try these again without a new idea.
      - Commands were as fast as with the current solution, but there were rare delays of 5 to 29 ms next to the priority-1 tasks of the application (polled I2C, CAN).
    * - Former transport: a faster copy of the measurement data in the main loop (software prefetch, dropping old data, shorter chains, interrupting the copy for a command)
      - None of them moved the limit of about 1000 bytes per cycle at 40 kHz, and interrupting the copy lost data. The rings replaced the copy.
-   * - Switching off ``UZ_XCP_PROFILE``, the asserts of the engine or ``XCP_ENABLE_TEST_CHECKS`` to shorten ``ISR_Control``
-     - Each alone changed the run time no more than a different link order of the same code, all three together by 0.35 µs (entries of 240 bytes). The profile shows the load of the R5, and ``XCP_ENABLE_TEST_CHECKS`` also checks the length of every command from the network. Only the two checks per entry in the copy loop cost time. They are removed now, see `Many separate signals`_.
+   * - Switching off the R5 time profile, the asserts of the engine or ``XCP_ENABLE_TEST_CHECKS`` to shorten ``ISR_Control``
+     - Each alone changed the run time no more than a different link order of the same code, all three together by 0.35 µs (entries of 240 bytes). ``XCP_ENABLE_TEST_CHECKS`` also checks the length of every command from the network. The time profiles of both processors were removed in December 2026 to keep the code lean, not for their cost. Only the two checks per entry in the copy loop cost time. They are removed now, see `Many separate signals`_.
 
 Open points
 -----------

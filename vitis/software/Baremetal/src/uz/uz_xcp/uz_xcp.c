@@ -22,7 +22,6 @@
 #include "uz_xcp_engine_hooks.h"
 #include "uz_xcp_memory.h"
 #include "uz_xcp_platform.h"
-#include "uz_xcp_profile.h"
 #include "uz_xcp_transport.h"
 #include "uz_xcp_ocm.h"
 #include "../uz_HAL.h"
@@ -124,35 +123,24 @@ void uz_xcp_init(float control_isr_period_s)
     uz_assert(engine_ready);
     XcpStart(queueInit(0U), false);
     uz_xcp_create_daq_events(isr_frequency_Hz);
-    uz_xcp_profile_init();
     self.is_ready = true;
 }
 
 void uz_xcp_trigger_daq_events(void)
 {
     uz_assert(self.is_ready);
-    uz_xcp_profile_daq_cycle_t profile = {0};
-    uz_xcp_profile_begin_daq_cycle(&profile);
     uz_xcp_control_cycle_count++;
     /* Every sample of this cycle carries the cycle's start, the timer value
      * uz_SystemTime_ISR_Tic() latched at ISR entry (the DAQ clock). */
     uz_xcp_sample_daq_events(uz_SystemTime_GetIsrStartTicks());
-    uz_xcp_profile_mark_sampled(&profile);
-    uz_xcp_transport_daq_cycle_t transport_cycle = {0};
-    uz_xcp_transport_end_daq_cycle(&transport_cycle);
-    uz_xcp_profile_end_daq_cycle(&profile, &transport_cycle);
+    uz_xcp_transport_end_daq_cycle();
 }
 
 void uz_xcp_process_commands(void)
 {
     uz_assert(self.is_ready);
     uz_xcp_update_main_loop_health();
-    const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
-    const uint32_t executed = uz_xcp_transport_execute_commands();
-    if (executed != 0U)
-    {
-        uz_xcp_profile_add_commands(start_cycles, executed);
-    }
+    uz_xcp_transport_execute_commands();
 }
 
 /*----------------------------------------------------------------------------

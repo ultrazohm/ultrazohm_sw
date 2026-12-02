@@ -69,8 +69,7 @@ R5_EVENTS = [
 # independent of any build, read by the master through the R5 engine. Keep in
 # sync with that enum.
 A53_DIAG_ADDR = 0xFFFFC008
-# (slot, name); slots 15..26 hold the A53 time profile, which only
-# xcp_poll.py --stress reads.
+# (slot, name); slots 15..26 are unused (the former A53 time profile).
 A53_DIAG_COUNTERS = list(enumerate([
     "uz_xcp_gateway_ring_resync_count", "uz_xcp_gateway_daq_level_max_bytes", "uz_xcp_gateway_command_dropped_count",
     "uz_xcp_gateway_drain_capped_count", "uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count",

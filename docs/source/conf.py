@@ -75,10 +75,9 @@ html_theme_options = {
     "use_edit_page_button": True,
     # Show the project name next to the header logo.
     "logo": {"text": "UltraZohm"},
-    "announcement": (
-        "The UltraZohm hardware is distributed by and available from "
-        "<a href='https://zohm-control.com'>Zohm Control</a>."
-    ),
+    # Loaded from a URL so the theme adds a close button (hidden for 14 days).
+    # Text: docs/source/_static/announcement.html
+    "announcement": "https://ultrazohm.org/_static/announcement.html",
     "github_url": "https://github.com/ultrazohm/ultrazohm_sw",
     # Version dropdown: main is published at the site root, develop under /dev/.
     # CI sets DOCS_VERSION to "stable" or "dev"; see .github/workflows/github_pages.yml.

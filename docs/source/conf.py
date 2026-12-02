@@ -49,9 +49,9 @@ pio.templates.default = \"plotly_white\"
 
 templates_path = ['_templates']
 exclude_patterns = []
-# Same UZ symbol as the VS Code extension, used as favicon and header logo.
-html_favicon = "../../ultrazohm-extension/media/ultrazohm.svg"
-html_logo = "../../ultrazohm-extension/media/ultrazohm.svg"
+# Purple UZ symbol (copy of ultrazohm-extension/media/ultrazohm.svg), used as favicon and header logo.
+html_favicon = "favicon.svg"
+html_logo = "favicon.svg"
 
 tikz_proc_suite = "GhostScript"
 breathe_projects = {"doxygen_baremetal_r5": "../doxygen_output/xml"}

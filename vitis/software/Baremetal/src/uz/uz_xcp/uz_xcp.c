@@ -27,7 +27,6 @@
 #include "uz_xcp_ocm.h"
 #include "../uz_HAL.h"
 #include "../uz_SystemTime/uz_SystemTime.h"
-#include "../../include/isr_diag.h"
 #include "../../third_party/xcplite/xcplite.h"
 
 /* Project name and EPK the engine reports (GET_ID). The A2L has no EPK. */
@@ -235,10 +234,8 @@ static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz)
  * into the DAQ ring. An event without a running list costs only a check. */
 static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks)
 {
-    const uint32_t diag_start = uz_isr_diag_read_cycles();
     uz_xcp_transport_begin_daq_cycle();
     XcpEventAt(self.control_event, cycle_start_ticks);
-    const uint32_t diag_control_event = uz_isr_diag_read_cycles();
     const uint32_t due_slices = uz_xcp_daq_advance_slices();
     for (uint32_t i = 0U; i < UZ_XCP_DAQ_SLICE_COUNT; i++)
     {
@@ -247,7 +244,6 @@ static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks)
             XcpEventAt(self.slice_events[i], cycle_start_ticks);
         }
     }
-    uz_isr_diag_set_xcp_split(diag_control_event - diag_start, uz_isr_diag_read_cycles() - diag_control_event);
 }
 
 /* Once per control period: measure the main-loop gap, and drop the cached copy

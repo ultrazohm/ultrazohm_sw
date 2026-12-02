@@ -24,7 +24,6 @@
 #include "uz_xcp_frame.h"
 #include "uz_xcp_platform.h"
 #include "../uz_HAL.h"
-#include "../../include/isr_diag.h"
 #include "../../third_party/xcplite/xcplite.h" /* XcpCommand */
 #include "../../third_party/xcplite/xcptl.h"   /* XcpTlSendCrm, XcpTlWaitForTransmitQueueEmpty */
 #include "../../third_party/xcplite/queue.h"   /* queueInit, queueAcquire, queuePush */
@@ -150,7 +149,6 @@ uint32_t uz_xcp_transport_execute_commands(void)
     const bool has_work = transport.command.in_progress || (uz_ocmRing_poll(transport.rings.command) != 0U);
     if (has_work)
     {
-        uz_isr_diag_set_main_phase(UZ_ISR_DIAG_MAIN_XCP_COMMANDS);
         bool waiting = false;
         bool more_datagrams = true;
         while (more_datagrams && (!waiting))
@@ -179,7 +177,6 @@ uint32_t uz_xcp_transport_execute_commands(void)
             uz_xcp_transport_command_wait_count++;
         }
         uz_xcp_transport_command_corrupt_count = uz_ocmRing_get_resync_count(transport.rings.command);
-        uz_isr_diag_set_main_phase(UZ_ISR_DIAG_MAIN_OTHER);
     }
     return (executed);
 }

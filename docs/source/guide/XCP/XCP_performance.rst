@@ -95,7 +95,7 @@ Load of the processors
 ----------------------
 
 Run time of ``ISR_Control``, measured with ``isr_jitter.py`` for 30 s per point, in µs as median / 99th percentile / 99.9th percentile.
-The firmware was built with ``UZ_ISR_DIAG`` set to 1, which adds about 0.8 µs to every value.
+The firmware was built with the ISR timing diagnostics of that time (``UZ_ISR_DIAG``, removed since), which added about 0.8 µs to every value.
 The bytes per cycle include the 48 bytes that ``isr_jitter.py`` itself measures.
 
 .. list-table::
@@ -127,12 +127,12 @@ The bytes per cycle include the 48 bytes that ``isr_jitter.py`` itself measures.
 - Most of the 16 µs belong to the control application, not to XCP. The register writes to the PWM IP core alone take 9.8 µs, see `Jitter of the control interrupt`_.
 - The XCP part follows the costs given in :ref:`xcp_architecture`: about 2.2 µs per KB of data and about 0.5 µs for every further ODT.
 - The run time varies little. The 99.9th percentile is at most 0.7 µs above the median up to 2 KB per cycle and 1 µs above it at 3.6 KB. In 99 % of the cycles the interrupt starts at most 0.19 µs late at every load (one run: 0.37 µs at 3648 bytes per cycle).
-- Share of the R5 taken by ``ISR_Control`` (without ``UZ_ISR_DIAG``): 69 % at 500 bytes per cycle and 73 % at 938 bytes per cycle at 40 kHz, 26 % at 3750 bytes per cycle at 10 kHz. The rest is left to the main loop.
+- Share of the R5 taken by ``ISR_Control`` (without the ISR diagnostics): 69 % at 500 bytes per cycle and 73 % at 938 bytes per cycle at 40 kHz, 26 % at 3750 bytes per cycle at 10 kHz. The rest is left to the main loop.
 - Idle time of the A53: 69 % at 500 bytes per cycle and 40 % at 938 bytes per cycle at 40 kHz, 43 % at 3750 bytes per cycle at 10 kHz.
 - The DAQ ring was at most 4.6 % full (40 kHz, 938 bytes per cycle) and 6.9 % full (10 kHz, 3750 bytes per cycle). At 300 Mbit/s the A53 received about 8000 IPIs per second.
 - The diagnostics cost no more than a different link order of the same code (see the next point), measured with entries of 240 bytes: ``UZ_XCP_PROFILE``, the asserts of the engine and ``XCP_ENABLE_TEST_CHECKS`` each, and 0.35 µs all three together. Only the two checks per ODT entry in the copy loop of the engine matter, with many small entries (see `Many separate signals`_).
 - Two builds of the same code with a different link order differ by up to 0.7 µs at 938 bytes per cycle (median), through conflicts in the instruction cache, while the same build repeats within 0.03 µs. Compare two firmware versions only by differences clearly above 0.5 µs, or link both in several orders (``link_order.py`` of the bench in November 2026 reordered the ``subdir.mk`` includes of ``Debug/makefile``).
-- Example: the loss report in the counter field (see :ref:`xcp_diagnostics`) first seemed to cost 0.5 µs. Linked in five orders, the firmware with it took 16.12 to 16.76 µs at 0 bytes and 18.26 to 18.90 µs at 900 bytes per cycle, the firmware without it 16.25 and 18.28 to 18.38 µs (median, without ``UZ_ISR_DIAG``). The loss report costs no measurable time.
+- Example: the loss report in the counter field (see :ref:`xcp_diagnostics`) first seemed to cost 0.5 µs. Linked in five orders, the firmware with it took 16.12 to 16.76 µs at 0 bytes and 18.26 to 18.90 µs at 900 bytes per cycle, the firmware without it 16.25 and 18.28 to 18.38 µs (median, without the ISR diagnostics). The loss report costs no measurable time.
 
 Many separate signals
 ---------------------
@@ -141,7 +141,7 @@ The time a DAQ list costs grows with its ODT entries, not only with its bytes.
 An entry is one contiguous piece of memory.
 CANape and pyxcp merge adjacent variables into one entry of up to 240 bytes, but every variable on its own is an entry of its own.
 ``isr_jitter.py`` and ``xcp_poll.py --stress`` use entries of 240 bytes and show the cost per byte.
-With the load split into entries of 4 bytes, ``ISR_Control`` took (µs, median, ``UZ_ISR_DIAG`` set to 1, ``DAQ_R5`` at 40 kHz, two runs of each build, which agreed within 0.01 µs):
+With the load split into entries of 4 bytes, ``ISR_Control`` took (µs, median, with the ISR diagnostics, ``DAQ_R5`` at 40 kHz, two runs of each build, which agreed within 0.01 µs):
 
 .. list-table::
    :header-rows: 1
@@ -197,7 +197,7 @@ Jitter of the control interrupt
 -------------------------------
 
 A CANape recording of ``timingR5`` showed a spike of about 2 µs in the run time of ``ISR_Control`` once per millisecond and about 1 µs of jitter in its period.
-``isr_jitter.py`` with ``UZ_ISR_DIAG`` set to 1 records the run time of each part of the interrupt, cache misses and what the main loop was doing when the interrupt came.
+``isr_jitter.py``, with ISR timing diagnostics in the firmware of that time (``UZ_ISR_DIAG``, removed since), recorded the run time of each part of the interrupt, cache misses and what the main loop was doing when the interrupt came.
 It found these causes:
 
 .. list-table::
@@ -215,7 +215,7 @@ It found these causes:
    * - Accesses to the PL
      - The BSP maps the PL address range (``0x80000000`` to ``0xBFFFFFFF``, all IP cores) as strongly ordered memory, so every access waits until all earlier writes are complete. 9.1 µs of the 16 µs of the interrupt are cycles in which the R5 waits for memory accesses. The 15 register writes to the PWM IP core take 9.8 µs, about 650 ns each. Open, see below.
 
-``UZ_ISR_DIAG`` in ``vitis/software/Baremetal/src/include/isr_diag.h`` is 0 by default, because it costs 0.7 to 0.9 µs in every control cycle.
+The ISR timing diagnostics (``isr_diag.c``, switch ``UZ_ISR_DIAG``) cost 0.7 to 0.9 µs in every control cycle and were removed after this analysis. They are in the git history, should the PL accesses have to be measured again.
 
 Tried and rejected
 ------------------

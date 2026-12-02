@@ -122,7 +122,6 @@ Step 6: run time of the control interrupt
 
 The tool records the run time, the period and the start delay of ``ISR_Control`` in every cycle and prints their distribution.
 ``--load-r5`` adds measurement data on ``DAQ_R5``, read from ``Global_Data`` by default, which holds only about 500 bytes; name a larger variable with ``--load-symbol`` for more.
-With the firmware built with ``UZ_ISR_DIAG`` set to 1 (``include/isr_diag.h``), the tool also shows the run time of each part of the interrupt and what the main loop was doing.
 Compare the results with :ref:`xcp_performance`.
 
 Step 7: CANape

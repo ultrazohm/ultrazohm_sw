@@ -33,7 +33,6 @@
 #include "../Codegen/uz_codegen.h"
 #include "../include/mux_axi.h"
 #include "../IP_Cores/uz_PWM_SS_2L/uz_PWM_SS_2L.h"
-#include "../include/isr_diag.h"
 
 // Initialize the Interrupt structure
 XScuGic GIC_instance;
@@ -53,13 +52,9 @@ static void uz_r5_gic_reset_active_pl_interrupts(XScuGic *Gic);
 //----------------------------------------------------
 void ISR_Control(void *data)
 {
-    uz_isr_diag_enter(); // empty unless UZ_ISR_DIAG (include/isr_diag.h)
     uz_SystemTime_ISR_Tic(); // Reads out the global timer, has to be the first function in the isr
-    uz_isr_diag_begin_sections();
     ReadAllADC();
-    uz_isr_diag_end_section(UZ_ISR_DIAG_SECTION_ADC);
     update_speed_and_position_of_encoder_on_D5(&Global_Data);
-    uz_isr_diag_end_section(UZ_ISR_DIAG_SECTION_ENCODER);
 
     platform_state_t current_state=ultrazohm_state_machine_get_state();
     if (current_state==control_state)
@@ -76,7 +71,6 @@ void ISR_Control(void *data)
     PWM_3L_SetDutyCycle(Global_Data.rasv.halfBridge1DutyCycle,
                         Global_Data.rasv.halfBridge2DutyCycle,
                         Global_Data.rasv.halfBridge3DutyCycle);
-    uz_isr_diag_end_section(UZ_ISR_DIAG_SECTION_PWM);
 
 #if UZ_XCP_ENABLE
     JavaScope_update_lifecheck(); // the XCP completeness checks sample lifecheck
@@ -84,7 +78,6 @@ void ISR_Control(void *data)
 #else
     JavaScope_update(&Global_Data);
 #endif
-    uz_isr_diag_exit();
     // Read the timer value at the very end of the ISR to minimize measurement error
     // This has to be the last function executed in the ISR!
     uz_SystemTime_ISR_Toc();
@@ -116,8 +109,6 @@ int Initialize_ISR()
         xil_printf("RPU: Error: GIC initialization failed\r\n");
         return XST_FAILURE;
     }
-
-    uz_isr_diag_init();
 
     // Enable interrupt on CPU level
     Xil_ExceptionEnable();

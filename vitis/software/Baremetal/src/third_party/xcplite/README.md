@@ -32,13 +32,28 @@ The following upstream files carry small changes, each marked `UZ patch`
 | `xcplite.c` | range check of every MTA access (`XCP_ENABLE_MTA_RANGE_CHECK`), write check hook `XCP_MTA_WRITE_CHECK`, 8-byte write hook `XCP_WRITE64`, size check and limit of `BUILD_CHECKSUM`, `XcpGetDaqEventLoad()`, the DAQ start hook `XCP_DAQ_START_CHECK` and the hook `XCP_DAQ_LOST` for the ODTs skipped after a refused DTO (an upstream candidate); in the DAQ copy loop no checks per ODT entry and per DAQ list, and entries of 1, 2, 4 or 8 aligned bytes copied with a constant size instead of a `memcpy()` call (both upstream candidates); the whole file only with `UZ_XCP_ENABLE` |
 | `xcplite.h` | prototype of `XcpGetDaqEventLoad()` |
 
-All other files are unchanged upstream files. Upstream's `util.c`,
-`queue32.c` and the Ethernet transport sources are not used and not copied.
+All other files are unchanged upstream files.
+
+## Files that are not copied
+
+The folder holds only the upstream files the R5 build reads: `xcplite.c`,
+`xcpappl.c` and the headers they include with the options of
+`xcplib_r5_cfg.h` (check with the `.d` files of a build). Not copied:
+
+- `util.c`, `queue32.c` and the Ethernet transport sources: not used, the
+  queue and the transport layer are in `uz_xcp_transport.c`.
+- `xcplib.h`, `a2l.h`, `a2l_writer.h`, `util.h`, `xcpethserver.h`,
+  `xcplib_rtos_cfg.h`: the application interface with the A2L generator, and
+  the configuration of other platforms. Nothing in the R5 build includes them.
+- `cal.h`, `shm.h`, `persistence.h`, `xcpethtl.h`: `xcplite.c` and `xcplite.h`
+  include them only with `OPTION_CAL_SEGMENTS`, `OPTION_SHM_MODE`,
+  `OPTION_ENABLE_PERSISTENCE` or `XCPTL_ENABLE_MULTICAST`, which are off.
+  Whoever switches one of these on has to copy the header from upstream.
 
 ## Taking over a newer release
 
-1. Copy the files of this folder from the new upstream release (`src/`, and
-   `inc/xcplib.h` and `inc/a2l.h`).
+1. Copy the files of this folder from the new upstream release (`src/`). If
+   the build then misses a header, copy it as well and add it here.
 2. Apply the changes of the table again; the `UZ patch` comments in the old
    files show the exact places.
 3. Check that the engine only references libc and functions of `uz_xcp`

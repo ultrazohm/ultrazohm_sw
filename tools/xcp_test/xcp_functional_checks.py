@@ -216,13 +216,15 @@ def check_write64(c, x, sym, read_only):
         c.check("8-byte write refused (read-only build)", (not ok) and err == ERR_WRITE_PROTECTED,
                 "accepted" if ok else err_name(err))
         return
-    if sorted(sym[n] for n in names) != [base, base + 4, base + 8] or base % 8 != 0:
-        c.skip("8-byte writes", "the three counters are not adjacent and 8-byte aligned in this build")
+    if sorted(sym[n] for n in names) != [base, base + 4, base + 8]:
+        c.skip("8-byte writes", "the three counters are not adjacent in this build")
         return
+    # The 12 bytes hold one 8-byte aligned address: the first or the second counter.
+    aligned = base if base % 8 == 0 else base + 4
     original = x.short_upload(base, 12)
-    for label, address, pattern in (("aligned", base, bytes.fromhex("1122334455667788")),
-                                    ("aligned, other pattern", base, bytes.fromhex("ffffffff00000000")),
-                                    ("unaligned (+1)", base + 1, bytes.fromhex("a1a2a3a4a5a6a7a8"))):
+    for label, address, pattern in (("aligned", aligned, bytes.fromhex("1122334455667788")),
+                                    ("aligned, other pattern", aligned, bytes.fromhex("ffffffff00000000")),
+                                    ("unaligned", base + 1, bytes.fromhex("a1a2a3a4a5a6a7a8"))):
         before = x.short_upload(base, 12)
         ok, err = download(x, address, pattern)
         after = x.short_upload(base, 12)
@@ -230,7 +232,8 @@ def check_write64(c, x, sym, read_only):
         expected = before[:offset] + pattern + before[offset + 8:]
         c.check("8-byte write %s reads back" % label, ok and after == expected,
                 err_name(err) if not ok else ("" if after == expected else "read %s" % after.hex()))
-    download(x, base, original[:8])
+    download(x, base, original[:4])
+    download(x, base + 4, original[4:8])
     download(x, base + 8, original[8:])
     c.check("counters restored after the 8-byte writes", x.short_upload(base, 12) == original)
 

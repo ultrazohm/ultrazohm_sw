@@ -83,6 +83,37 @@ CANape project still have the old ones and must be generated again):
 | (new) | `uz_xcp_gateway_daq_queue_dropped_dto_count` (slot 27, `0xFFFFC074`, IMPROVEMENTS 2.12) |
 | `xcp_gw_prof_*` | `uz_xcp_gateway_profile_*`: `chain_us` -> `drain_us`, `enq_us` -> `enqueue_us`, `records` -> `segments`, `sendto_n` -> `sendto_calls`, `tx_kb` -> `tx_kib`, the others keep their suffix |
 
+## 2026-12-02: clean-up of the development code, board run
+
+Removed (`899078c42` to `bee24bfc0`): ISR timing diagnostics (`UZ_ISR_DIAG`,
+`isr_diag.c/.h`), the time profiles of both processors (`UZ_XCP_PROFILE`,
+`UZ_XCP_GATEWAY_PROFILE` with the idle probe task), the R5 counters
+`uz_xcp_main_loop_gap_max_us`, `uz_xcp_transport_daq_notify_count`,
+`uz_xcp_transport_response_notify_count` and
+`uz_xcp_transport_command_oversize_count`, and the test switch
+`UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS`. The gateway counters are 16 words without
+gaps (`uz_xcp_gateway_daq_queue_dropped_dto_count` at 0xFFFFC044). The A2L and
+the CANape configuration use the names `uz_xcp_gateway_*`.
+
+Board run the same afternoon, both applications rebuilt and programmed by the
+user. Configuration of the user's working copy, not committed: control
+interrupt at 100 kHz, one PWM IP core written in `ISR_Control`.
+
+- `xcp_functional_checks.py`: 41 of 41. The 8-byte write checks now take the
+  8-byte aligned address inside the three counters instead of requiring the
+  first one to be aligned (the removals had moved them, the checks were
+  skipped).
+- `xcp_poll.py --stress --stress-bytes 375 --daq-seconds 60`: 306 Mbit/s,
+  6,000,061 cycles, no missing or duplicated frame, all loss counters 0,
+  DAQ ring at most 14.5 % full, 15 transient `lwip_sendto` failures (retried).
+- `isr_jitter.py --seconds 20`: run time 4.06 us median, 4.38 us at the
+  99.9th percentile, start delay 0.18 us at the 99th percentile, no sample
+  missing.
+- CANape: short measurement by the user without issues.
+
+Not run: JavaScope build, pyxcp benchmark, loss test on the A53, long CANape
+session, 40 kHz with the default `uz_global_configuration.h`.
+
 ## 2026-12-01: second pass against the coding guidelines (`27bb58b35`)
 
 Review of the XCP code against `software_development_guidlines.rst` and

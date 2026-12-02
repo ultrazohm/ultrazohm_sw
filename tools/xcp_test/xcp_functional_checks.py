@@ -68,7 +68,7 @@ MAX_BUDGET_CHECKED = 50000
 RECONNECT_CYCLES = 30
 RECONNECT_LOAD_BYTES = 1000  # DAQ load per control cycle in the reconnect cycles (if the budget allows)
 
-SYMBOLS = ("uz_xcp_control_cycle_count", "uz_xcp_write_denied_count", "uz_xcp_main_loop_gap_max_us",
+SYMBOLS = ("uz_xcp_control_cycle_count", "uz_xcp_write_denied_count",
            "Global_Data", "uz_xcp_process_commands", "slices", "_heap_start", "_stack_end",
            "uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes", "uz_xcp_daq_refused_count",
            "uz_xcp_transport_response_lost_count", "uz_xcp_transport_dto_lost_count",
@@ -165,7 +165,7 @@ def check_writes(c, x, sym, read_only):
     print("== Writes")
     denied_before = read_u32(x, sym["uz_xcp_write_denied_count"])
     refused = 0
-    for label, address in ((".bss (uz_xcp_main_loop_gap_max_us)", sym["uz_xcp_main_loop_gap_max_us"]),
+    for label, address in ((".bss (uz_xcp_daq_refused_count)", sym["uz_xcp_daq_refused_count"]),
                            (".data (Global_Data)", sym["Global_Data"])):
         ok, err = write_back(x, address)
         if read_only:

@@ -9,7 +9,7 @@ One DAQ list on DAQ_R5 carries, for every control cycle:
     and .interrupt_counter.
 Optional load that resembles a CANape measurement:
   --load-r5 N        N more bytes per cycle on DAQ_R5, read from Global_Data
-  --load-1ms canape  the 23 diagnostic counters of the CANape project on
+  --load-1ms N       N bytes on daq_1ms, read from Global_Data
                      daq_1ms (92 bytes, 9 ODT entries); or a number of bytes
 
 The evaluation shows the spread of execution time, period and start delay,
@@ -21,7 +21,7 @@ Baremetal.elf (--elf): flash exactly that build.
 
 Usage:
     python isr_jitter.py --ip 192.168.1.233 --seconds 20
-    python isr_jitter.py --ip 192.168.1.233 --seconds 20 --load-r5 160 --load-1ms canape
+    python isr_jitter.py --ip 192.168.1.233 --seconds 20 --load-r5 160 --load-1ms 92
     python isr_jitter.py --ip 192.168.1.233 --out run.bin
     python isr_jitter.py --analyze run.bin
 """
@@ -40,17 +40,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xcp_poll as xp  # noqa: E402
 
 TIMING_LEN = 16                # timingR5: isr_period_us f32, isr_execution_time_us f32, interrupt_counter u64
-OCM_GW_DIAG = (0xFFFFC008, 60)  # slots 0..14 of the A53 counter mirror (uz_xcp_ocm.h)
-# The 8 R5 counters of the CANape project (uz.A2L names since the OCM rings).
-CANAPE_1MS_R5 = ["uz_xcp_write_denied_count", "uz_xcp_transport_command_count", "uz_xcp_main_loop_gap_max_us",
-                 "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count",
-                 "uz_xcp_transport_response_lost_count", "uz_xcp_transport_command_wait_count"]
 REC = struct.Struct("<IIff")  # ts, counter low word, period, exec
 MAGIC = b"ISRJITTER2\n"
-# Recordings of the firmware with the ISR diagnostics (removed 2026-12-02)
-# carry 32 more bytes per sample; load() skips them.
-REC_V1 = struct.Struct("<IIff32x")
-MAGIC_V1 = b"ISRJITTER1\n"
 MAX_ENTRY = 240
 
 
@@ -130,9 +121,7 @@ def record(args):
         entries += split_entries(base, args.load_r5)
     lists = [(0, None, entries)]
     load_1ms = []
-    if args.load_1ms == "canape":
-        load_1ms = [split_entries(*OCM_GW_DIAG)[0]] + [(syms[n][0], 4) for n in CANAPE_1MS_R5]
-    elif args.load_1ms not in ("", "none", "0"):
+    if args.load_1ms not in ("", "none", "0"):
         load_1ms = split_entries(syms[args.load_symbol][0], int(args.load_1ms))
     if load_1ms:
         lists.append((1, None, load_1ms))
@@ -206,13 +195,11 @@ def record(args):
 
 def load(path):
     with open(path, "rb") as f:
-        magic = f.readline()
-        if magic not in (MAGIC, MAGIC_V1):
+        if f.readline() != MAGIC:
             raise SystemExit("[x] %s is not an isr_jitter.py recording" % path)
         meta = json.loads(f.readline())
         raw = f.read()
-    rec = REC if magic == MAGIC else REC_V1
-    return meta, [rec.unpack_from(raw, o) for o in range(0, len(raw) - rec.size + 1, rec.size)]
+    return meta, [REC.unpack_from(raw, o) for o in range(0, len(raw) - REC.size + 1, REC.size)]
 
 
 # --- evaluation ---------------------------------------------------------------
@@ -325,7 +312,7 @@ def main():
     ap.add_argument("--elf", default=xp.DEFAULT_ELF, help="R5 ELF (default: workspace Baremetal.elf)")
     ap.add_argument("--nm", default=xp.DEFAULT_NM)
     ap.add_argument("--load-r5", type=int, default=0, help="extra bytes per cycle on DAQ_R5 (from --load-symbol)")
-    ap.add_argument("--load-1ms", default="none", help="'canape' (the 23 counters of the CANape project) or bytes")
+    ap.add_argument("--load-1ms", default="none", help="bytes on daq_1ms (from --load-symbol)")
     ap.add_argument("--load-symbol", default="Global_Data", help="source of the byte loads (default Global_Data)")
     ap.add_argument("--spike-us", type=float, default=0.5, help="spike threshold above the median (default 0.5)")
     ap.add_argument("--fold", type=int, default=None, help="cycles per 1 ms profile (default from the period)")

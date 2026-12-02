@@ -45,7 +45,7 @@
  *
  * JavaScope uses 0xFFFF0000 instead; the two logging paths are compiled
  * exclusively (uz_logging_path.h). The addresses of the gateway counters are
- * also in CANape/UZ_XCP/uz.A2L (xcp_gw_*), tools/xcp_test/gen_a2l.py and
+ * also in CANape/UZ_XCP/uz.A2L (uz_xcp_gateway_*), tools/xcp_test/gen_a2l.py and
  * tools/xcp_test/xcp_poll.py: keep them in sync.
  */
 
@@ -141,9 +141,7 @@ typedef enum
     UZ_XCP_GATEWAY_DIAG_IPI_COUNT,                    /**< IPIs handled (A53 liveness)               */
     UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_LEVEL,              /**< DAQ queue fill (gauge)                    */
     UZ_XCP_GATEWAY_DIAG_MASTER_LOST_COUNT,            /**< sessions closed by the gateway            */
-    /* Words 15 ... 26 held the A53 time profile (removed 2026-12-02). They stay
-     * unused, so the addresses of the following counters (A2L) do not change. */
-    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT = 27, /**< DTOs in the dropped DAQ segments */
+    UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT,  /**< DTOs in the dropped DAQ segments          */
     UZ_XCP_GATEWAY_DIAG_SLOT_COUNT
 } uz_xcp_gateway_diag_slot_t;
 

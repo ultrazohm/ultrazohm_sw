@@ -163,7 +163,7 @@ The budget is set at build time as a data rate with ``UZ_XCP_DAQ_BUDGET_BYTES_PE
 ``uz_xcp_daq_budget_bytes`` is a variable in the data memory of the R5, so a master can also raise the budget at run time by writing it.
 
 .. warning::
-   A larger budget can starve the main loop of the R5. The measurement then can no longer be stopped over XCP, and only a reset of the board ends it. Raise the budget only deliberately and check ``uz_xcp_main_loop_gap_max_us`` (see :ref:`xcp_diagnostics`).
+   A larger budget can starve the main loop of the R5. The measurement then can no longer be stopped over XCP, and only a reset of the board ends it. Raise the budget only deliberately.
 
 The budget protects the R5 against too many bytes, but not against too many ODT entries.
 Every separately measured variable is an entry of its own and costs about 0.03 µs on top of its bytes, so at 40 kHz about 200 separate variables of 4 bytes (an estimate) lock out the main loop, although they are only 800 bytes (see :ref:`xcp_performance`).

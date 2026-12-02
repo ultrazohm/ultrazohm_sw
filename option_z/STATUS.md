@@ -31,7 +31,7 @@ measurements and test steps of these notes.
 | `shared/uz_ocm_ring.h` (header only) | `shared/uz_ocmRing.c/.h` |
 | `shared/ocm_xcp_ring.h` | `shared/uz_xcp_ocm.c/.h` |
 | a frame walk on each core | `shared/uz_xcp_frame.c/.h` |
-| `FreeRTOS/sw/xcp_gateway/xcp_gateway_a53.c/.h` | `uz_xcp_gateway.c/.h`, `uz_xcp_gateway_profile.c/.h` (profile removed 2026-12-02, its OCM words 15..26 stay unused) |
+| `FreeRTOS/sw/xcp_gateway/xcp_gateway_a53.c/.h` | `uz_xcp_gateway.c/.h`, `uz_xcp_gateway_profile.c/.h` (profile removed 2026-12-02; gateway counters compacted to words 0..15, A2L/cna under the current names; R5 counters main_loop_gap, daq/response_notify, command_oversize removed) |
 | ISR diagnostics inside `sw/isr.c` | `sw/isr_diag.c`, hooks in `isr.c` (`UZ_ISR_DIAG`, default 0); removed 2026-12-02 (user: clutter), `isr_jitter.py` now timing only |
 | `XCP_ENGINE_R5_ENABLE` | `UZ_XCP_ENABLE` |
 | `XCP_R5_READ_ONLY`, `XCP_R5_PROFILE`, `XCP_R5_DAQ_NOTIFY_BYTES/_US` | `UZ_XCP_READ_ONLY`, `UZ_XCP_PROFILE`, `UZ_XCP_DAQ_NOTIFY_BYTES/_US` |

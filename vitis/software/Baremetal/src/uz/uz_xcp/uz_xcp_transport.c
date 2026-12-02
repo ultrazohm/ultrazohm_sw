@@ -75,10 +75,7 @@ static volatile uint32_t uz_xcp_transport_response_count = 0U;         /**< resp
 static volatile uint32_t uz_xcp_transport_response_lost_count = 0U;    /**< responses refused by the response ring (must stay 0) */
 static volatile uint32_t uz_xcp_transport_command_count = 0U;          /**< command datagrams executed */
 static volatile uint32_t uz_xcp_transport_command_wait_count = 0U;     /**< main-loop passes that left a command waiting for room in the response ring */
-static volatile uint32_t uz_xcp_transport_command_oversize_count = 0U; /**< frames with dlc > MAX_CTO refused before XcpCommand (non-zero: gateway bug) */
 static volatile uint32_t uz_xcp_transport_command_corrupt_count = 0U;  /**< corrupt command records skipped (must stay 0) */
-static volatile uint32_t uz_xcp_transport_daq_notify_count = 0U;       /**< DAQ notifications (IPIs) from the control ISR */
-static volatile uint32_t uz_xcp_transport_response_notify_count = 0U;  /**< response notifications (IPIs) from the main loop */
 // cppcheck-suppress-end misra-c2012-8.9
 
 typedef struct
@@ -286,7 +283,6 @@ bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
         const uint32_t wait_cycles = wait_ms * 1000U * uz_xcp_platform_get_cpu_cycles_per_us();
         const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
         uz_xcp_transport_notify_a53();
-        uz_xcp_transport_response_notify_count++;
         drained = uz_ocmRing_is_drained(transport.rings.daq);
         bool timed_out = false;
         while ((!drained) && (!timed_out))
@@ -371,7 +367,6 @@ static void uz_xcp_transport_notify_daq(uint32_t published_bytes)
         if (enough_data || old_data)
         {
             uz_xcp_transport_notify_a53();
-            uz_xcp_transport_daq_notify_count++;
             transport.unsignalled_bytes = 0U;
             transport.unsignalled_periods = 0U;
         }
@@ -383,7 +378,6 @@ static void uz_xcp_transport_publish_response(void)
     (void)uz_ocmRing_publish(transport.rings.response);
     uz_xcp_transport_response_count++;
     uz_xcp_transport_notify_a53();
-    uz_xcp_transport_response_notify_count++;
 }
 
 /* One command record is one UDP datagram with one or more frames (e.g.
@@ -413,12 +407,9 @@ static bool uz_xcp_transport_execute_frames(void)
         has_room = uz_ocmRing_has_space_for(transport.rings.response, UZ_XCP_RESPONSE_SPACE_BYTES);
         if (has_room)
         {
-            if (dlc > UZ_XCP_MAX_CTO_BYTES)
-            {
-                /* The engine asserts cmdLen <= MAX_CTO (upstream xcpethtl.c checks it too). */
-                uz_xcp_transport_command_oversize_count++;
-            }
-            else
+            /* A longer frame is skipped: the engine asserts cmdLen <= MAX_CTO
+             * (upstream xcpethtl.c checks it too). The gateway does not pass one on. */
+            if (dlc <= UZ_XCP_MAX_CTO_BYTES)
             {
                 const uint8_t *const packet = &transport.command.datagram.bytes[transport.command.offset + UZ_XCP_TL_HEADER_BYTES];
                 // cppcheck-suppress misra-c2012-11.5 //. the engine API takes the command as uint32_t words, the R5 allows unaligned word loads

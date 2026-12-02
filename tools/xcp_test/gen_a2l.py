@@ -69,22 +69,20 @@ R5_EVENTS = [
 # independent of any build, read by the master through the R5 engine. Keep in
 # sync with that enum.
 A53_DIAG_ADDR = 0xFFFFC008
-# (slot, name); slots 15..26 are unused (the former A53 time profile).
+# (slot, name)
 A53_DIAG_COUNTERS = list(enumerate([
     "uz_xcp_gateway_ring_resync_count", "uz_xcp_gateway_daq_level_max_bytes", "uz_xcp_gateway_command_dropped_count",
     "uz_xcp_gateway_drain_capped_count", "uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count",
     "uz_xcp_gateway_command_count", "uz_xcp_gateway_dto_count", "uz_xcp_gateway_tx_malformed_count",
     "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_error_count", "uz_xcp_gateway_sendto_dropped_count",
     "uz_xcp_gateway_ipi_count", "uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_master_lost_count",
-])) + [
-    (27, "uz_xcp_gateway_daq_queue_dropped_dto_count"),
-]
+    "uz_xcp_gateway_daq_queue_dropped_dto_count",
+]))
 # R5-side loss/health counters (u32, static in uz/uz_xcp/uz_xcp.c and uz_xcp_transport.c), added with --diag.
 R5_DIAG_SYMBOLS = [
     "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_lost_count", "uz_xcp_transport_response_count",
-    "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count", "uz_xcp_transport_command_oversize_count",
-    "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count", "uz_xcp_transport_response_notify_count",
-    "uz_xcp_write_denied_count", "uz_xcp_control_cycle_count", "uz_xcp_main_loop_gap_max_us",
+    "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count", "uz_xcp_transport_command_corrupt_count",
+    "uz_xcp_write_denied_count", "uz_xcp_control_cycle_count",
 ]
 
 

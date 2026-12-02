@@ -75,7 +75,6 @@ extern uint8_t __bss_end__;
 // cppcheck-suppress-begin misra-c2012-8.9
 static volatile uint32_t uz_xcp_control_cycle_count = 0U;  /**< control cycles with DAQ events triggered */
 static volatile uint32_t uz_xcp_write_denied_count = 0U;   /**< DOWNLOAD / SHORT_DOWNLOAD refused by the write check */
-static volatile uint32_t uz_xcp_main_loop_gap_max_us = 0U; /**< worst gap between two uz_xcp_process_commands() calls, counted in whole control periods */
 static volatile uint32_t uz_xcp_daq_budget_bytes = 0U;     /**< DAQ budget per control cycle; writable, a master may raise it */
 static volatile uint32_t uz_xcp_daq_requested_bytes = 0U;  /**< worst control cycle of the last DAQ start request */
 static volatile uint32_t uz_xcp_daq_refused_count = 0U;    /**< DAQ starts refused with ERR_DAQ_CONFIG */
@@ -86,9 +85,7 @@ typedef struct
     bool is_ready;
     tXcpEventId control_event;
     tXcpEventId slice_events[UZ_XCP_DAQ_SLICE_COUNT];
-    uint32_t isr_period_us;
-    uint32_t last_isr_count;     /* main loop: ISR count at the previous call */
-    bool main_loop_seen;
+    uint32_t last_isr_count; /* main loop: ISR count at the previous call */
 } uz_xcp_t;
 
 static uz_xcp_t self = {0};
@@ -96,7 +93,7 @@ static uz_xcp_t self = {0};
 static void uz_xcp_init_memory_gate(void);
 static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz);
 static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks);
-static void uz_xcp_update_main_loop_health(void);
+static void uz_xcp_refresh_gateway_counters(void);
 static uint8_t uz_xcp_check_memory_access(uint8_t extension, uint32_t address, uint8_t size);
 static bool uz_xcp_connect(uint8_t mode);
 static uint8_t uz_xcp_start_daq(void);
@@ -108,7 +105,6 @@ void uz_xcp_init(float control_isr_period_s)
     uz_assert(control_isr_period_s > 0.0f);
     const uint32_t isr_frequency_Hz = (uint32_t)lroundf(1.0f / control_isr_period_s);
     uz_assert(isr_frequency_Hz > 0U);
-    self.isr_period_us = 1000000U / isr_frequency_Hz;
     uz_xcp_daq_budget_bytes = UZ_XCP_DAQ_BUDGET_BYTES_PER_S / isr_frequency_Hz;
     uz_xcp_platform_enable_cpu_cycles();
     uz_xcp_init_memory_gate();
@@ -139,7 +135,7 @@ void uz_xcp_trigger_daq_events(void)
 void uz_xcp_process_commands(void)
 {
     uz_assert(self.is_ready);
-    uz_xcp_update_main_loop_health();
+    uz_xcp_refresh_gateway_counters();
     uz_xcp_transport_execute_commands();
 }
 
@@ -234,30 +230,20 @@ static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks)
     }
 }
 
-/* Once per control period: measure the main-loop gap, and drop the cached copy
- * of the A53 gateway counters. The A53 rewrites them at every IPI and the
- * master reads them through this core, which would otherwise keep serving its
- * cached copy. This core never writes them, so invalidating loses nothing. */
-static void uz_xcp_update_main_loop_health(void)
+/* Once per control period: drop the cached copy of the A53 gateway counters.
+ * The A53 rewrites them at every IPI and the master reads them through this
+ * core, which would otherwise keep serving its cached copy. This core never
+ * writes them, so invalidating loses nothing. */
+static void uz_xcp_refresh_gateway_counters(void)
 {
-    /* Low word: one load cannot tear against the ISR's 64-bit increment, and
-     * differences modulo 2^32 stay valid. */
+    /* Low word: one load cannot tear against the ISR's 64-bit increment. */
     const uint32_t isr_count = (uint32_t)uz_SystemTime_GetInterruptCounter();
-    if (self.main_loop_seen)
-    {
-        const uint32_t gap_us = (isr_count - self.last_isr_count) * self.isr_period_us;
-        if (gap_us > uz_xcp_main_loop_gap_max_us)
-        {
-            uz_xcp_main_loop_gap_max_us = gap_us;
-        }
-    }
     if (isr_count != self.last_isr_count)
     {
         // cppcheck-suppress misra-c2012-11.6 //. the gateway counters are at a fixed OCM address
         uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_BASE, 8U + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT));
     }
     self.last_isr_count = isr_count;
-    self.main_loop_seen = true; /* the boot-to-first-call gap is not a loop-health signal */
 }
 
 /* Read gate (ApplXcpRegisterCheckCallback): SET_MTA, every DAQ entry at DAQ

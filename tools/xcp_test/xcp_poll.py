@@ -371,8 +371,7 @@ def run_daq(xcp, item, seconds, event=0):
 R5_DIAG_COUNTERS = [
     "uz_xcp_control_cycle_count", "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_count",
     "uz_xcp_transport_response_lost_count", "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count",
-    "uz_xcp_transport_command_oversize_count", "uz_xcp_transport_command_corrupt_count", "uz_xcp_transport_daq_notify_count",
-    "uz_xcp_transport_response_notify_count", "uz_xcp_daq_refused_count",
+    "uz_xcp_transport_command_corrupt_count", "uz_xcp_daq_refused_count",
 ]
 R5_DIAG_ALARMS = ("uz_xcp_transport_response_lost_count", "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_command_corrupt_count")
 
@@ -387,8 +386,6 @@ A53_DIAG_COUNTERS = [
     "uz_xcp_gateway_command_count", "uz_xcp_gateway_dto_count", "uz_xcp_gateway_tx_malformed_count",
     "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_error_count", "uz_xcp_gateway_sendto_dropped_count",
     "uz_xcp_gateway_ipi_count", "uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_master_lost_count",
-    # words 15 ... 26: the former A53 time profile, unused (removed 2026-12-02)
-    *["reserved_%d" % i for i in range(15, 27)],
     "uz_xcp_gateway_daq_queue_dropped_dto_count",
 ]
 A53_DIAG_GAUGES = ("uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_daq_level_max_bytes")  # levels: print the value, not a delta
@@ -702,8 +699,6 @@ def _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53):
     if pre_a53 and post_a53:
         print("    A53 gateway counter deltas over the run (OCM mirror):")
         for name in A53_DIAG_COUNTERS:
-            if name.startswith("reserved_"):
-                continue
             if name in pre_a53 and name in post_a53:
                 if name in A53_DIAG_GAUGES:
                     extra = (" (%.1f %% of the DAQ ring)" % (100.0 * post_a53[name] / DAQ_RING_BYTES)

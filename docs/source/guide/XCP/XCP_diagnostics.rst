@@ -66,18 +66,9 @@ R5 counters
    * - ``uz_xcp_control_cycle_count``
      - counts up
      - One count per call of ``ISR_Control``.
-   * - ``uz_xcp_main_loop_gap_max_us``
-     - below 1000
-     - Longest time between two passes of the main loop through ``uz_xcp_process_commands()`` since start-up, in microseconds, including the commands themselves. It is counted in whole control periods (25 µs steps at 40 kHz). A single slow pass raises it for good. A large value means that something blocks the main loop, and commands wait that long.
    * - ``uz_xcp_transport_dto_lost_count``
      - 0
      - DTOs lost because the DAQ ring was full: the A53 did not take the data fast enough. After a refused DTO the engine skips the remaining DTOs of that DAQ list for this event; they are counted here as well. This is the loss counter for measurement data on the R5; each loss is also a gap in the transport counter.
-   * - ``uz_xcp_transport_daq_notify_count``
-     - counts up
-     - IPIs from the control interrupt that announced measurement data.
-   * - ``uz_xcp_transport_response_notify_count``
-     - counts up
-     - IPIs from the main loop that announced responses.
    * - ``uz_xcp_transport_response_count``
      - counts up
      - Command responses and events written into the RSP ring.
@@ -90,9 +81,6 @@ R5 counters
    * - ``uz_xcp_transport_command_wait_count``
      - may count
      - Passes of the main loop that left a command waiting because the RSP ring had no room for its response yet. Delay, not loss.
-   * - ``uz_xcp_transport_command_oversize_count``
-     - 0
-     - Commands longer than 248 bytes that were refused.
    * - ``uz_xcp_transport_command_corrupt_count``
      - 0
      - Corrupt records in the CMD ring that were skipped.
@@ -181,7 +169,7 @@ A53 gateway counters
      - 0
      - Sessions that the gateway closed because the master was unreachable.
    * - ``uz_xcp_gateway_daq_queue_dropped_dto_count``
-     - ``0xFFFFC074``
+     - ``0xFFFFC044``
      - 0
      - DTOs in the segments that the full DAQ queue dropped (``uz_xcp_gateway_daq_queue_dropped_count`` counts the segments). The master sees each of them as a gap in the transport counter.
 
@@ -224,7 +212,7 @@ Troubleshooting
    * - ``uz_xcp_transport_dto_lost_count`` increases
      - The A53 does not empty the DAQ ring: the gateway is stalled or not running, or more data arrives than it can carry (then ``uz_xcp_gateway_daq_level_max_bytes`` is close to 114688).
    * - Commands are slow or time out during a measurement
-     - The main loop of the R5 gets too little time (``uz_xcp_main_loop_gap_max_us``). Check that the DAQ budget was not raised.
+     - The main loop of the R5 gets too little time. Check that the DAQ budget was not raised.
    * - CANape reports a timeout during a running measurement
      - Use a command timeout ``T1`` of 5000 ms in the A2L file.
    * - Measurement stops by itself, ``uz_xcp_gateway_master_lost_count`` increased

@@ -6,8 +6,8 @@
 import pathlib
 import sys
 
-# uz_dataviewer library API (uz_dataviewer.api does not import the GUI stack)
-sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "uz_dataviewer" / "src"))
+# ultrazohm_dataviewer library API (ultrazohm_dataviewer.api does not import the GUI stack)
+sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "ultrazohm_dataviewer" / "src"))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -58,8 +58,8 @@ breathe_domain_by_extension = {
 }
 
 issues_uri = "https://github.com/ultrazohm/ultrazohm_sw/issues/{issue}"
-issues_pr_uri = "https://github.com/ultrazohm/ultrazohm_sw/pull-requests/{pr}"
-issues_commit_uri = "https://github.com/ultrazohm/ultrazohm_sw/commits/{commit}"
+issues_pr_uri = "https://github.com/ultrazohm/ultrazohm_sw/pull/{pr}"
+issues_commit_uri = "https://github.com/ultrazohm/ultrazohm_sw/commit/{commit}"
 
 latex_engine = "lualatex"
 
@@ -110,7 +110,7 @@ nitpick_ignore = [
     ("c:identifier", "uintptr_t"),
     ("c:identifier", "bool"),
     ("py:class", "numpy.ndarray"),
-    ("py:class", "uz_dataviewer.analysis.FftResult"),
+    ("py:class", "ultrazohm_dataviewer.analysis.FftResult"),
 ]
 
 tikz_latex_preamble = r"\newcommand\Foo[1]{Z}" # https://github.com/sphinx-contrib/tikz/issues/19

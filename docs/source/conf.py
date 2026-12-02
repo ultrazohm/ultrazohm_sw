@@ -70,9 +70,28 @@ html_theme = 'pydata_sphinx_theme'
 html_theme_options = {
     "navigation_with_keys": True,
     "use_edit_page_button": True,
+    # Privacy-friendly analytics by Plausible (no cookies), see
+    # https://pydata-sphinx-theme.readthedocs.io/en/stable/user_guide/analytics.html
+    "analytics": {
+        "plausible_analytics_domain": "ultrazohm.org",
+        "plausible_analytics_url": "https://plausible.io/js/pa-D3dpNGPEIgNgFWOXYoaGE.js",
+    },
 }
 
 # html_static_path = ['_static']
+
+
+# The theme only loads the Plausible script. The site-specific pa-*.js script
+# additionally needs this init call from the Plausible snippet to start tracking.
+def setup(app):
+    app.add_js_file(
+        None,
+        body=(
+            "window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},"
+            "plausible.init=plausible.init||function(i){plausible.o=i||{}};"
+            "plausible.init();"
+        ),
+    )
 
 html_context = {
     "github_user": "ultrazohm",  # Username

@@ -44,7 +44,7 @@
 #       checks the result. If any of this fails, it waits, cleans the platform
 #       and tries again, so that the scripts run through even if the define
 #       cannot be inserted at first.
-#   uz_vitis_bsp_regenerate ws_path domain, uz_vitis_build_app(s) ws_path ...
+#   uz_vitis_bsp_regenerate ws_path domain, uz_vitis_build_apps ws_path ?names?
 #       "bsp regenerate" and "app build" for the workspace scripts, repeated
 #       if they fail on files held open by another process (see the procs).
 #       A compiler or linker error of an application is reported at once.
@@ -266,7 +266,7 @@ proc uz_vitis_freertos_fix_hint {ws_path} {
   if {[llength $bsps] > 0} {
     set platform [file tail [uz_vitis_freertos_platform_dir [lindex $bsps 0]]]
   }
-  # uz_vitis_build_app links the application again, also when only
+  # uz_vitis_build_apps links the application again, also when only
   # libfreertos.a has changed.
   return [join [list \
       "Fix it in the XSCT console of Vitis:" \
@@ -274,7 +274,7 @@ proc uz_vitis_freertos_fix_hint {ws_path} {
       "  source {../../tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl}" \
       "  platform active $platform" \
       "  uz_vitis_generate_platform \[getws\]" \
-      "  uz_vitis_build_app \[getws\] FreeRTOS"] "\n"]
+      "  uz_vitis_build_apps \[getws\] FreeRTOS"] "\n"]
 }
 
 proc uz_vitis_patch_freertos_bsp {ws_path} {
@@ -500,43 +500,43 @@ proc uz_vitis_app_names {} {
   return $names
 }
 
-# Builds the application project 'name' ("app build"), again if no ELF
-# results: "app build" rebuilds the BSPs first, and if that fails (e.g. on a
-# BSP header held open by another process while it is copied), it only prints
-# the error and builds nothing. After such a failure, "app build" does not
-# build the application again in the same XSCT session until the platform has
-# been generated again, so a retry builds the platform first (with pauses, to
-# let the other process finish). A compiler or linker error of the application
+# Builds the application projects 'names' ("app build"), or every application
+# of the workspace if 'names' is empty, each again if no ELF results: "app
+# build" rebuilds the BSPs first, and if that fails (e.g. on a BSP header held
+# open by another process while it is copied), it only prints the error and
+# builds nothing. After such a failure, "app build" does not build the
+# application again in the same XSCT session until the platform has been
+# generated again, so a retry builds the platform first (with pauses, to let
+# the other process finish). A compiler or linker error of the application
 # itself is raised by "app build"; it is passed on at once, since a new
-# platform does not fix it. The ELF is deleted before each build, so that
-# it is linked again (the makefile of the FreeRTOS application does not track
-# the kernel library) and so that its existence shows that the build succeeded.
-proc uz_vitis_build_app {ws_path name {attempts 4} {pause_ms 30000}} {
-  set debug_dir [file join $ws_path $name Debug]
-  for {set attempt 1} {1} {incr attempt} {
-    foreach elf [glob -nocomplain -- [file join $debug_dir *.elf]] {
-      file delete -- $elf
-    }
-    app build -name $name
-    if {[llength [glob -nocomplain -- [file join $debug_dir *.elf]]] > 0} {
-      puts "Info (UltraZohm): built the application $name"
-      return
-    }
-    if {$attempt >= $attempts} {
-      error "Error (UltraZohm): the application $name was not built\
-          ($attempts attempts), see the messages above."
-    }
-    puts "Warning (UltraZohm): building $name produced no ELF (attempt $attempt of\
-        $attempts), building the platform and $name again"
-    after $pause_ms
-    uz_vitis_generate_platform $ws_path
-    after $pause_ms
+# platform does not fix it. The ELF is deleted before each build, so that it
+# is linked again (the makefile of the FreeRTOS application does not track the
+# kernel library) and so that its existence shows that the build succeeded.
+proc uz_vitis_build_apps {ws_path {names {}} {attempts 4} {pause_ms 30000}} {
+  if {[llength $names] == 0} {
+    set names [uz_vitis_app_names]
   }
-}
-
-proc uz_vitis_build_apps {ws_path} {
-  foreach name [uz_vitis_app_names] {
-    uz_vitis_build_app $ws_path $name
+  foreach name $names {
+    set debug_dir [file join $ws_path $name Debug]
+    for {set attempt 1} {1} {incr attempt} {
+      foreach elf [glob -nocomplain -- [file join $debug_dir *.elf]] {
+        file delete -- $elf
+      }
+      app build -name $name
+      if {[llength [glob -nocomplain -- [file join $debug_dir *.elf]]] > 0} {
+        puts "Info (UltraZohm): built the application $name"
+        break
+      }
+      if {$attempt >= $attempts} {
+        error "Error (UltraZohm): the application $name was not built\
+            ($attempts attempts), see the messages above."
+      }
+      puts "Warning (UltraZohm): building $name produced no ELF (attempt $attempt of\
+          $attempts), building the platform and $name again"
+      after $pause_ms
+      uz_vitis_generate_platform $ws_path
+      after $pause_ms
+    }
   }
 }
 

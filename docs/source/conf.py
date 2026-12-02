@@ -49,7 +49,9 @@ pio.templates.default = \"plotly_white\"
 
 templates_path = ['_templates']
 exclude_patterns = []
-html_favicon = "favicon.svg"
+# Same UZ symbol as the VS Code extension, used as favicon and header logo.
+html_favicon = "../../ultrazohm-extension/media/ultrazohm.svg"
+html_logo = "../../ultrazohm-extension/media/ultrazohm.svg"
 
 tikz_proc_suite = "GhostScript"
 breathe_projects = {"doxygen_baremetal_r5": "../doxygen_output/xml"}
@@ -71,6 +73,8 @@ html_theme = 'pydata_sphinx_theme'
 html_theme_options = {
     "navigation_with_keys": True,
     "use_edit_page_button": True,
+    # Show the project name next to the header logo.
+    "logo": {"text": "UltraZohm"},
     "announcement": (
         "The UltraZohm hardware is distributed by and available from "
         "<a href='https://zohm-control.com'>Zohm Control</a>."

@@ -127,7 +127,7 @@ vitis_patch_UltraZohm_freertos_bsp.tcl
 The FreeRTOS port of Vitis 2022.2 for the A53 lacks ``portMEMORY_BARRIER``, and without it the A53 can freeze under network load.
 The same bug on the MicroBlaze port is described in `this FreeRTOS forum thread <https://forums.freertos.org/t/should-the-microblaze-freertos-port-define-portmemory-barrier/16704>`_ and fixed in `FreeRTOS-Kernel #621 <https://github.com/FreeRTOS/FreeRTOS-Kernel/pull/621>`_: without the barrier, the compiler may optimize ``xTaskResumeAll`` so that it loops forever.
 This script adds the define to the FreeRTOS BSP.
-You do not need to run it yourself: ``vitis_generate_UltraZohm_workspace.tcl`` and ``vitis_update_platform.tcl`` use it.
+You do not need to run it yourself: ``vitis_generate_UltraZohm_workspace.tcl``, ``vitis_update_platform.tcl`` and ``vitis_headless.tcl`` use it.
 
 Regenerating the BSP removes the define again, e.g. after changing the BSP settings in the Vitis GUI.
 You then get one of these errors:
@@ -194,6 +194,8 @@ From the repository root in Command Prompt:
 The first creates/builds an empty workspace and opens Vitis (``generate-open``).
 The second opens an existing workspace.
 The third incrementally builds, then programs and runs over JTAG (``flash``), defaulting to ``Run_UltraZohm``; this profile can also be passed explicitly.
+``build`` and ``flash`` build the applications with ``uz_vitis_build_apps`` from ``vitis_patch_UltraZohm_freertos_bsp.tcl``: the ELFs are deleted before each build, and a build that fails inside Vitis (for example on a BSP header held open by another process, which ``app build`` only prints) is repeated with a freshly generated platform instead of programming the old ELFs.
+Before programming, ``flash`` checks ``FreeRTOS.elf`` for the ``portMEMORY_BARRIER`` patch like the launch configurations of Vitis.
 Close Vitis before building/flashing.
 The wrappers locate the Tcl script relative to themselves, forward its exit status, and require ``xsct.bat`` on ``PATH``.
 Set the ``XSCT`` environment variable to an alternative launcher path if needed.

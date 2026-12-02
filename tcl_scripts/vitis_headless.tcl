@@ -96,8 +96,10 @@ if {[catch {
                     app config -name $application build-config Debug
                 }
             }
+            # The active platform is needed by platform clean and by a platform
+            # build after a failed application build (uz_vitis_build_apps).
+            platform active UltraZohm
             if {$action eq "build-clean"} {
-                platform active UltraZohm
                 foreach application {Baremetal FreeRTOS} {
                     app clean -name $application
                 }
@@ -106,9 +108,13 @@ if {[catch {
             # Named application builds let Vitis check platform dependencies. The
             # -all workspace build also packages system projects; JTAG needs only
             # the ELFs and bitstream, not BOOT.BIN. Do not force platform generation.
-            foreach application {Baremetal FreeRTOS} {
-                app build -name $application
-            }
+            # "app build" rebuilds the BSPs first if needed, and if that fails (e.g.
+            # on a BSP header held open by another process) it only prints the
+            # error and leaves the old ELFs in place. uz_vitis_build_apps deletes
+            # the ELFs before each build and repeats a build that produced none
+            # with a freshly generated platform, see vitis_patch_UltraZohm_freertos_bsp.tcl.
+            source [file join $script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
+            uz_vitis_build_apps $workspace
         }
         foreach application {Baremetal FreeRTOS} {
             set elf [file join $workspace $application Debug ${application}.elf]

@@ -31,7 +31,9 @@ proc xsa       {dir} { _find_one $dir "*.xsa" }
 # see vivado/constraints/te0808/_i_bitgen.xdc). The value from the .bit file is
 # compared with the one read from the FPGA over JTAG.
 
-# USR_ACCESS value in a .bit file, or "" if it has none.
+# USR_ACCESS value in a .bit file, or "" if it has none. 0 counts as none: it
+# is no build time (day and month start at 1), and bitstreams built without
+# the TIMESTAMP setting must not look like the same bitstream.
 proc uz_bitfile_usr_access {bit_file} {
     set fp [open $bit_file r]
     fconfigure $fp -translation binary
@@ -42,7 +44,7 @@ proc uz_bitfile_usr_access {bit_file} {
     # Only in the configuration header, i.e. before the frame data (FDRI write).
     set fdri [string first [binary format I 0x30004000] $data]
     if {$idx < 0 || ($fdri >= 0 && $fdri < $idx) ||
-        [binary scan $data @[expr {$idx + 4}]Iu value] != 1} {
+        [binary scan $data @[expr {$idx + 4}]Iu value] != 1 || $value == 0} {
         return ""
     }
     return $value
@@ -61,8 +63,8 @@ proc uz_fpga_usr_access {} {
     if {[llength $nodes] != 1} {
         error "expected one FPGA in the JTAG chain, found [llength $nodes]"
     }
-    # The same hw_server request that 'fpga -cor0-status' uses for COR0; XSCT
-    # has no option for USR_ACCESS.
+    # XSCT has no option for USR_ACCESS, so send the hw_server request directly,
+    # as 'fpga -cor0-status' does with getCOR0 (see xsdb.tcl of Vitis).
     set node [lindex $nodes 0]
     set reply [tcf send_command [::xsdb::getcurchan] Xicom_v1.00 getUserAccess s * [list $node]]
     # Reply: error, number of bits, value, field names.

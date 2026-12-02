@@ -1008,7 +1008,7 @@ DUAL: on falling and rising edge*/
         0x05
         0x00
         OPTIMISATION_TYPE_DEFAULT
-        ADDRESS_EXTENSION_FREE
+        ADDRESS_EXTENSION_DAQ
         IDENTIFICATION_FIELD_TYPE_RELATIVE_WORD_ALIGNED
         GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE
         0xF0
@@ -1025,7 +1025,7 @@ DUAL: on falling and rising edge*/
           0x00
           DAQ
           0xFF
-          0xFA
+          0x64
           0x02
           0x00
         /end EVENT
@@ -1411,231 +1411,212 @@ DUAL: on falling and rising edge*/
     /end TYPEDEF_STRUCTURE
 
     /begin INSTANCE Global_Data "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      DS_Data 0x40056E4C
+      DS_Data 0x4004DD7C
       SYMBOL_LINK "Global_Data" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.aa "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      AnalogAdapters 0x40056F5C
+      AnalogAdapters 0x4004DE8C
       SYMBOL_LINK "Global_Data.aa" 0
     /end INSTANCE
 
     /begin MEASUREMENT Global_Data.aa.A1.me.ADC_array ""
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x40056F7C
+      ECU_ADDRESS 0x4004DEAC
       MATRIX_DIM 8
       SYMBOL_LINK "Global_Data.aa.A1.me.ADC_array" 0
     /end MEASUREMENT
 
     /begin INSTANCE Global_Data.av "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      actualValues 0x40056E7C
+      actualValues 0x4004DDAC
       SYMBOL_LINK "Global_Data.av" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.rasv "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      referenceAndSetValues 0x40056E4C
+      referenceAndSetValues 0x4004DD7C
       SYMBOL_LINK "Global_Data.rasv" 0
     /end INSTANCE
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge10DutyCycle ""
-      VALUE 0x40056E70 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DDA0 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge10DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge11DutyCycle ""
-      VALUE 0x40056E74 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DDA4 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge11DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge12DutyCycle ""
-      VALUE 0x40056E78 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DDA8 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge12DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge1DutyCycle ""
-      VALUE 0x40056E4C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD7C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge1DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge2DutyCycle ""
-      VALUE 0x40056E50 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD80 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge2DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge3DutyCycle ""
-      VALUE 0x40056E54 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD84 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge3DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge4DutyCycle ""
-      VALUE 0x40056E58 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD88 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge4DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge5DutyCycle ""
-      VALUE 0x40056E5C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD8C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge5DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge6DutyCycle ""
-      VALUE 0x40056E60 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD90 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge6DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge7DutyCycle ""
-      VALUE 0x40056E64 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD94 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge7DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge8DutyCycle ""
-      VALUE 0x40056E68 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD98 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge8DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge9DutyCycle ""
-      VALUE 0x40056E6C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD9C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge9DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin MEASUREMENT ISR_execution_time_us "live from timingR5 (uz_SystemTime)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x400585D4
+      ECU_ADDRESS 0x4004F0DC
       SYMBOL_LINK "timingR5.isr_execution_time_us" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT ISR_period_us "live from timingR5 (uz_SystemTime)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x400585D0
+      ECU_ADDRESS 0x4004F0D8
       SYMBOL_LINK "timingR5.isr_period_us" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT System_UpTime_seconds ""
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x400B7FF8
+      ECU_ADDRESS 0x400AE9F0
       SYMBOL_LINK "System_UpTime_seconds" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT interrupt_counter "ISR tick counter, live from timingR5 (complete count, no wrap)"
       A_UINT64 NO_COMPU_METHOD 0 0 0 1.84467440737E+19
-      ECU_ADDRESS 0x400585D8
+      ECU_ADDRESS 0x4004F0E0
       SYMBOL_LINK "timingR5.interrupt_counter" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT lifecheck "control cycles since start modulo 1000, refreshed every control cycle right before the DAQ_R5 sampling; a jump in a DAQ_R5 recording = lost samples (javascope/check_lifecheck.py)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 0 999
-      ECU_ADDRESS 0x400B7FF0
+      ECU_ADDRESS 0x400AE9E8
       SYMBOL_LINK "lifecheck" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT timingR5 ""
       UBYTE NO_COMPU_METHOD 0 0 0 255
-      ECU_ADDRESS 0x400585D0
+      ECU_ADDRESS 0x4004F0D8
       SYMBOL_LINK "timingR5" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT ultrazohm_state.current_state ""
       UBYTE platform_state_t 0 0 0 255
-      ECU_ADDRESS 0x40056DC8
+      ECU_ADDRESS 0x4004DCF8
       SYMBOL_LINK "ultrazohm_state.current_state" 0
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_gw_ctoq_dropped "A53: CTO queue full, response dropped (must stay 0) [fixed OCM address 0xFFFFC01C, slot 5 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC01C
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_in_batches_sent "A53: command batches (generations) offered to the R5 [fixed OCM address 0xFFFFC020, slot 6 of the XCP_IN header mirror]"
+    /begin MEASUREMENT uz_xcp_gateway_command_count "A53: command datagrams handed to the R5 [OCM address 0xFFFFC020, word 6 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
       ECU_ADDRESS 0xFFFFC020
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_gw_in_retry_cycles "A53: IPIs spent re-offering an unacknowledged command batch (normal under load) [fixed OCM address 0xFFFFC024, slot 7 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC024
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_ipi_count "A53: IPIs handled (liveness; ~ R5 sweep count) [fixed OCM address 0xFFFFC038, slot 12 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC038
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_master_lost "A53: sessions closed by the gateway because the master became unreachable (send failures or silence timeout) [fixed OCM address 0xFFFFC040, slot 14 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC040
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_ocm_capped "A53: per-IPI drain cap hit, rest of the cycle lost [fixed OCM address 0xFFFFC014, slot 3 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC014
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_ocm_cycles_missed "A53: R5 sweeps between two header copies = IPI latency indicator, not a loss [fixed OCM address 0xFFFFC010, slot 2 of the XCP_IN header mirror]"
+    /begin MEASUREMENT uz_xcp_gateway_command_dropped_count "A53: command datagram lost, command ring full (must stay 0) [OCM address 0xFFFFC010, word 2 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
       ECU_ADDRESS 0xFFFFC010
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_gw_ocm_skipped_writing "A53: header copy unusable (R5 mid-sweep), mailbox and ack taken next IPI, DAQ chain read anyway (occasional ok) [fixed OCM address 0xFFFFC008, slot 0 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC008
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_ocm_torn "A53: DAQ chain rewritten during the read (chain number changed), read discarded (rare) [fixed OCM address 0xFFFFC00C, slot 1 of the XCP_IN header mirror]"
+    /begin MEASUREMENT uz_xcp_gateway_daq_level_max_bytes "A53: fullest DAQ ring seen at a drain, in bytes (gauge, ring size 114688) [OCM address 0xFFFFC00C, word 1 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
       ECU_ADDRESS 0xFFFFC00C
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_gw_rx_malformed_drop "A53: datagram with broken TL framing or frame > 248 B dropped on RX (must stay 0 with CANape) [fixed OCM address 0xFFFFC02C, slot 9 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC02C
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_sendto_drop "A53: batch dropped after bounded retries = the only ECU-side wire CTR gap source (must stay 0) [fixed OCM address 0xFFFFC034, slot 11 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC034
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_sendto_err "A53: transient lwip_sendto failures, retried (pressure, not loss) [fixed OCM address 0xFFFFC030, slot 10 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC030
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_tx_malformed_drop "A53: record failed the TL-frame walk on TX (must stay 0) [fixed OCM address 0xFFFFC028, slot 8 of the XCP_IN header mirror]"
-      ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0xFFFFC028
-    /end MEASUREMENT
-
-    /begin MEASUREMENT xcp_gw_txq_dropped "A53: DAQ queue full, record tail-dropped (UDP drain slower than DAQ; NOT visible as wire CTR gap) [fixed OCM address 0xFFFFC018, slot 4 of the XCP_IN header mirror]"
+    /begin MEASUREMENT uz_xcp_gateway_daq_queue_dropped_count "A53: DAQ queue full, segment dropped (must stay 0) [OCM address 0xFFFFC018, word 4 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
       ECU_ADDRESS 0xFFFFC018
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_gw_txq_level "A53: DAQ queue fill level (gauge: backlog waiting for UDP, 0 in steady state) [fixed OCM address 0xFFFFC03C, slot 13 of the XCP_IN header mirror]"
+    /begin MEASUREMENT uz_xcp_gateway_daq_queue_dropped_dto_count "A53: DTOs in the dropped DAQ segments (must stay 0) [OCM address 0xFFFFC044, word 15 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC044
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_daq_queue_level "A53: DAQ queue fill level (gauge) [OCM address 0xFFFFC03C, word 13 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
       ECU_ADDRESS 0xFFFFC03C
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_r5_cto_dropped "R5: command response dropped, pending FIFO full (must stay 0 since the batch-resume fix; master sees a timeout)"
+    /begin MEASUREMENT uz_xcp_gateway_drain_capped_count "A53: per-IPI drain limit hit, the rest is taken at the next IPI [OCM address 0xFFFFC014, word 3 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0x400B7E00
-      SYMBOL_LINK "xcp_r5_cto_dropped" 0
+      ECU_ADDRESS 0xFFFFC014
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_r5_queue_lost "DAQ samples dropped in R5 queue (must stay 0; NOT visible as wire CTR gap)"
+    /begin MEASUREMENT uz_xcp_gateway_dto_count "A53: DTOs taken from the DAQ ring [OCM address 0xFFFFC024, word 7 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0x400B7DFC
-      SYMBOL_LINK "xcp_r5_queue_lost" 0
+      ECU_ADDRESS 0xFFFFC024
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_r5_sweep_gap_max_us "max gap between main-loop XCP sweeps [us] (queue headroom indicator)"
+    /begin MEASUREMENT uz_xcp_gateway_ipi_count "A53: IPIs handled (liveness) [OCM address 0xFFFFC038, word 12 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0x400B7E30
-      SYMBOL_LINK "xcp_r5_sweep_gap_max_us" 0
+      ECU_ADDRESS 0xFFFFC038
     /end MEASUREMENT
 
-    /begin MEASUREMENT xcp_r5_write_denied "R5: calibration writes refused by the write gate (target outside the data sections, or measurement-only build)"
+    /begin MEASUREMENT uz_xcp_gateway_master_lost_count "A53: sessions closed by the gateway because the master was unreachable [OCM address 0xFFFFC040, word 14 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
-      ECU_ADDRESS 0x400B7D90
-      SYMBOL_LINK "xcp_r5_write_denied" 0
+      ECU_ADDRESS 0xFFFFC040
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_response_queue_dropped_count "A53: response queue full, response dropped (must stay 0) [OCM address 0xFFFFC01C, word 5 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC01C
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_ring_resync_count "A53: corrupt data skipped in the DAQ or response ring (must stay 0) [OCM address 0xFFFFC008, word 0 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC008
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_rx_malformed_count "A53: received datagram with broken framing dropped (must stay 0 with CANape) [OCM address 0xFFFFC02C, word 9 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC02C
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_sendto_dropped_count "A53: datagram dropped after the retries (must stay 0) [OCM address 0xFFFFC034, word 11 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC034
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_sendto_error_count "A53: transient lwip_sendto failures, retried [OCM address 0xFFFFC030, word 10 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC030
+    /end MEASUREMENT
+
+    /begin MEASUREMENT uz_xcp_gateway_tx_malformed_count "A53: frame walk failed on transmit (must stay 0) [OCM address 0xFFFFC028, word 8 of the gateway counters]"
+      ULONG NO_COMPU_METHOD 0 0 0 4294967295
+      ECU_ADDRESS 0xFFFFC028
     /end MEASUREMENT
 
     /begin COMPU_METHOD FOC_SCF_P.FOC_ENABLE_Idq_Ref.Conversion ""

@@ -107,7 +107,6 @@ Further runs:
 - **DAQ budget** at 40 kHz: ``--stress-bytes 1200`` passes (1220 bytes counted by the budget), ``--stress-bytes 1250`` is refused with exit code 5 (1272 bytes counted).
 - **Soak**: ``--daq-seconds 600`` at 938 and at 1200 bytes per cycle, then a run over night.
 - **Loss reporting on the A53**: at 40 kHz, ``--stress-bytes 1400 --daq-budget 1600`` needs two datagrams per control cycle, more than the A53 can send, and its DAQ queue drops segments. ``--daq-budget`` raises the DAQ budget of the R5 for this run only. Expected: exit code 3, and the counter gaps equal the change of ``uz_xcp_gateway_daq_queue_dropped_dto_count`` (*K* = 0 on an otherwise idle PC).
-- **Loss reporting on the R5**: build the A53 with ``UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS`` set to 50 in ``uz_xcp_gateway.h``. The gateway then leaves the DAQ ring alone for 50 ms of every second, the ring runs full and the R5 loses DTOs. ``--stress-bytes 1200`` (two ODTs per cycle, so the engine skips the second ODT after a refused first one) and ``--stress-bytes 938``: exit code 3, and the counter gaps equal the change of ``uz_xcp_transport_dto_lost_count``. Build the A53 with 0 again afterwards.
 - At 10 kHz, the default of 2000 bytes per cycle is 160 Mbit/s, and 3750 bytes per cycle are 300 Mbit/s.
 
 The engine has no DAQ prescaler: ``--prescaler`` values above 1 are refused with ``ERR_OUT_OF_RANGE``.

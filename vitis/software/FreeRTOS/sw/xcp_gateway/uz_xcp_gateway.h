@@ -70,16 +70,6 @@
 #endif
 
 /**
- * @brief Test switch, keep at 0. Otherwise the gateway leaves the DAQ ring
- * alone for this many milliseconds of every second (FreeRTOS ticks, 10 ms
- * steps): the ring runs full and the R5 loses DTOs, which the master must see
- * as gaps in the transport layer counter (docs: XCP testing).
- */
-#ifndef UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS
-#define UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS 0U
-#endif
-
-/**
  * @brief Result of uz_xcp_gateway_init(). main.c prints the value on the
  * serial console.
  */

@@ -243,7 +243,6 @@ static volatile uint32_t uz_xcp_gateway_master_lost_count = 0U;
 
 /* IPI handler */
 static void uz_xcp_gateway_follow_session(void);
-static bool uz_xcp_gateway_is_daq_paused_for_test(void);
 static uint16_t uz_xcp_gateway_copy_message(uint8_t *destination, const uz_ocmRing_record_t *record);
 static bool uz_xcp_gateway_enqueue_frame(QueueHandle_t queue, uz_xcp_gateway_frame_t *frame, BaseType_t *higher_priority_task_woken);
 static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken);
@@ -315,13 +314,9 @@ void uz_xcp_gateway_handle_ipi(BaseType_t *higher_priority_task_woken)
         uz_xcp_gateway_ipi_count++;
         uz_xcp_gateway_follow_session();
         bool enqueued = uz_xcp_gateway_drain_responses(higher_priority_task_woken);
-        // cppcheck-suppress knownConditionTrueFalse //. always true unless UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS is set
-        if (!uz_xcp_gateway_is_daq_paused_for_test())
+        if (uz_xcp_gateway_drain_daq(higher_priority_task_woken))
         {
-            if (uz_xcp_gateway_drain_daq(higher_priority_task_woken))
-            {
-                enqueued = true;
-            }
+            enqueued = true;
         }
         if (enqueued)
         {
@@ -346,18 +341,6 @@ static void uz_xcp_gateway_follow_session(void)
         ipi_handler.losses_generation = generation;
         ipi_handler.unreported_losses = 0U;
     }
-}
-
-/* Test switch UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS (uz_xcp_gateway.h): while it
- * returns true, the DAQ ring is left alone. */
-static bool uz_xcp_gateway_is_daq_paused_for_test(void)
-{
-    bool paused = false;
-#if UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS > 0U
-    const TickType_t tick = xTaskGetTickCountFromISR();
-    paused = ((tick % pdMS_TO_TICKS(1000U)) < pdMS_TO_TICKS(UZ_XCP_GATEWAY_TEST_DAQ_PAUSE_MS));
-#endif
-    return (paused);
 }
 
 /* Copies one ring record (header + payload = one transport layer message). */

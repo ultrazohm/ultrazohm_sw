@@ -194,7 +194,8 @@ From the repository root in Command Prompt:
 The first creates/builds an empty workspace and opens Vitis (``generate-open``).
 The second opens an existing workspace.
 The third incrementally builds, then programs and runs over JTAG (``flash``), defaulting to ``Run_UltraZohm``; this profile can also be passed explicitly.
-``build`` and ``flash`` build the applications with ``uz_vitis_build_apps`` from ``vitis_patch_UltraZohm_freertos_bsp.tcl``: the ELFs are deleted before each build, and a build that fails inside Vitis (for example on a BSP header held open by another process, which ``app build`` only prints) is repeated with a freshly generated platform instead of programming the old ELFs.
+``build`` and ``flash`` build the applications with ``uz_vitis_build_app`` from ``vitis_patch_UltraZohm_freertos_bsp.tcl``: the ELF is deleted before each build, and a build that fails inside Vitis (for example on a BSP header held open by another process, which ``app build`` only prints) is repeated with a freshly generated platform instead of programming the old ELFs.
+A compiler or linker error stops the script at once, as before.
 Before programming, ``flash`` checks ``FreeRTOS.elf`` for the ``portMEMORY_BARRIER`` patch like the launch configurations of Vitis.
 Close Vitis before building/flashing.
 The wrappers locate the Tcl script relative to themselves, forward its exit status, and require ``xsct.bat`` on ``PATH``.

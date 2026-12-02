@@ -47,6 +47,7 @@
 #   uz_vitis_bsp_regenerate ws_path domain, uz_vitis_build_app(s) ws_path ...
 #       "bsp regenerate" and "app build" for the workspace scripts, repeated
 #       if they fail on files held open by another process (see the procs).
+#       A compiler or linker error of an application is reported at once.
 #   uz_vitis_patch_freertos_bsp ws_path
 #       inserts the define into every generated copy, or replaces an older
 #       define (idempotent).
@@ -505,7 +506,9 @@ proc uz_vitis_app_names {} {
 # the error and builds nothing. After such a failure, "app build" does not
 # build the application again in the same XSCT session until the platform has
 # been generated again, so a retry builds the platform first (with pauses, to
-# let the other process finish). The ELF is deleted before each build, so that
+# let the other process finish). A compiler or linker error of the application
+# itself is raised by "app build"; it is passed on at once, since a new
+# platform does not fix it. The ELF is deleted before each build, so that
 # it is linked again (the makefile of the FreeRTOS application does not track
 # the kernel library) and so that its existence shows that the build succeeded.
 proc uz_vitis_build_app {ws_path name {attempts 4} {pause_ms 30000}} {
@@ -514,9 +517,7 @@ proc uz_vitis_build_app {ws_path name {attempts 4} {pause_ms 30000}} {
     foreach elf [glob -nocomplain -- [file join $debug_dir *.elf]] {
       file delete -- $elf
     }
-    if {[catch {app build -name $name} msg]} {
-      puts "Warning (UltraZohm): building $name: [lindex [split $msg \n] 0]"
-    }
+    app build -name $name
     if {[llength [glob -nocomplain -- [file join $debug_dir *.elf]]] > 0} {
       puts "Info (UltraZohm): built the application $name"
       return

@@ -18,8 +18,12 @@ class HeadlessBuildTest(unittest.TestCase):
             repo = Path(tmp)
             scripts = repo / "tcl_scripts"
             scripts.mkdir()
-            shutil.copy(ROOT / "tcl_scripts/vitis_headless.tcl", scripts)
-            shutil.copy(ROOT / "tcl_scripts/vitis_incremental.tcl", scripts)
+            for name in (
+                "vitis_headless.tcl",
+                "vitis_incremental.tcl",
+                "vitis_patch_UltraZohm_freertos_bsp.tcl",
+            ):
+                shutil.copy(ROOT / "tcl_scripts" / name, scripts)
             for name in ("UltraZohm", "Baremetal", "FreeRTOS"):
                 folder = repo / "vitis/workspace" / name / "Debug"
                 folder.mkdir(parents=True)
@@ -33,7 +37,12 @@ proc app {args} {
     if {[lindex $args 0] eq "config" && [llength $args] == 4} {
         return $::config
     }
-    if {$::fail && [lindex $args 0] eq "build"} {error "build failed"}
+    if {[lindex $args 0] eq "build"} {
+        if {$::fail} {error "build failed"}
+        # The ELF is deleted before each build; a successful build writes it again.
+        set name [lindex $args 2]
+        close [open [file join $::workspace $name Debug $name.elf] w]
+    }
 }
 proc sysproj {args} {error "Unexpected system project operation"}
 set config [lindex $argv 1]
@@ -189,7 +198,11 @@ check {![uz_can_make $workspace $signature $stamp]}
             scripts = repo / "tcl_scripts"
             scripts.mkdir()
             workspace = repo / "vitis/workspace"
-            for name in ("vitis_headless.tcl", "vitis_incremental.tcl"):
+            for name in (
+                "vitis_headless.tcl",
+                "vitis_incremental.tcl",
+                "vitis_patch_UltraZohm_freertos_bsp.tcl",
+            ):
                 shutil.copy(ROOT / "tcl_scripts" / name, scripts)
             hardware = workspace / "UltraZohm/hw"
             hardware.mkdir(parents=True)
@@ -214,6 +227,7 @@ check {![uz_can_make $workspace $signature $stamp]}
             harness.write_text("""set ::env(XILINX_VITIS) [lindex $argv 1]
 set argv [list [lindex $argv 0]]
 proc setws {args} {}
+proc platform {args} {}
 proc disconnect {} {}
 proc app {args} {
     if {[lindex $args 0] eq "config"} {return "Debug"}

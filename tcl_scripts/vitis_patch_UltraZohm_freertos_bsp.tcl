@@ -274,7 +274,9 @@ proc uz_vitis_freertos_fix_hint {ws_path} {
       "  source {../../tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl}" \
       "  platform active $platform" \
       "  uz_vitis_generate_platform \[getws\]" \
-      "  uz_vitis_build_apps \[getws\] FreeRTOS"] "\n"]
+      "  uz_vitis_build_apps \[getws\] FreeRTOS" \
+      "Or close Vitis and run build-clean (ultrazohm-cli, or\
+      tcl_scripts/vitis_headless.tcl)."] "\n"]
 }
 
 proc uz_vitis_patch_freertos_bsp {ws_path} {

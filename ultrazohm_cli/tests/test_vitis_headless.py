@@ -127,6 +127,15 @@ source [file join [file dirname [info script]] vitis_headless.tcl]
                 result.stdout.index(f"CALL {command}"),
                 result.stdout.index("CALL app build"),
             )
+        # The clean build inserts portMEMORY_BARRIER and checks the kernel library.
+        self.assertLess(
+            result.stdout.index("CALL platform clean"),
+            result.stdout.index("inserted portMEMORY_BARRIER"),
+        )
+        self.assertLess(
+            result.stdout.index("are built with portMEMORY_BARRIER"),
+            result.stdout.index("CALL app build"),
+        )
 
     def test_switches_release_to_debug(self):
         result = self.run_build("build", config="Release")

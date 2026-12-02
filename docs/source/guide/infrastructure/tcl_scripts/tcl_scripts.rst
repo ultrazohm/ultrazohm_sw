@@ -146,6 +146,8 @@ To fix it, run ``vitis_update_platform.tcl``, or type in the XSCT console:
    uz_vitis_generate_platform [getws]
    uz_vitis_build_apps [getws] FreeRTOS
 
+Without the Vitis GUI, ``build-clean`` (``ultrazohm-cli``, or ``vitis_headless.tcl`` below) fixes it as well.
+
 To start the UltraZohm anyway, create an empty file ``uz_start_without_memory_barrier.txt`` in ``ultrazohm_sw/vitis/workspace``.
 The launch then only warns, and the A53 can freeze.
 Delete the file once the workspace is fixed.
@@ -194,8 +196,9 @@ From the repository root in Command Prompt:
 The first creates/builds an empty workspace and opens Vitis (``generate-open``).
 The second opens an existing workspace.
 The third incrementally builds, then programs and runs over JTAG (``flash``), defaulting to ``Run_UltraZohm``; this profile can also be passed explicitly.
-``build`` and ``flash`` build the applications with ``uz_vitis_build_apps`` from ``vitis_patch_UltraZohm_freertos_bsp.tcl``: each ELF is deleted before the build, and a build that fails inside Vitis (for example on a BSP header held open by another process, which ``app build`` only prints) is repeated with a freshly generated platform instead of programming the old ELFs.
+Whenever ``build`` and ``flash`` build with Vitis instead of the generated Makefiles (first build, added or removed source files, changed platform), they use ``uz_vitis_build_apps`` from ``vitis_patch_UltraZohm_freertos_bsp.tcl``: each ELF is deleted before the build, and a build that fails inside Vitis (for example on a BSP header held open by another process, which ``app build`` only prints) is repeated with a freshly generated platform instead of programming the old ELFs.
 A compiler or linker error stops the script at once, as before.
+``build-clean`` also builds the platform with ``uz_vitis_generate_platform``, i.e. with ``portMEMORY_BARRIER`` in the FreeRTOS kernel.
 Before programming, ``flash`` checks ``FreeRTOS.elf`` for the ``portMEMORY_BARRIER`` patch like the launch configurations of Vitis.
 Close Vitis before building/flashing.
 The wrappers locate the Tcl script relative to themselves, forward its exit status, and require ``xsct.bat`` on ``PATH``.

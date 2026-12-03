@@ -34,7 +34,7 @@ The figure above shows the four states of the UltraZohm:
 - Error
 
 The implicit state *assertion* is not shown (see :ref:`assertions`).
-If an assertion is triggered in any state, the state machine enters the error state.
+If an assertion is triggered in any state, the assertion callback requests the error state (FPGA outputs off, error LED on) and the processor stays in the assertion loop until it is rebooted.
 From error state, the system returns to idle when a stop input is present.
 The state machine has the following input variables:
 
@@ -53,7 +53,15 @@ The effective state machine inputs are updated in every ``ultrazohm_state_machin
 
 JavaScope requests are latched by the setter functions and consumed (cleared) once per ``ultrazohm_state_machine_step``.
 A stop input takes priority: any pending enable requests are discarded in the same step that stop is active.
-The input ``Error`` is only set from software functions.
+The input ``Error`` is only set from software with ``ultrazohm_state_machine_set_error(true)``, for example by user code in ``ISR_Control``, by ``My_Button_1`` in ``ipc_ARM.c``, or by the assertion callback.
+The function can be called from any context, including the ISR.
+In the same call it disables the FPGA outputs and turns on the error LED, and from then on ``ultrazohm_state_machine_get_state`` returns ``error_state``, so the ISR skips the control algorithm.
+It does not run the state machine in the caller's context.
+The next ``ultrazohm_state_machine_step`` in the main loop completes the transition to the error state, also if another transition was still pending (e.g., to *Running*, which would enable the FPGA outputs), and prints one line to the serial console:
+
+.. code ::
+
+    RPU: Error state entered because ultrazohm_state_machine_set_error(true) was called. PWM and power electronics are disabled, STOP returns to idle.
 
 The different states are indicated by the status of the LEDs on the front panel.
 The main difference between the states is that no output signals are routed through the CPLD (*gate signals* are off) if the system is not in the state *Running* or *Control*.

@@ -18,7 +18,9 @@
 enum uz_actor_pt1_replay_actor {
 	UZ_PT1_REPLAY_IDLE = 0,
 	UZ_PT1_REPLAY_DQN = 1,
-	UZ_PT1_REPLAY_DDPG = 2
+	UZ_PT1_REPLAY_DDPG = 2,
+	/* Upload target only; the PMSM actor runs in uz_actor_pmsm_replay. */
+	UZ_REPLAY_PMSM_DDPG = 3
 };
 
 struct uz_actor_pt1_replay_signals {
@@ -38,6 +40,7 @@ struct uz_actor_pt1_replay_signals {
 	float epsilon;
 	/* Exact uint64 ISR number as four little-endian 16-bit limbs. */
 	float isr[4];
+	float noise_sigma;
 };
 
 /* Read-only to consumers; writable storage is required by JavaScope. */
@@ -49,7 +52,7 @@ struct uz_actor_pt1_update_status {
 	float received;
 	float error;  /* 0 OK, 1 invalid selector, 2 wrong order, 3 non-finite,
                      4 incomplete upload, 5 aborted */
-	float target; /* 1 DQN, 2 DDPG */
+	float target; /* 1 DQN, 2 DDPG, 3 PMSM DDPG */
 	float expected;
 };
 extern struct uz_actor_pt1_update_status uz_actor_pt1_update_status;
@@ -60,6 +63,8 @@ void uz_actor_pt1_update_begin(void);
 void uz_actor_pt1_update_finish(void);
 /** @brief Report update mode using the internal boolean state, not telemetry. */
 bool uz_actor_pt1_update_is_active(void);
+/** @brief True if the target's network holds a complete parameter set (or boot defaults). */
+bool uz_actor_pt1_update_parameters_ready(enum uz_actor_pt1_replay_actor target);
 /** @brief Receive one field of a serialized upload from the control ISR.
  * @details Send layer (zero-based), type (0 weights / 1 bias), index, then value
  * for every parameter, in layer order with weights before biases. Select the
@@ -81,6 +86,8 @@ void uz_actor_pt1_replay_set_reference(float reference);
 #if UZ_PT1_TRAINING == 1U
 /** @brief Set DQN epsilon in [0,1] while stopped; zero preserves greedy replay. */
 void uz_actor_pt1_replay_set_epsilon(float epsilon);
+/** @brief Set DDPG Gaussian action-noise sigma in [0,1] while stopped; zero is greedy. */
+void uz_actor_pt1_replay_set_noise_sigma(float sigma);
 #endif
 /** @brief Report manual mode from the internal boolean state. */
 bool uz_actor_pt1_replay_is_manual(void);

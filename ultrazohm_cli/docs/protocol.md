@@ -7,7 +7,7 @@ The adapter targets this firmware, without changing Baremetal or FreeRTOS.
 
 Authoritative sources, relative to the repository root:
 
-- `vitis/software/shared/APU_RPU_shared.h`: shared-memory sample and command structs; 20 channels.
+- `vitis/software/shared/APU_RPU_shared.h`: shared-memory sample and command structs; `JS_CHANNELS` streaming channels (40 in this checkout).
 - `vitis/software/Baremetal/src/include/javascope.h`: observable, slow-data and button enums; commented GUI labels.
 - `vitis/software/Baremetal/src/sw/javascope.c`: actual pointer assignments, slow-data rotation, shared memory and IPI.
 - `vitis/software/Baremetal/src/sw/ipc_ARM.c`: command dispatch and status bits.
@@ -28,7 +28,7 @@ Historical branch references were inspected through available local Git refs:
   This implementation handles stream fragmentation and never automatically replays control commands.
 - `origin/feature/javascope_more_channels`, `52f3b97147d9b0323046315123211c4cf67e3ab7`: experimental 1000-channel/80-sample geometry and different firmware structs.
   That layout is incompatible with current firmware.
-  It is not auto-detected or silently enabled by changing a channel count.
+  The channel count here is read from `JS_CHANNELS` of the checkout headers (1..64); the frame layout itself is unchanged.
 
 ## Transport
 
@@ -56,19 +56,19 @@ There is no per-command acknowledgment, rejection response or variable readback.
 TCP success means bytes were accepted by the host socket, not applied by R5.
 Do not blindly retry enable, button or set operations after a timeout.
 
-Device to host: **1324 bytes** with the checked-in 15 samples per frame: `4 + (20 + 2) * 15 * 4`.
+Device to host: `4 + (C + 2) * S * 4` bytes for C = `JS_CHANNELS` and S = `JS_SAMPLES_PER_PACKET`; **2524 bytes** with the checked-in C = 40 and S = 15 (1324 bytes for older 20-channel firmware).
 All arrays are column-major, not interleaved rows.
 
 | Byte offset | Type/count | Meaning |
 |---|---|---|
 | 0 | uint32 | Status of the last sample in the frame |
 | 4 | float32[15] | Slow-data content |
-| 64 | float32[20][15] | CH1 through CH20 |
-| 1264 | float32[15] | Slow-data IDs, numerically encoded integers |
+| 64 | float32[C][15] | CH1 through CH*C* |
+| 64 + 60 C | float32[15] | Slow-data IDs, numerically encoded integers (2464 for C = 40) |
 
 The channel mapping may specify a different samples-per-packet value when that matches `JS_SAMPLES_PER_PACKET` of the deployed firmware.
-It must still have 20 channels.
-There is no reliable automatic geometry negotiation.
+Its channel count must equal `JS_CHANNELS` of the deployed firmware; generate the mapping from the same checkout that was flashed.
+There is no reliable automatic geometry negotiation; a mismatch fails on the slow-ID check.
 Invalid slow IDs cause acquisition to fail rather than attempt speculative resynchronization.
 
 The firmware queues up to 1,000,000 samples.
@@ -91,7 +91,7 @@ No host-only layer can repair this limitation.
 | 26 | My_Button_3 | User LED off |
 | 27..31 | My_Button_4..8 | Empty cases in current firmware |
 | 32 | Error_Reset | Empty case in current firmware |
-| 201..220 | Channel selection | Set CH1..20 pointer using float observable index |
+| 201..200+C | Channel selection | Set CH1..*C* pointer using float observable index |
 | 65535 | Startup sentinel | Ignored |
 | Other | Unknown | Ignored by current default case |
 
@@ -252,7 +252,7 @@ Stopping the device is independent of stopping acquisition or either logger.
 
 ## Channel assignment query
 
-`{"api_version":3,"command":{"op":"observables"}}` returns `channels`, an ordered array of 20 objects with `channel` (1..20), `name`, `id`, and `state`.
+`{"api_version":3,"command":{"op":"observables"}}` returns `channels`, an ordered array of one object per streaming channel with `channel` (1..C), `name`, `id`, and `state`.
 Known entries use the canonical name and ID from the active channel mapping with state `sent_unconfirmed`.
 Untouched channels have null name/ID and state `unknown`.
 The reply includes `source: "service_requested_assignments"` and `device_readback: false`.

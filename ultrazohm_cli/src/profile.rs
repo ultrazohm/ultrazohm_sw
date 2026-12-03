@@ -415,8 +415,9 @@ impl Profile {
             metadata.validate(&self.commands, &self.variables, &self.slow_signals)?;
         }
         ensure!(
-            self.api_version == 1 && self.channels == crate::protocol::CHANNELS,
-            "requires v1 profile and 20-channel firmware"
+            self.api_version == 1 && (1..=crate::protocol::MAX_CHANNELS).contains(&self.channels),
+            "requires v1 profile and 1..{} firmware channels",
+            crate::protocol::MAX_CHANNELS
         );
         ensure!(
             (1..=4096).contains(&self.samples_per_packet),
@@ -504,9 +505,9 @@ impl Profile {
     }
     pub fn observable(&self, name: &str, channel: u32) -> Result<(u32, f32)> {
         ensure!(
-            (1..=crate::protocol::CHANNELS as u32).contains(&channel),
+            (1..=self.channels as u32).contains(&channel),
             "channel must be 1..{}",
-            crate::protocol::CHANNELS
+            self.channels
         );
         let id = self
             .observables

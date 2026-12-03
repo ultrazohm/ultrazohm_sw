@@ -382,7 +382,7 @@ mod tests {
             status: 0,
             slow_raw: vec![0; 15],
             slow_ids: vec![0; 15],
-            channels: vec![vec![0.0; 15]; crate::protocol::CHANNELS],
+            channels: vec![vec![0.0; 15]; 20],
         })
     }
 

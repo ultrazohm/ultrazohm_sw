@@ -188,26 +188,9 @@ void javascope_stream_thread(void *p)
 					xQueueReceive(js_queue, &javascope_data_sending, JS_QUEUE_RECEIVE_TICKS2WAIT);
 
 					// Pack one sample into the batched JavaScope TCP frame.
-					nwsend.val_01[i] 	= javascope_data_sending.scope_ch[0];
-					nwsend.val_02[i] 	= javascope_data_sending.scope_ch[1];
-					nwsend.val_03[i] 	= javascope_data_sending.scope_ch[2];
-					nwsend.val_04[i]  	= javascope_data_sending.scope_ch[3];
-					nwsend.val_05[i]  	= javascope_data_sending.scope_ch[4];
-					nwsend.val_06[i]  	= javascope_data_sending.scope_ch[5];
-					nwsend.val_07[i] 	= javascope_data_sending.scope_ch[6];
-					nwsend.val_08[i] 	= javascope_data_sending.scope_ch[7];
-					nwsend.val_09[i] 	= javascope_data_sending.scope_ch[8];
-					nwsend.val_10[i] 	= javascope_data_sending.scope_ch[9];
-					nwsend.val_11[i]  	= javascope_data_sending.scope_ch[10];
-					nwsend.val_12[i]  	= javascope_data_sending.scope_ch[11];
-					nwsend.val_13[i]  	= javascope_data_sending.scope_ch[12];
-					nwsend.val_14[i] 	= javascope_data_sending.scope_ch[13];
-					nwsend.val_15[i] 	= javascope_data_sending.scope_ch[14];
-					nwsend.val_16[i] 	= javascope_data_sending.scope_ch[15];
-					nwsend.val_17[i] 	= javascope_data_sending.scope_ch[16];
-					nwsend.val_18[i] 	= javascope_data_sending.scope_ch[17];
-					nwsend.val_19[i] 	= javascope_data_sending.scope_ch[18];
-					nwsend.val_20[i] 	= javascope_data_sending.scope_ch[19];
+					for (size_t channel = 0U; channel < JS_CHANNELS; channel++) {
+						nwsend.val[channel][i] = javascope_data_sending.scope_ch[channel];
+					}
 					nwsend.slowDataContent[i] 	= javascope_data_sending.slowDataContent;
 					nwsend.slowDataID[i] 		= javascope_data_sending.slowDataID;
 				}
@@ -320,9 +303,11 @@ void javascope_socket_manager_thread(void *p)
 				uz_printf("APU: Replacing old JavaScope socket with connection #%lu (old socket will close itself)\r\n", (unsigned long)connection_count);
 			}
 
+			// Twice the default stack: the frame (about 2.5 KB with 40 channels) and the
+			// receive buffer are locals of the stream task.
 			sys_thread_new("js_stream", javascope_stream_thread,
 						(void*)new_clientfd,
-						THREAD_STACKSIZE,
+						2 * THREAD_STACKSIZE,
 						THREAD_PRIO_JAVASCOPE_STREAM);
 		}
 	}

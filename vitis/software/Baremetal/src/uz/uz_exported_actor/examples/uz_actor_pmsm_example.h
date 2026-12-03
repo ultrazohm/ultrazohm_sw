@@ -25,4 +25,9 @@ void uz_actor_pmsm_example_reset(uz_actor_pmsm_example_t *self);
 /** @brief Execute one controller interval and advance the software plant. */
 struct uz_pmsm_swmodel_outputs_t uz_actor_pmsm_example_step(uz_actor_pmsm_example_t *self, float id_reference_A,
                                                             float iq_reference_A, float speed_rpm);
+
+/** @brief Same as uz_actor_pmsm_example_step with exploration noise (see uz_exported_actor_sample_explore). */
+struct uz_pmsm_swmodel_outputs_t uz_actor_pmsm_example_step_explore(uz_actor_pmsm_example_t *self,
+                                                                    float id_reference_A, float iq_reference_A,
+                                                                    float speed_rpm, const float noise[2]);
 #endif

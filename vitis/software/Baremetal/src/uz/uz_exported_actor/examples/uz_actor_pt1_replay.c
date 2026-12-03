@@ -10,6 +10,8 @@
 #include "uz_actor_pt1_example.h"
 #include "pt1_ddpg/pt1_ddpg_config.h"
 #include "pt1_dqn/pt1_dqn_config.h"
+#include "pmsm_ddpg/pmsm_ddpg_config.h"
+#include "uz_actor_pmsm_replay.h"
 #include "../../uz_HAL.h"
 #include <math.h>
 #include <stdint.h>
@@ -36,6 +38,7 @@ struct uz_actor_pt1_update_state {
 	bool target_valid;
 	bool dqn_ready;
 	bool ddpg_ready;
+	bool pmsm_ready;
 	enum uz_actor_pt1_replay_actor target;
 	enum uz_actor_pt1_update_error error;
 	uint32_t layer;
@@ -56,7 +59,10 @@ static uint32_t sample = 0U;
 #if UZ_PT1_TRAINING == 1U
 static uint32_t random_uint32(void);
 
+static float random_normal(void);
+
 static float dqn_epsilon = 0.0f;
+static float ddpg_noise_sigma = 0.0f;
 static uint32_t random_state = 1U;
 
 /* Deterministic xorshift32 stream, kept across collection batches. */
@@ -73,12 +79,28 @@ void uz_actor_pt1_replay_set_epsilon(float epsilon) {
 		dqn_epsilon = epsilon;
 	}
 }
+
+/* Standard normal sample (Box-Muller) from the same deterministic stream. */
+static float random_normal(void) {
+	/* Uniform samples in (0,1); the half-step offset excludes logf(0). */
+	const float u1 = ((float)(random_uint32() >> 8) + 0.5f) * (1.0f / 16777216.0f);
+	const float u2 = ((float)(random_uint32() >> 8) + 0.5f) * (1.0f / 16777216.0f);
+	return sqrtf(-2.0f * logf(u1)) * cosf(6.28318530718f * u2);
+}
+
+void uz_actor_pt1_replay_set_noise_sigma(float sigma) {
+	if ((active_actor == UZ_PT1_REPLAY_IDLE) && isfinite(sigma) &&
+	    (sigma >= 0.0f) && (sigma <= 1.0f)) {
+		ddpg_noise_sigma = sigma;
+	}
+}
 #endif
 static struct uz_actor_pt1_update_state update = {
         .active = false,
         .target_valid = true,
         .dqn_ready = true,
         .ddpg_ready = true,
+        .pmsm_ready = true,
         .target = UZ_PT1_REPLAY_DQN,
         .error = UZ_ACTOR_PT1_UPDATE_OK,
         .layer = 0U,
@@ -110,16 +132,21 @@ static void uz_actor_pt1_step_active(void);
 
 static const struct uz_exported_actor_config *uz_actor_pt1_get_update_config(void) {
 	const struct uz_exported_actor_config *config = &pt1_dqn_config;
-	uz_assert((update.target == UZ_PT1_REPLAY_DQN) || (update.target == UZ_PT1_REPLAY_DDPG));
+	uz_assert((update.target == UZ_PT1_REPLAY_DQN) || (update.target == UZ_PT1_REPLAY_DDPG) ||
+	          (update.target == UZ_REPLAY_PMSM_DDPG));
 	if (update.target == UZ_PT1_REPLAY_DDPG) {
 		config = &pt1_ddpg_config;
+	} else if (update.target == UZ_REPLAY_PMSM_DDPG) {
+		config = &pmsm_ddpg_config;
+	} else {
+		/* DQN */
 	}
 	return config;
 }
 
 static void uz_actor_pt1_publish_update_status(void) {
 	uz_actor_pt1_update_status.active = update.active ? 1.0f : 0.0f;
-	uz_actor_pt1_update_status.target = (update.target == UZ_PT1_REPLAY_DQN) ? 1.0f : 2.0f;
+	uz_actor_pt1_update_status.target = (float)update.target;
 	uz_actor_pt1_update_status.received = (float)update.received;
 	uz_actor_pt1_update_status.expected = (float)update.expected;
 	switch (update.error) {
@@ -169,6 +196,8 @@ static bool uz_actor_pt1_parameters_are_ready(enum uz_actor_pt1_replay_actor act
 		ready = update.dqn_ready;
 	} else if (actor == UZ_PT1_REPLAY_DDPG) {
 		ready = update.ddpg_ready;
+	} else if (actor == UZ_REPLAY_PMSM_DDPG) {
+		ready = update.pmsm_ready;
 	} else {
 		/* Invalid and idle actors cannot enter inference. */
 	}
@@ -178,8 +207,10 @@ static bool uz_actor_pt1_parameters_are_ready(enum uz_actor_pt1_replay_actor act
 static void uz_actor_pt1_set_parameters_ready(bool ready) {
 	if (update.target == UZ_PT1_REPLAY_DQN) {
 		update.dqn_ready = ready;
-	} else {
+	} else if (update.target == UZ_PT1_REPLAY_DDPG) {
 		update.ddpg_ready = ready;
+	} else {
+		update.pmsm_ready = ready;
 	}
 }
 
@@ -195,10 +226,10 @@ static bool uz_actor_pt1_selector_is_valid(float value, uint32_t count) {
 
 static void uz_actor_pt1_update_target(float value) {
 	if (!update.active) {
-		/* Only integral selectors 1 (DQN) and 2 (DDPG) identify upload targets. */
-		update.target_valid = uz_actor_pt1_selector_is_valid(value, 3U) && (value >= 1.0f);
+		/* Only integral selectors 1 (DQN), 2 (DDPG) and 3 (PMSM DDPG) identify upload targets. */
+		update.target_valid = uz_actor_pt1_selector_is_valid(value, 4U) && (value >= 1.0f);
 		if (update.target_valid) {
-			update.target = (value < 2.0f) ? UZ_PT1_REPLAY_DQN : UZ_PT1_REPLAY_DDPG;
+			update.target = (enum uz_actor_pt1_replay_actor)(uint32_t)value;
 		} else {
 			update.error = UZ_ACTOR_PT1_UPDATE_INVALID_SELECTOR;
 		}
@@ -274,6 +305,7 @@ static void uz_actor_pt1_write_parameter(float value) {
 
 void uz_actor_pt1_update_begin(void) {
 	uz_actor_pt1_replay_stop();
+	uz_actor_pmsm_replay_stop();
 	if (update.target_valid) {
 		const struct uz_exported_actor_config *config = uz_actor_pt1_get_update_config();
 		uz_actor_pt1_set_parameters_ready(false);
@@ -325,6 +357,10 @@ bool uz_actor_pt1_update_is_active(void) {
 	return update.active;
 }
 
+bool uz_actor_pt1_update_parameters_ready(enum uz_actor_pt1_replay_actor target) {
+	return uz_actor_pt1_parameters_are_ready(target);
+}
+
 void uz_actor_pt1_replay_init(float control_frequency_hz) {
 	uz_assert(isfinite(control_frequency_hz));
 	uz_assert(control_frequency_hz > 0.0f);
@@ -332,6 +368,12 @@ void uz_actor_pt1_replay_init(float control_frequency_hz) {
 	uz_assert(fabsf(control_frequency_hz - pt1_ddpg_config.control_frequency_hz) <= 0.01f);
 	uz_actor_pt1_example_init(&dqn, &pt1_dqn_config, 1.0f, 0.002f);
 	uz_actor_pt1_example_init(&ddpg, &pt1_ddpg_config, 1.0f, 0.002f);
+#if UZ_PT1_TRAINING == 1U
+	/* Exploration rewrites the applied command after sampling; this is only
+	 * equivalent to acting with that command without delay or limiter state. */
+	uz_assert((pt1_dqn_config.delay_steps == 0U) && (pt1_dqn_config.limiter == UZ_ACTOR_NO_LIMITER));
+	uz_assert((pt1_ddpg_config.delay_steps == 0U) && (pt1_ddpg_config.limiter == UZ_ACTOR_NO_LIMITER));
+#endif
 	uz_actor_pt1_publish_update_status();
 }
 
@@ -400,13 +442,26 @@ static void uz_actor_pt1_publish_sample(uz_actor_pt1_example_t *example, uint32_
 	const float previous_output = example->output;
 	float output = uz_actor_pt1_example_step(example, reference);
 #if UZ_PT1_TRAINING == 1U
-	/* PT1 DQN has no delay or limiter. Replace the greedy command before
-	 * committing the plant transition; retain the network Q values. */
+	/* Neither PT1 actor has a delay or limiter (asserted at init). Replace the
+	 * greedy command before committing the plant transition. */
+	bool explore = false;
+	float command = 0.0f;
 	if ((active_actor == UZ_PT1_REPLAY_DQN) && (dqn_epsilon > 0.0f) &&
 	    ((float)(random_uint32() >> 8) * (1.0f / 16777216.0f) < dqn_epsilon)) {
+		/* Uniform random action; the network Q values are retained. */
 		const uint32_t action = random_uint32() % 3U;
-		const float command = (float)action - 1.0f;
 		example->actor.action_index = action;
+		command = (float)action - 1.0f;
+		explore = true;
+	} else if ((active_actor == UZ_PT1_REPLAY_DDPG) && (ddpg_noise_sigma > 0.0f)) {
+		/* Gaussian action noise, clipped to the action bounds [-1, 1]. */
+		command = example->actor.applied[0] + (ddpg_noise_sigma * random_normal());
+		command = fminf(1.0f, fmaxf(-1.0f, command));
+		explore = true;
+	} else {
+		/* Greedy: keep the network command. */
+	}
+	if (explore) {
 		example->actor.requested[0] = command;
 		example->actor.limited[0] = command;
 		example->actor.applied[0] = command;
@@ -416,6 +471,7 @@ static void uz_actor_pt1_publish_sample(uz_actor_pt1_example_t *example, uint32_
 	}
 	uz_actor_pt1_replay_signals.next_y = output;
 	uz_actor_pt1_replay_signals.epsilon = (active_actor == UZ_PT1_REPLAY_DQN) ? dqn_epsilon : 0.0f;
+	uz_actor_pt1_replay_signals.noise_sigma = (active_actor == UZ_PT1_REPLAY_DDPG) ? ddpg_noise_sigma : 0.0f;
 #endif
 	const float error_after = reference - output;
 	const uint32_t episode_number = episode + 1U;

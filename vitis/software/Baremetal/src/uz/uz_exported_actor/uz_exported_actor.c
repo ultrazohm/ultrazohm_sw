@@ -21,7 +21,7 @@ static void uz_exported_actor_select_action(uz_exported_actor_t *self, const uz_
                                             float action[UZ_EXPORTED_ACTOR_MAX_COMMANDS]);
 static uint32_t uz_exported_actor_find_best_action(const uz_matrix_t *output, uint32_t count);
 static void uz_exported_actor_observe(uz_exported_actor_t *self, const struct uz_exported_actor_signals *signals);
-static void uz_exported_actor_infer(uz_exported_actor_t *self);
+static void uz_exported_actor_infer(uz_exported_actor_t *self, const float *noise);
 static void uz_exported_actor_apply_delay(uz_exported_actor_t *self);
 
 static int32_t uz_exported_actor_get_sign(float value) {
@@ -96,6 +96,7 @@ void uz_exported_actor_reset(uz_exported_actor_t *self, const struct uz_exported
 		self->state = reset_state;
 	}
 	for (uint32_t i = 0U; i < UZ_EXPORTED_ACTOR_MAX_COMMANDS; ++i) {
+		self->action[i] = 0.0f;
 		self->requested[i] = 0.0f;
 		self->limited[i] = 0.0f;
 		self->applied[i] = self->state.applied_voltage[i];
@@ -192,7 +193,7 @@ static void uz_exported_actor_observe(uz_exported_actor_t *self, const struct uz
 	}
 }
 
-static void uz_exported_actor_infer(uz_exported_actor_t *self) {
+static void uz_exported_actor_infer(uz_exported_actor_t *self, const float *noise) {
 	const struct uz_exported_actor_config *config = self->config;
 	uz_nn_ff(self->network, &self->input_matrix);
 	const uz_matrix_t *output = uz_nn_get_output_data(self->network);
@@ -202,6 +203,16 @@ static void uz_exported_actor_infer(uz_exported_actor_t *self) {
 	}
 	float action[UZ_EXPORTED_ACTOR_MAX_COMMANDS] = {0.0f, 0.0f};
 	uz_exported_actor_select_action(self, output, action);
+	if (noise != NULL) {
+		uz_assert(config->discrete_actions == NULL);
+		for (uint32_t i = 0U; i < config->command_count; ++i) {
+			uz_assert(isfinite(noise[i]));
+			action[i] = fminf(1.0f, fmaxf(-1.0f, action[i] + noise[i]));
+		}
+	}
+	for (uint32_t i = 0U; i < UZ_EXPORTED_ACTOR_MAX_COMMANDS; ++i) {
+		self->action[i] = action[i];
+	}
 	config->map_action(action, self->requested);
 	for (uint32_t i = 0U; i < config->command_count; ++i) {
 		uz_assert(isfinite(self->requested[i]));
@@ -223,13 +234,18 @@ static void uz_exported_actor_apply_delay(uz_exported_actor_t *self) {
 }
 
 void uz_exported_actor_sample(uz_exported_actor_t *self, struct uz_exported_actor_signals signals) {
+	uz_exported_actor_sample_explore(self, signals, NULL);
+}
+
+void uz_exported_actor_sample_explore(uz_exported_actor_t *self, struct uz_exported_actor_signals signals,
+                                      const float noise[UZ_EXPORTED_ACTOR_MAX_COMMANDS]) {
 	uz_assert_not_NULL(self);
 	uz_assert_not_NULL(self->config);
 	for (uint32_t i = 0U; i < UZ_EXPORTED_ACTOR_MAX_COMMANDS; ++i) {
 		signals.applied_voltage[i] = self->state.applied_voltage[i];
 	}
 	uz_exported_actor_observe(self, &signals);
-	uz_exported_actor_infer(self);
+	uz_exported_actor_infer(self, noise);
 	uz_exported_actor_limit(self->config, &signals, self->requested, self->limited, &self->saturated);
 	self->config->advance(&signals, &self->state, self->saturated);
 	uz_exported_actor_apply_delay(self);

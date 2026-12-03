@@ -32,6 +32,7 @@
 #include "../IP_Cores/uz_PWM_SS_2L/uz_PWM_SS_2L.h"
 #if UZ_PT1_REPLAY == 1U
 #include "../uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "../uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
 #endif
 
 // Initialize the Interrupt structure
@@ -56,6 +57,7 @@ void ISR_Control(void *data) {
 	uz_SystemTime_ISR_Tic(); // Reads out the global timer, has to be the first function in the isr
 #if UZ_PT1_REPLAY == 1U
 	uz_actor_pt1_replay_step();
+	uz_actor_pmsm_replay_step();
 #if UZ_PT1_TRAINING == 1U
 	const uint64_t pt1_isr = uz_SystemTime_GetInterruptCounter();
 	for (uint32_t i = 0U; i < 4U; ++i) {

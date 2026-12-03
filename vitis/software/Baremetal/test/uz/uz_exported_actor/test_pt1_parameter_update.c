@@ -14,6 +14,12 @@ TEST_SOURCE_FILE("uz_nn_activation_functions.c")
 TEST_SOURCE_FILE("uz_matrix.c")
 TEST_SOURCE_FILE("pt1_dqn_config.c")
 TEST_SOURCE_FILE("pt1_ddpg_config.c")
+TEST_SOURCE_FILE("pmsm_ddpg_config.c")
+TEST_SOURCE_FILE("uz_actor_pmsm_replay.c")
+TEST_SOURCE_FILE("uz_actor_pmsm_example.c")
+TEST_SOURCE_FILE("uz_pmsm_swmodel.c")
+TEST_SOURCE_FILE("uz_PMSM_config.c")
+TEST_SOURCE_FILE("uz_integrator.c")
 
 void setUp(void) {
 	static bool initialized = false;
@@ -164,7 +170,7 @@ void test_upload_logic_uses_internal_state_instead_of_float_feedback_storage(voi
 }
 
 void test_upload_rejects_invalid_targets_and_recovers_with_a_valid_target(void) {
-	const float invalid_targets[] = {0.0f, -1.0f, 0.5f, 1.5f, 2.5f, 3.0f, INFINITY, -INFINITY, NAN};
+	const float invalid_targets[] = {0.0f, -1.0f, 0.5f, 1.5f, 2.5f, 3.5f, 4.0f, INFINITY, -INFINITY, NAN};
 	uz_actor_pt1_replay_stop();
 	for (uint32_t i = 0U; i < (sizeof(invalid_targets) / sizeof(invalid_targets[0])); ++i) {
 		uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_TARGET, invalid_targets[i]);
@@ -178,5 +184,13 @@ void test_upload_rejects_invalid_targets_and_recovers_with_a_valid_target(void) 
 	TEST_ASSERT_EQUAL_FLOAT(2.0f, uz_actor_pt1_update_status.target);
 	TEST_ASSERT_EQUAL_FLOAT(0.0f, uz_actor_pt1_update_status.error);
 	TEST_ASSERT_EQUAL_FLOAT(1185.0f, uz_actor_pt1_update_status.expected);
+	/* Target 3 selects the PMSM DDPG actor: 9*64 + 64 + 64*2 + 2 parameters. */
+	uz_actor_pt1_replay_stop();
+	uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_TARGET, 3.0f);
+	uz_actor_pt1_update_begin();
+	TEST_ASSERT_TRUE(uz_actor_pt1_update_is_active());
+	TEST_ASSERT_EQUAL_FLOAT(3.0f, uz_actor_pt1_update_status.target);
+	TEST_ASSERT_EQUAL_FLOAT(770.0f, uz_actor_pt1_update_status.expected);
+	uz_actor_pt1_replay_stop();
 }
 #endif

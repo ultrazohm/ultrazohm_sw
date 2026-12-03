@@ -17,6 +17,7 @@
 #include "main.h"
 #if UZ_PT1_REPLAY == 1U
 #include "uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
 #endif
 
 // Initialize the global variables
@@ -97,6 +98,7 @@ int main(void)
 #if UZ_PT1_REPLAY == 1U
             uz_assert(Global_Data.av.isr_samplerate_s > 0.0f);
             uz_actor_pt1_replay_init(1.0f / Global_Data.av.isr_samplerate_s);
+            uz_actor_pmsm_replay_init(1.0f / Global_Data.av.isr_samplerate_s);
 #endif
             JavaScope_initialize(&Global_Data);
             initialization_chain = init_ip_cores;

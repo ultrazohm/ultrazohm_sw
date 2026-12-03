@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #if UZ_PT1_REPLAY == 1U
 #include "../uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "../uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
 #endif
 
 extern float *js_ch_observable[JSO_ENDMARKER];
@@ -49,129 +50,10 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data) {
 		case (Stop): // Stop
 #if UZ_PT1_REPLAY == 1U
 			uz_actor_pt1_replay_stop();
+			uz_actor_pmsm_replay_stop();
 #endif
 			ultrazohm_state_machine_set_stop(true);
 			break;
-		case (201): // SELECT_DATA_CH1_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[0] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (202): // SELECT_DATA_CH2_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[1] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (203): // SELECT_DATA_CH3_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[2] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (204): // SELECT_DATA_CH4_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[3] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (205): // SELECT_DATA_CH5_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[4] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (206): // SELECT_DATA_CH6_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[5] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (207): // SELECT_DATA_CH7_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[6] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (208): // SELECT_DATA_CH8_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[7] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (209): // SELECT_DATA_CH9_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[8] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (210): // SELECT_DATA_CH10_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[9] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (211): // SELECT_DATA_CH11_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[10] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (212): // SELECT_DATA_CH12_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[11] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (213): // SELECT_DATA_CH13_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[12] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (214): // SELECT_DATA_CH14_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[13] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (215): // SELECT_DATA_CH15_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[14] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (216): // SELECT_DATA_CH16_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[15] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (217): // SELECT_DATA_CH17_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[16] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (218): // SELECT_DATA_CH18_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[17] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (219): // SELECT_DATA_CH19_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[18] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (220): // SELECT_DATA_CH20_bits
-			if (value >= 0 && value < JSO_ENDMARKER) {
-				js_ch_selected[19] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
 		case (Enable_System): // ConverterEnable
 			ultrazohm_state_machine_set_enable_system(true);
 			break;
@@ -232,14 +114,27 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data) {
 
 		case (Set_Send_Field_8):
 			data->av.snd_fld[8] = value;
+#if UZ_PT1_TRAINING == 1U
+			/* Shared by both DDPG actors (PT1 and PMSM). */
+			uz_actor_pt1_replay_set_noise_sigma(value);
+			uz_actor_pmsm_replay_set_noise_sigma(value);
+#endif
 			break;
 
 		case (Set_Send_Field_9):
 			data->av.snd_fld[9] = value;
+#if UZ_PT1_REPLAY == 1U
+			/* 1 starts a PMSM DDPG training batch, 2 an evaluation batch. */
+			uz_actor_pmsm_replay_start(value);
+#endif
 			break;
 
 		case (Set_Send_Field_10):
 			data->av.snd_fld[10] = value;
+#if UZ_PT1_TRAINING == 1U
+			/* 1 ends PMSM training episodes when |i_dq| exceeds the machine's maximum current. */
+			uz_actor_pmsm_replay_set_overcurrent_termination(value);
+#endif
 			break;
 
 		case (Set_Send_Field_11):
@@ -333,6 +228,12 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data) {
 			break;
 
 		default:
+			// SELECT_DATA_CH1..JS_CHANNELS: IDs 201..200+JS_CHANNELS select a 1-based streaming channel.
+			if ((msgId >= JS_SELECT_CHANNEL_FIRST_ID) && (msgId < (JS_SELECT_CHANNEL_FIRST_ID + JS_CHANNELS))) {
+				if (value >= 0 && value < JSO_ENDMARKER) {
+					js_ch_selected[msgId - JS_SELECT_CHANNEL_FIRST_ID] = js_ch_observable[(uint32_t)value];
+				}
+			}
 			break;        // Default just breaks since now a lot of unused control worlds are sent from the javascope->a53 which are never handled here.
 			uz_assert(0); // unknown command -> throw error
 		}

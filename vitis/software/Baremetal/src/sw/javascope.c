@@ -20,6 +20,7 @@
 #include "xil_cache.h"
 #if UZ_PT1_REPLAY == 1U
 #include "../uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "../uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
 #endif
 
 // maximum number of while loops in the polling function for the acknowledge flag
@@ -75,6 +76,10 @@ static void JavaScope_initialize_pt1(void) {
 	js_ch_observable[JSO_pt1_isr_1] = &uz_actor_pt1_replay_signals.isr[1];
 	js_ch_observable[JSO_pt1_isr_2] = &uz_actor_pt1_replay_signals.isr[2];
 	js_ch_observable[JSO_pt1_isr_3] = &uz_actor_pt1_replay_signals.isr[3];
+	js_ch_observable[JSO_pt1_noise_sigma] = &uz_actor_pt1_replay_signals.noise_sigma;
+	js_ch_observable[JSO_pmsm_noise_sigma] = &uz_actor_pmsm_replay_signals.noise_sigma;
+	/* Low 16 bits of the ISR counter, shared with the PT1 telemetry. */
+	js_ch_observable[JSO_pmsm_isr] = &uz_actor_pt1_replay_signals.isr[0];
 #endif
 	js_ch_observable[JSO_pt1_done] = &uz_actor_pt1_replay_signals.done;
 	js_ch_observable[JSO_nn_update_active] = &uz_actor_pt1_update_status.active;
@@ -82,6 +87,31 @@ static void JavaScope_initialize_pt1(void) {
 	js_ch_observable[JSO_nn_update_error] = &uz_actor_pt1_update_status.error;
 	js_ch_observable[JSO_nn_update_target] = &uz_actor_pt1_update_status.target;
 	js_ch_observable[JSO_nn_update_expected] = &uz_actor_pt1_update_status.expected;
+	js_ch_observable[JSO_pmsm_sample] = &uz_actor_pmsm_replay_signals.sample;
+	js_ch_observable[JSO_pmsm_action_d] = &uz_actor_pmsm_replay_signals.action[0];
+	js_ch_observable[JSO_pmsm_action_q] = &uz_actor_pmsm_replay_signals.action[1];
+	js_ch_observable[JSO_pmsm_mode] = &uz_actor_pmsm_replay_signals.mode;
+	js_ch_observable[JSO_pmsm_id_ref] = &uz_actor_pmsm_replay_signals.reference_A[0];
+	js_ch_observable[JSO_pmsm_iq_ref] = &uz_actor_pmsm_replay_signals.reference_A[1];
+	js_ch_observable[JSO_pmsm_id] = &uz_actor_pmsm_replay_signals.current_A[0];
+	js_ch_observable[JSO_pmsm_iq] = &uz_actor_pmsm_replay_signals.current_A[1];
+	js_ch_observable[JSO_pmsm_vd] = &uz_actor_pmsm_replay_signals.applied_voltage_V[0];
+	js_ch_observable[JSO_pmsm_vq] = &uz_actor_pmsm_replay_signals.applied_voltage_V[1];
+	js_ch_observable[JSO_pmsm_vd_cmd] = &uz_actor_pmsm_replay_signals.command_V[0];
+	js_ch_observable[JSO_pmsm_vq_cmd] = &uz_actor_pmsm_replay_signals.command_V[1];
+	js_ch_observable[JSO_pmsm_saturated] = &uz_actor_pmsm_replay_signals.saturated;
+	js_ch_observable[JSO_pmsm_speed_rpm] = &uz_actor_pmsm_replay_signals.speed_rpm;
+	js_ch_observable[JSO_pmsm_episode_step] = &uz_actor_pmsm_replay_signals.episode_step;
+	js_ch_observable[JSO_pmsm_terminated] = &uz_actor_pmsm_replay_signals.terminated;
+	js_ch_observable[JSO_pmsm_obs_0] = &uz_actor_pmsm_replay_signals.observation[0];
+	js_ch_observable[JSO_pmsm_obs_1] = &uz_actor_pmsm_replay_signals.observation[1];
+	js_ch_observable[JSO_pmsm_obs_2] = &uz_actor_pmsm_replay_signals.observation[2];
+	js_ch_observable[JSO_pmsm_obs_3] = &uz_actor_pmsm_replay_signals.observation[3];
+	js_ch_observable[JSO_pmsm_obs_4] = &uz_actor_pmsm_replay_signals.observation[4];
+	js_ch_observable[JSO_pmsm_obs_5] = &uz_actor_pmsm_replay_signals.observation[5];
+	js_ch_observable[JSO_pmsm_obs_6] = &uz_actor_pmsm_replay_signals.observation[6];
+	js_ch_observable[JSO_pmsm_obs_7] = &uz_actor_pmsm_replay_signals.observation[7];
+	js_ch_observable[JSO_pmsm_obs_8] = &uz_actor_pmsm_replay_signals.observation[8];
 }
 #endif
 

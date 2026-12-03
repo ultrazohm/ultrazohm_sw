@@ -1,33 +1,31 @@
-"""Build/program UltraZohm, train PT1 DQN, and display each round in DataViewer.
+"""Build/program UltraZohm, train PT1 DQN/DDPG or PMSM DDPG on the host, optionally watch live.
 
 Run in the checkout's development environment (CLI and DataViewer must match
-this checkout). Vitis/XSCT, JTAG and the board Ethernet connection are required.
-The launcher owns one acquisition service; close other board clients first.
+this checkout). By default the board is flashed through Vitis/XSCT and JTAG and
+DataViewer shows each round. --no-flash uses already deployed firmware;
+--no-viewer runs CLI-only. The launcher owns one acquisition service; close
+other board clients first.
 """
 
 import argparse
 import copy
 import importlib.util
 import json
+import math
 import random
 import socket
 import subprocess
 import sys
 import time
 from collections import deque
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLOTS = (
-    ("y", "reference", "next_y"),
-    ("action_value", "action_index"),
-    ("reward",),
-    ("epsilon",),
-    ("episode", "episode_k"),
-    ("nn_update_received", "nn_update_expected"),
-)
+ALGORITHMS = ("dqn", "ddpg", "pmsm_ddpg", "pmsm_td3")
+# Algorithms with constant Gaussian action noise (--noise-sigma) and its default.
+NOISE_ALGORITHMS = {"ddpg": 0.1, "pmsm_ddpg": 0.1, "pmsm_td3": 0.3}
 
 
 def wait_until(check, description, timeout=30):
@@ -84,12 +82,17 @@ def wait_for_viewer(factory, endpoint, process, log_path, timeout=60):
         ) from error
 
 
-def configure_viewer(viewer, channels):
+def signal_name(name, prefix="JSO_pt1_"):
+    """JavaScope name of a learner channel or upload feedback signal."""
+    return f"JSO_{name}" if name.startswith("nn_update_") else f"{prefix}{name}"
+
+
+def configure_viewer(viewer, learner):
     """Configure the live plots once, without altering them between rounds."""
     viewer.live_follow(True)
     view = viewer.live_view()
-    required = {f"JSO_pt1_{name}" for name in channels}
-    required.update({"JSO_nn_update_received", "JSO_nn_update_expected"})
+    plots = learner.plots
+    required = {signal_name(name, learner.prefix) for names in plots for name in names}
 
     def ready():
         runs = viewer.list_runs(view=view)
@@ -97,13 +100,10 @@ def configure_viewer(viewer, channels):
 
     run = wait_until(ready, "live training channels")["handle"]
     viewer.set_grid(3, 2, view=view)
-    for plot, names in enumerate(PLOTS, 1):
+    for plot, names in enumerate(plots, 1):
         viewer.clear_plot(plot, view=view)
         for name in names:
-            signal = (
-                f"JSO_{name}" if name.startswith("nn_update_") else f"JSO_pt1_{name}"
-            )
-            viewer.add_signal(plot, run, signal, view=view)
+            viewer.add_signal(plot, run, signal_name(name, learner.prefix), view=view)
     viewer.live_time_depth(15.0)
     viewer.live_follow(True)
 
@@ -145,21 +145,22 @@ def continuous_recording(uz, output):
             wait_until(lambda: completed_recording(uz), "recording finalization", 60)
 
 
-def collect_replay(uz, recording):
-    """Read only the next replay from the continuously growing recording."""
+def collect_replay(uz, recording, learner, evaluation=False):
+    """Read only the next batch from the continuously growing recording."""
     import polars as pl
 
+    batch = learner.batch_size(evaluation)
     number = recording["number"]
     start = position = uz.data_info(recording=number)["stop"]
     frames = []
     samples = 0
     deadline = time.monotonic() + 10.0
     try:
-        uz.button(4)
+        learner.start(uz, evaluation)
         while time.monotonic() < deadline:
             status = uz.status()
             if not status["state"]["connected"]:
-                raise RuntimeError("Device disconnected during PT1 replay")
+                raise RuntimeError("Device disconnected during replay")
             if status["logging"]["fast"]["phase"] != "recording":
                 raise RuntimeError(
                     f"Continuous recording interrupted: {status['logging']['fast']}"
@@ -168,62 +169,43 @@ def collect_replay(uz, recording):
             if stop > position:
                 data = uz.read_range(position, stop, recording=number)
                 if data.height != stop - position:
-                    raise ValueError("Incomplete recording range during PT1 replay")
+                    raise ValueError("Incomplete recording range during replay")
                 position = stop
-                active = data.filter(data["JSO_pt1_actor"] == 1)
+                active = learner.active(data)
                 frames.append(active)
                 samples += active.height
-                if samples >= 3000:
-                    data = pl.concat(frames).with_columns(
-                        (
-                            (pl.col("JSO_pt1_episode") - 1) * 500
-                            + pl.col("JSO_pt1_episode_k")
-                        ).alias("JSO_pt1_time"),
-                        (pl.col("JSO_pt1_episode_k") == 499)
-                        .cast(pl.Float32)
-                        .alias("JSO_pt1_done"),
-                    )
+                if samples >= batch:
+                    data = learner.finish(pl.concat(frames))
                     return data, {
                         "recording": recording["handle"],
                         "start": start,
                         "stop": position,
                     }
             time.sleep(0.02)
-        raise TimeoutError(f"PT1 replay captured {samples}/3000 transitions")
+        raise TimeoutError(f"Replay captured {samples}/{batch} samples")
     finally:
         uz.stop()
 
 
-def evaluate_final(uz, output, recording):
+def evaluate_final(uz, output, recording, learner):
     """Evaluate uploaded weights without updating the network or replay buffer."""
-    from train_pt1_dqn import transitions
-
     uz.stop()
-    uz.set_variable("DQN-Epsilon", 0.0)
+    uz.set_variable(learner.exploration_variable, 0.0)
     time.sleep(0.1)
-    print("Evaluating final network: six episodes, epsilon=0, no learning", flush=True)
-    data, segment = collect_replay(uz, recording)
-    transitions(data, 0.0)  # Require all 3,000 intact transitions and zero exploration.
-    active = data.filter(data["JSO_pt1_actor"] == 1)
-    episodes = []
-    for episode in range(1, 7):
-        samples = active.filter(active["JSO_pt1_episode"] == episode)
-        error = samples["JSO_pt1_reference"] - samples["JSO_pt1_next_y"]
-        episodes.append(
-            {
-                "episode": episode,
-                "reference": float(samples["JSO_pt1_reference"][0]),
-                "return": float(samples["JSO_pt1_reward"].sum()),
-                "rmse": float((error * error).mean() ** 0.5),
-                "final_y": float(samples["JSO_pt1_next_y"][-1]),
-            }
-        )
+    print(
+        f"Evaluating final {learner.name.upper()} network: "
+        f"{learner.batch_size(True)} ISRs, no exploration, no learning",
+        flush=True,
+    )
+    data, segment = collect_replay(uz, recording, learner, evaluation=True)
+    # summarize requires an intact batch with zero exploration.
+    report = learner.summarize(data)
     summary = {
-        "epsilon": 0.0,
-        "transitions": active.height,
+        "algorithm": learner.name,
+        learner.exploration_channel: 0.0,
+        "transitions": learner.active(data).height,
         **segment,
-        "episodes": episodes,
-        "return": float(active["JSO_pt1_reward"].sum()),
+        **report,
     }
     (output / "evaluation.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"Evaluation: {json.dumps(summary)}", flush=True)
@@ -232,7 +214,7 @@ def evaluate_final(uz, output, recording):
 
 def upload_network(uz, network, info):
     """Upload weights without changing live channels or interrupting logging."""
-    from train_pt1_dqn import parameters
+    from pt1_learner import parameters
     from update_parameters_prototype import uz_nn_update_weights
 
     uz_nn_update_weights(
@@ -240,63 +222,67 @@ def upload_network(uz, network, info):
     )
 
 
-def run_training(args, uz, viewer, viewer_process):
-    """Collect and learn in rounds, then evaluate the final uploaded network."""
+def require_viewer(viewer_process, stage):
+    """Abort if the user closed DataViewer; CLI-only runs have no process."""
+    if viewer_process is not None and viewer_process.poll() is not None:
+        raise RuntimeError(f"DataViewer closed before {stage}")
+
+
+def run_training(args, uz, viewer=None, viewer_process=None):
+    """Collect and learn in rounds, then evaluate the final uploaded network.
+
+    viewer and viewer_process are None for CLI-only runs.
+    """
     import numpy as np
     import torch
-    from train_pt1_dqn import CHANNELS, make_network, parameters, train, transitions
-    from update_parameters_prototype import FEEDBACK, network_info
+    from learners import LEARNERS
+    from pt1_learner import layer_shapes, parameters
+    from update_parameters_prototype import FEEDBACK, feedback_slots, network_info
 
-    # Derive redundant time/done fields from episode counters to fit all 19 slots.
-    channels = (
-        *(name for name in CHANNELS if name not in {"time", "done"}),
-        "action_value",
-    )
-    info = network_info("dqn")
-    if [(x["inputs"], x["neurons"]) for x in info["layers"]] != [
-        (2, 32),
-        (32, 32),
-        (32, 3),
-    ]:
-        raise ValueError("Trainer requires the PT1 2-32-32-3 network")
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
+    learner = LEARNERS[args.algorithm](args)
+    info = network_info(learner.upload_target)
+    if layer_shapes(learner.policy) != [
+        (x["inputs"], x["neurons"]) for x in info["layers"]
+    ]:
+        raise ValueError(
+            f"Host {learner.name.upper()} network differs from the compiled export"
+        )
     rng = random.Random(args.seed)
-    network = make_network()
-    target = copy.deepcopy(network)
-    optimizer = torch.optim.Adam(network.parameters(), lr=1e-4)
     replay = deque(maxlen=100_000)
-    updates = 0
 
+    slots = feedback_slots()
+    if len(learner.channels) >= slots.start:
+        raise ValueError(f"{len(learner.channels)} channels do not fit before the upload "
+                         f"feedback slots {slots.start}..{slots.stop - 1}")
     uz.stop()
-    for slot, name in enumerate(channels, 1):
-        uz.set_observable(f"JSO_pt1_{name}", slot)
-    for slot, name in enumerate(FEEDBACK, 15):
+    # Training channels use slots 1..N, upload feedback the last five slots.
+    for slot, name in enumerate(learner.channels, 1):
+        uz.set_observable(f"{learner.prefix}{name}", slot)
+    for slot, name in zip(slots, FEEDBACK, strict=True):
         uz.set_observable(f"JSO_nn_update_{name}", slot)
     time.sleep(0.1)
-    configure_viewer(viewer, channels)
+    if viewer is not None:
+        configure_viewer(viewer, learner)
     with continuous_recording(uz, args.output) as recording:
         for iteration in range(args.rounds):
-            if viewer_process.poll() is not None:
-                raise RuntimeError("DataViewer closed before training finished")
-            epsilon = max(0.05, 1 - 0.95 * iteration / max(1, args.rounds * 0.1))
+            require_viewer(viewer_process, "training finished")
+            exploration = learner.exploration(iteration, args.rounds)
             print(f"Round {iteration + 1}/{args.rounds}: uploading weights", flush=True)
-            upload_network(uz, network, info)
-            uz.set_variable("DQN-Epsilon", epsilon)
+            upload_network(uz, learner.policy, info)
+            uz.set_variable(learner.exploration_variable, exploration)
             time.sleep(0.1)
-            data, segment = collect_replay(uz, recording)
-            replay.extend(transitions(data, epsilon))
-            updates, loss = train(
-                network, target, optimizer, replay, rng, args.gradient_steps, updates
-            )
-            torch.save(network.state_dict(), args.output / "network.pt")
+            data, segment = collect_replay(uz, recording, learner)
+            replay.extend(learner.transitions(data, exploration))
+            losses = learner.update(replay, rng, args.gradient_steps)
+            learner.save(args.output)
             metrics = {
                 "round": iteration + 1,
-                "epsilon": epsilon,
-                "loss": loss,
-                "reward": data.filter(data["JSO_pt1_actor"] == 1)[
-                    "JSO_pt1_reward"
-                ].sum(),
+                learner.exploration_channel: exploration,
+                **losses,
+                "reward": learner.batch_return(data),
+                **learner.batch_metrics(data),
                 "transitions": len(replay),
                 **segment,
             }
@@ -306,15 +292,14 @@ def run_training(args, uz, viewer, viewer_process):
 
         export = args.output / "export"
         export.mkdir()
-        for number, layer in enumerate(parameters(network), 1):
+        for number, layer in enumerate(parameters(learner.policy), 1):
             for kind, values in layer.items():
                 np.savetxt(
                     export / f"layer{number}_{kind}.csv", [values], delimiter=","
                 )
-        if viewer_process.poll() is not None:
-            raise RuntimeError("DataViewer closed before the final upload")
-        upload_network(uz, network, info)
-        evaluate_final(uz, args.output, recording)
+        require_viewer(viewer_process, "the final upload")
+        upload_network(uz, learner.policy, info)
+        evaluate_final(uz, args.output, recording, learner)
         print(
             f"Training and evaluation complete; controller stopped. Results: {args.output}",
             flush=True,
@@ -324,6 +309,30 @@ def run_training(args, uz, viewer, viewer_process):
 def parse_args(argv=None):
     """Parse launcher options and validate them before touching hardware."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--algorithm",
+        choices=ALGORITHMS,
+        default="dqn",
+        help="R5 actor to train (default: dqn)",
+    )
+    parser.add_argument(
+        "--noise-sigma",
+        type=float,
+        help="DDPG/PMSM DDPG/PMSM TD3 Gaussian action-noise sigma in (0, 1] "
+        "(default: 0.1, PMSM TD3 0.3)",
+    )
+    parser.add_argument(
+        "--overcurrent-termination",
+        action="store_true",
+        help="PMSM: end a training episode when |i_dq| exceeds the machine's maximum "
+        "current (terminal transition with penalty); evaluation is unaffected",
+    )
+    parser.add_argument(
+        "--overcurrent-penalty",
+        type=float,
+        help="reward added to the terminal overcurrent transition, <= 0 "
+        "(default: -1; requires --overcurrent-termination)",
+    )
     parser.add_argument("--device", default="192.168.1.233:1000")
     parser.add_argument("--endpoint", default="127.0.0.1:19740")
     parser.add_argument("--viewer-endpoint", default="127.0.0.1:19741")
@@ -333,9 +342,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT
-        / "artifacts"
-        / ("pt1-live-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")),
+        help="new run directory (default: artifacts/pt1-live-ALGORITHM-TIMESTAMP)",
     )
     parser.add_argument("--rounds", type=int, default=20)
     parser.add_argument("--gradient-steps", type=int, default=3000)
@@ -345,29 +352,62 @@ def parse_args(argv=None):
         action="store_true",
         help="close viewer/service after training",
     )
+    parser.add_argument(
+        "--no-viewer",
+        action="store_true",
+        help="CLI-only: do not start DataViewer; exit after training",
+    )
+    parser.add_argument(
+        "--no-flash",
+        action="store_true",
+        help="use the firmware already running on the board instead of flashing",
+    )
     args = parser.parse_args(argv)
     if args.rounds < 1 or args.gradient_steps < 1:
         parser.error("rounds and gradient-steps must be positive")
-    if args.endpoint == args.viewer_endpoint:
+    if not args.no_viewer and args.endpoint == args.viewer_endpoint:
         parser.error("acquisition and viewer endpoints must differ")
+    if args.no_flash and args.xsct:
+        parser.error("--xsct is only used for flashing; omit it with --no-flash")
+    if args.algorithm in NOISE_ALGORITHMS:
+        if args.noise_sigma is None:
+            args.noise_sigma = NOISE_ALGORITHMS[args.algorithm]
+        if not 0 < args.noise_sigma <= 1:
+            parser.error("--noise-sigma must be in (0, 1]")
+    elif args.noise_sigma is not None:
+        parser.error("--noise-sigma applies only to --algorithm "
+                     + ", ".join(NOISE_ALGORITHMS))
+    if args.overcurrent_termination and not args.algorithm.startswith("pmsm_"):
+        parser.error("--overcurrent-termination applies only to the PMSM algorithms")
+    if args.overcurrent_penalty is None:
+        args.overcurrent_penalty = -1.0
+    elif not args.overcurrent_termination:
+        parser.error("--overcurrent-penalty requires --overcurrent-termination")
+    elif not (math.isfinite(args.overcurrent_penalty) and args.overcurrent_penalty <= 0):
+        parser.error("--overcurrent-penalty must be finite and <= 0")
+    if args.output is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        args.output = ROOT / "artifacts" / f"pt1-live-{args.algorithm}-{stamp}"
 
     return args
 
 
-def check_dependencies():
+def viewer_supports_live(parser):
+    """True if the DataViewer CLI has `gui --live` (not just the `--live-repo` prefix)."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction) and "gui" in action.choices:
+            gui = action.choices["gui"]
+            return any("--live" in option.option_strings for option in gui._actions)
+    return False
+
+
+def check_dependencies(viewer=True):
     """Keep --help usable without optional training and GUI dependencies."""
 
-    missing = [
-        name
-        for name in (
-            "ultrazohm_cli",
-            "ultrazohm_dataviewer",
-            "torch",
-            "numpy",
-            "polars",
-        )
-        if importlib.util.find_spec(name) is None
-    ]
+    required = ["ultrazohm_cli", "torch", "numpy", "polars"]
+    if viewer:
+        required.append("ultrazohm_dataviewer")
+    missing = [name for name in required if importlib.util.find_spec(name) is None]
     if missing:
         raise SystemExit(
             f"Missing packages in {sys.executable}: {', '.join(missing)}\n"
@@ -380,7 +420,7 @@ def check_dependencies():
         )
 
     # Fail before programming if learner dependencies are missing.
-    import train_pt1_dqn  # noqa: F401
+    import learners  # noqa: F401
 
 
 def attach_viewer(viewer, endpoint):
@@ -428,12 +468,12 @@ def open_viewer(args, viewer_args):
 
 
 def main(argv=None):
-    """Prepare the run, program the board, and manage the live training session."""
+    """Prepare the run, program the board, and manage the training session."""
     args = parse_args(argv)
-    check_dependencies()
+    use_viewer = not args.no_viewer
+    check_dependencies(viewer=use_viewer)
 
     from ultrazohm_cli import Acquisition, Client
-    from ultrazohm_dataviewer.cli import parser as viewer_parser
 
     viewer_args = [
         "--endpoint",
@@ -443,11 +483,24 @@ def main(argv=None):
         "--live-repo",
         str(ROOT),
     ]
-    # Reject an older installed viewer before building/programming the board.
-    viewer_parser().parse_args(viewer_args)
+    if use_viewer:
+        from ultrazohm_dataviewer.cli import parser as viewer_parser
+
+        # Reject an older installed viewer before building/programming the board.
+        if not viewer_supports_live(viewer_parser()):
+            raise SystemExit(
+                "The installed DataViewer predates `gui --live` (needed for live "
+                "training plots).\n"
+                "Rebuild this checkout's CLI and DataViewer, then re-enter the shell:\n"
+                "  ./uz_developer build linux_wheels\n"
+                "  ./uz_developer shell\n"
+                "Or run without the viewer: add --no-viewer."
+            )
+        viewer_parser().parse_args(viewer_args)
 
     require_free_endpoint(args.endpoint)
-    require_free_endpoint(args.viewer_endpoint)
+    if use_viewer:
+        require_free_endpoint(args.viewer_endpoint)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "settings.json").write_text(
@@ -464,33 +517,43 @@ def main(argv=None):
             }
         )
     )
-    # Flash owns the first board connection. Acquisition stops the device and
-    # finalizes recordings on every exit, including failed startup or training.
-    with Acquisition(
-        repo=str(ROOT),
-        endpoint=args.endpoint,
-        xsct=args.xsct,
-        profile=str(profile),
-        output=str(args.output / "acquisition"),
-    ), closing(Client(args.endpoint)) as uz:
-        print("Building and programming UltraZohm through CLI flash…", flush=True)
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "ultrazohm_cli",
-                "--endpoint",
-                args.endpoint,
-                "flash",
-                "--device",
-                args.device,
-            ],
-            check=True,
-            cwd=ROOT,
+    acquisition = {
+        "repo": str(ROOT),
+        "endpoint": args.endpoint,
+        "profile": str(profile),
+        "output": str(args.output / "acquisition"),
+    }
+    if args.no_flash:
+        # Connect directly to the firmware already running on the board.
+        acquisition["device"] = args.device
+    else:
+        # Flash owns the first board connection.
+        acquisition["xsct"] = args.xsct
+    # Acquisition stops the device and finalizes recordings on every exit,
+    # including failed startup or training.
+    with Acquisition(**acquisition), closing(Client(args.endpoint)) as uz:
+        if not args.no_flash:
+            print("Building and programming UltraZohm through CLI flash…", flush=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "ultrazohm_cli",
+                    "--endpoint",
+                    args.endpoint,
+                    "flash",
+                    "--device",
+                    args.device,
+                ],
+                check=True,
+                cwd=ROOT,
+            )
+        session = (
+            open_viewer(args, viewer_args) if use_viewer else nullcontext((None, None))
         )
-        with open_viewer(args, viewer_args) as (viewer, process):
+        with session as (viewer, process):
             run_training(args, uz, viewer, process)
-            if not args.exit_after_training:
+            if process is not None and not args.exit_after_training:
                 print(
                     "Close DataViewer or press Ctrl-C here to stop the service.",
                     flush=True,

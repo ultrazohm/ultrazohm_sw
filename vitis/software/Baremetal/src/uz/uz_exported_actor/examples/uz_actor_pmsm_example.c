@@ -41,6 +41,12 @@ void uz_actor_pmsm_example_reset(uz_actor_pmsm_example_t *self) {
 
 struct uz_pmsm_swmodel_outputs_t uz_actor_pmsm_example_step(uz_actor_pmsm_example_t *self, float id_reference_A,
                                                             float iq_reference_A, float speed_rpm) {
+	return uz_actor_pmsm_example_step_explore(self, id_reference_A, iq_reference_A, speed_rpm, NULL);
+}
+
+struct uz_pmsm_swmodel_outputs_t uz_actor_pmsm_example_step_explore(uz_actor_pmsm_example_t *self,
+                                                                    float id_reference_A, float iq_reference_A,
+                                                                    float speed_rpm, const float noise[2]) {
 	uz_assert_not_NULL(self);
 	/* Keep this C99 constant independent of the nonstandard M_PI macro. */
 	static const float rpm_to_rad_per_second = 6.2831853071795864769f / 60.0f;
@@ -50,7 +56,7 @@ struct uz_pmsm_swmodel_outputs_t uz_actor_pmsm_example_step(uz_actor_pmsm_exampl
 	const struct uz_exported_actor_signals signals = {.current = {self->output.i_dq_A.d, self->output.i_dq_A.q},
 	                                                  .reference = {id_reference_A, iq_reference_A},
 	                                                  .speed_rpm = speed_rpm};
-	uz_exported_actor_sample(&self->actor, signals);
+	uz_exported_actor_sample_explore(&self->actor, signals, noise);
 	const struct uz_pmsm_swmodel_inputs_t inputs = {.v_dq_V = {.d = self->actor.applied[0], .q = self->actor.applied[1]},
 	                                                .omega_mech_1_s = speed_rpm * rpm_to_rad_per_second,
 	                                                .load_torque = 0.0f};

@@ -3,10 +3,12 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from pt1_learner import DQNLearner
 from train_pt1_live import (
     completed_recording,
     configure_viewer,
-    PLOTS,
+    parse_args,
+    viewer_supports_live,
     wait_until,
     wait_for_viewer,
 )
@@ -45,9 +47,10 @@ class LiveLauncherTests(unittest.TestCase):
     @patch("train_pt1_live.time.sleep")
     def test_waits_for_new_channel_mapping_before_assigning_live_plots(self, sleep):
         viewer = MagicMock()
+        plots = DQNLearner.plots
         channels = tuple(
             name
-            for names in PLOTS
+            for names in plots
             for name in names
             if not name.startswith("nn_update_")
         )
@@ -61,7 +64,7 @@ class LiveLauncherTests(unittest.TestCase):
                 }
             ],
         ]
-        configure_viewer(viewer, channels)
+        configure_viewer(viewer, DQNLearner)
         for call in viewer.add_signal.call_args_list:
             self.assertEqual(call.args[1], "training-generation")
             self.assertEqual(call.kwargs["view"], viewer.live_view.return_value)
@@ -82,6 +85,49 @@ class LiveLauncherTests(unittest.TestCase):
         with self.assertRaisesRegex(TimeoutError, "viewer"):
             wait_until(lambda: None, "viewer")
 
+
+    def test_cli_only_and_no_flash_flags(self):
+        args = parse_args(["--no-viewer", "--no-flash", "--viewer-endpoint",
+                           "127.0.0.1:19740"])
+        self.assertTrue(args.no_viewer)
+        self.assertTrue(args.no_flash)
+        defaults = parse_args([])
+        self.assertFalse(defaults.no_viewer or defaults.no_flash)
+        self.assertEqual(defaults.algorithm, "dqn")
+        self.assertIsNone(defaults.noise_sigma)
+        self.assertIn("pt1-live-dqn-", defaults.output.name)
+
+    def test_ddpg_options(self):
+        args = parse_args(["--algorithm", "ddpg"])
+        self.assertEqual(args.noise_sigma, 0.1)
+        self.assertIn("pt1-live-ddpg-", args.output.name)
+        self.assertEqual(
+            parse_args(["--algorithm", "ddpg", "--noise-sigma", "0.3"]).noise_sigma, 0.3
+        )
+
+    def test_rejects_conflicting_options(self):
+        for argv in (["--viewer-endpoint", "127.0.0.1:19740"],
+                     ["--no-flash", "--xsct", "/opt/xsct"],
+                     ["--noise-sigma", "0.1"],
+                     ["--algorithm", "ddpg", "--noise-sigma", "0"],
+                     ["--algorithm", "ddpg", "--noise-sigma", "1.5"]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                parse_args(argv)
+
+    def test_detects_viewer_without_gui_live(self):
+        import argparse
+
+        def viewer(with_live):
+            parser = argparse.ArgumentParser()
+            gui = parser.add_subparsers().add_parser("gui")
+            gui.add_argument("--live-repo")
+            if with_live:
+                gui.add_argument("--live", action="store_true")
+            return parser
+
+        # An old viewer only has --live-repo, which argparse would let --live abbreviate.
+        self.assertFalse(viewer_supports_live(viewer(False)))
+        self.assertTrue(viewer_supports_live(viewer(True)))
 
 if __name__ == "__main__":
     unittest.main()

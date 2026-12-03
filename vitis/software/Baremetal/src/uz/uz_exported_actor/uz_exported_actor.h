@@ -70,6 +70,7 @@ typedef struct uz_exported_actor_t {
 	uz_nn_t *network;
 	struct uz_matrix_t input_matrix;
 	struct uz_exported_actor_state state;
+	float action[UZ_EXPORTED_ACTOR_MAX_COMMANDS]; /* network action after exploration, before map_action */
 	float requested[UZ_EXPORTED_ACTOR_MAX_COMMANDS];
 	float limited[UZ_EXPORTED_ACTOR_MAX_COMMANDS];
 	float applied[UZ_EXPORTED_ACTOR_MAX_COMMANDS];
@@ -90,6 +91,13 @@ void uz_exported_actor_reset(uz_exported_actor_t *self, const struct uz_exported
  * A hardware scheduler must not add this delay a second time.
  */
 void uz_exported_actor_sample(uz_exported_actor_t *self, struct uz_exported_actor_signals signals);
+/** @brief Like uz_exported_actor_sample, with additive exploration noise on a continuous action.
+ * @details noise is added to the network action (tanh output) and the sum is clipped to [-1, 1]
+ * before map_action, the limiter, the state update and the actuator delay. NULL noise is greedy
+ * and identical to uz_exported_actor_sample. Only valid for continuous actions bounded to [-1, 1].
+ */
+void uz_exported_actor_sample_explore(uz_exported_actor_t *self, struct uz_exported_actor_signals signals,
+                                      const float noise[UZ_EXPORTED_ACTOR_MAX_COMMANDS]);
 /** @brief Separate actuator operation also supports deterministic limiter conformance tests. */
 void uz_exported_actor_limit(const struct uz_exported_actor_config *config,
                              const struct uz_exported_actor_signals *signals, const float requested[UZ_EXPORTED_ACTOR_MAX_COMMANDS],

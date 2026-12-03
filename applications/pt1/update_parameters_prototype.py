@@ -17,6 +17,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "vitis/software/Baremetal/src/uz/uz_exported_actor/examples"
 FEEDBACK = ("active", "received", "error", "target", "expected")
+SHARED_HEADER = ROOT / "vitis/software/shared/APU_RPU_shared.h"
+# Upload target name -> (example directory, NN-Target selector of uz_actor_pt1_replay).
+TARGETS = {"dqn": ("pt1_dqn", 1), "ddpg": ("pt1_ddpg", 2), "pmsm_ddpg": ("pmsm_ddpg", 3)}
+
+
+def javascope_channels(header=SHARED_HEADER):
+    """JS_CHANNELS of this checkout's firmware (streaming slots per sample)."""
+    import re
+
+    match = re.search(r"^\s*#\s*define\s+JS_CHANNELS\s+(\d+)", Path(header).read_text(),
+                      re.MULTILINE)
+    if match is None:
+        raise ValueError(f"JS_CHANNELS not found in {header}")
+    return int(match.group(1))
+
+
+def feedback_slots(channels=None):
+    """Upload feedback uses the last five 1-based JavaScope slots."""
+    channels = javascope_channels() if channels is None else channels
+    return range(channels - len(FEEDBACK) + 1, channels + 1)
+
+
+def export_directory(target):
+    """Bundled export (manifest and, for PT1, layer CSVs) of an upload target."""
+    return EXAMPLES / TARGETS[target][0]
 
 
 def read_parameters_from_csv(directory):
@@ -51,8 +76,8 @@ def read_parameters_from_csv(directory):
 
 
 def network_info(target):
-    """Dimensions of this checkout's compiled PT1 target."""
-    manifest = json.loads((EXAMPLES / f"pt1_{target}/manifest.json").read_text())
+    """Dimensions of this checkout's compiled upload target."""
+    manifest = json.loads((export_directory(target) / "manifest.json").read_text())
     return {
         "target": target,
         "layers": [
@@ -99,8 +124,8 @@ def wait_feedback(uz, predicate, timeout):
 def validate_parameters(parameters, info):
     """Check the complete set against the target before sending Stop."""
     target = info["target"]
-    if target not in ("dqn", "ddpg") or info != network_info(target):
-        raise ValueError("info must match the compiled PT1 target dimensions")
+    if target not in TARGETS or info != network_info(target):
+        raise ValueError("info must match the compiled target dimensions")
     if len(parameters) != len(info["layers"]):
         raise ValueError("Incorrect number of layers")
     total = 0
@@ -144,7 +169,7 @@ def uz_nn_update_weights(
     """Pause, upload a complete parameter set, finish, and leave control stopped.
 
     uz is an ultrazohm_cli.Client connected to an acquisition service.
-    info contains target ('dqn'/'ddpg') and layers with inputs and neurons.
+    info contains target ('dqn'/'ddpg'/'pmsm_ddpg') and layers with inputs and neurons.
     Recording must be idle when assign_feedback is True. Pass False when all
     feedback channels are already assigned, to preserve a continuous recording.
     If timings is a dict, fill it with host wall-clock seconds by upload phase.
@@ -158,9 +183,9 @@ def uz_nn_update_weights(
 
     # These slots follow the fourteen PT1 replay signals.
     if assign_feedback:
-        for slot, name in enumerate(FEEDBACK, 15):
+        for slot, name in zip(feedback_slots(), FEEDBACK, strict=True):
             uz.set_observable(f"JSO_nn_update_{name}", slot)
-    target_id = {"dqn": 1, "ddpg": 2}[info["target"]]
+    target_id = TARGETS[info["target"]][1]
     buckets = {}
 
     def measured(name, function, *args):
@@ -240,7 +265,7 @@ def uz_nn_update_weights(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("dqn", "ddpg"))
+    parser.add_argument("target", choices=tuple(TARGETS))
     parser.add_argument(
         "directory",
         nargs="?",
@@ -254,7 +279,7 @@ def main():
     parser.add_argument("--endpoint", default="127.0.0.1:19740")
     parser.add_argument("--command-interval", type=float, default=0.002)
     args = parser.parse_args()
-    directory = args.directory or EXAMPLES / f"pt1_{args.target}"
+    directory = args.directory or export_directory(args.target)
     parameters = read_parameters_from_csv(directory)
     info = network_info(args.target)
 

@@ -12,9 +12,11 @@ from contextlib import suppress
 from pathlib import Path
 
 from update_parameters_prototype import (
-    EXAMPLES,
     FEEDBACK,
     ROOT,
+    TARGETS,
+    export_directory,
+    feedback_slots,
     network_info,
     parameter_fields,
     read_parameters_from_csv,
@@ -23,7 +25,6 @@ from update_parameters_prototype import (
 
 COMMAND = struct.Struct("<If")
 PARAMETER_BYTES = 4 * COMMAND.size
-FEEDBACK_SLOTS = range(15, 20)
 MAX_BURST_PARAMETERS = 48  # 192 of the A53 FIFO's 256 command slots.
 
 
@@ -35,14 +36,16 @@ class JavaScope:
         self.timeout = timeout
         samples = mapping["samples_per_packet"]
         channels = mapping["channels"]
-        if channels != 20 or not 1 <= samples <= 4096:
+        if not len(FEEDBACK) <= channels <= 64 or not 1 <= samples <= 4096:
             raise ValueError("Unsupported JavaScope frame geometry")
+        self.feedback_slots = feedback_slots(channels)
         self.frame = bytearray(4 + (channels + 2) * samples * 4)
         self.slow_ids = struct.Struct(f"<{samples}f")
         self.slow_ids_offset = len(self.frame) - self.slow_ids.size
         self.slow_count = len(mapping["slow_signals"])
-        # Status, slow values, then each channel's samples in a contiguous block.
-        self.feedback_offsets = [4 * ((slot + 1) * samples) for slot in FEEDBACK_SLOTS]
+        # Status, slow values, then each channel's samples in a contiguous block;
+        # read the last sample of each 1-based feedback slot.
+        self.feedback_offsets = [4 * ((slot + 1) * samples) for slot in self.feedback_slots]
 
     def send(self, commands):
         self.connection.settimeout(self.timeout)
@@ -91,7 +94,7 @@ def upload(device, mapping, parameters, info, *, burst_size=32, timeout=5.0):
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Timeout must be positive")
     total = validate_parameters(parameters, info)
-    target = {"dqn": 1, "ddpg": 2}[info["target"]]
+    target = TARGETS[info["target"]][1]
     commands = mapping["commands"]
     variables = mapping["variables"]
     observables = mapping["observables"]
@@ -101,7 +104,8 @@ def upload(device, mapping, parameters, info, *, burst_size=32, timeout=5.0):
             stop,
             *(
                 COMMAND.pack(200 + slot, observables[f"JSO_nn_update_{name}"])
-                for slot, name in zip(FEEDBACK_SLOTS, FEEDBACK, strict=True)
+                for slot, name in zip(feedback_slots(mapping["channels"]), FEEDBACK,
+                                      strict=True)
             ),
             COMMAND.pack(variables["NN-Target"], target),
             COMMAND.pack(commands["My_Button_7"], 0.0),
@@ -157,7 +161,7 @@ def upload(device, mapping, parameters, info, *, burst_size=32, timeout=5.0):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("dqn", "ddpg"))
+    parser.add_argument("target", choices=tuple(TARGETS))
     parser.add_argument("directory", nargs="?", type=Path, help="custom CSV export")
     parser.add_argument("--device", default="192.168.1.233:1000", metavar="IP:PORT")
     parser.add_argument(
@@ -172,7 +176,7 @@ def main():
     host, separator, port = args.device.rpartition(":")
     if not separator or not host or not port.isdecimal() or not 1 <= int(port) <= 65535:
         parser.error("--device must be IP:PORT")
-    directory = args.directory or EXAMPLES / f"pt1_{args.target}"
+    directory = args.directory or export_directory(args.target)
     parameters = read_parameters_from_csv(directory)
     mapping = subprocess.run(
         [sys.executable, "-m", "ultrazohm_cli", "channel-mapping", "--repo", str(ROOT)],

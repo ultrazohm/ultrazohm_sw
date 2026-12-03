@@ -17,7 +17,8 @@ DEFAULT_PORT = 1000
 DEFAULT_SAMPLE_RATE_HZ = 1000.0
 MAX_SAMPLE_RATE_HZ = 10_000.0
 DEFAULT_AMPLITUDE = 1.0
-DEFAULT_CHANNELS = 20
+FALLBACK_CHANNELS = 40  # JS_CHANNELS when APU_RPU_shared.h is not found
+MAX_CHANNELS = 64
 DEFAULT_SAMPLES_PER_PACKET = 15
 DEFAULT_BASE_FREQ_HZ = 50.0
 DEFAULT_SLOW_DATA_COUNT = 17
@@ -39,7 +40,6 @@ CMD_MY_BUTTON_2 = 25
 CMD_MY_BUTTON_3 = 26
 CMD_ERROR_RESET = 32
 CMD_SELECT_DATA_CH_FIRST = 201
-CMD_SELECT_DATA_CH_LAST = 220
 
 OBS_ZERO = 0
 OBS_ISR_EXEC_TIME_US = 1
@@ -134,6 +134,20 @@ def resolve_javascope_header() -> str | None:
         if os.path.exists(normalized):
             return normalized
     return None
+
+
+def detect_channel_count() -> int:
+    """JS_CHANNELS of the checkout firmware (vitis/software/shared/APU_RPU_shared.h)."""
+    header = os.path.normpath(os.path.join(os.path.dirname(__file__),
+                                           "../vitis/software/shared/APU_RPU_shared.h"))
+    if not os.path.exists(header):
+        return FALLBACK_CHANNELS
+    with open(header, "r", encoding="utf-8") as header_file:
+        match = re.search(r"^\s*#\s*define\s+JS_CHANNELS\s+(\d+)", header_file.read(), re.MULTILINE)
+    return int(match.group(1)) if match else FALLBACK_CHANNELS
+
+
+DEFAULT_CHANNELS = detect_channel_count()
 
 
 def detect_slow_data_count() -> int:
@@ -252,7 +266,7 @@ class UltraZohmModel:
     def apply_command(self, command_id: int, command_value: float) -> None:
         if command_id == 0:
             return
-        if CMD_SELECT_DATA_CH_FIRST <= command_id <= CMD_SELECT_DATA_CH_LAST:
+        if CMD_SELECT_DATA_CH_FIRST <= command_id < CMD_SELECT_DATA_CH_FIRST + len(self.selected_observables):
             channel_index = command_id - CMD_SELECT_DATA_CH_FIRST
             if not math.isfinite(command_value) or command_value < 0:
                 return
@@ -608,6 +622,7 @@ def handle_client(
         base_freq_hz=base_freq,
         amplitude=amplitude,
         slow_data_count=slow_data_count,
+        selected_observables=[OBS_ZERO] * channel_count,
     )
     model.command_buffer.clear()
     packet_interval_s = samples_per_packet / sample_rate_hz
@@ -664,12 +679,14 @@ def start_server(
             flush=True,
         )
         print(
-            "Testbench: Commands model Enable_System, Enable_Control, Stop, My_Button_1/2/3, Error_Reset, Set_Send_Field_1..20, and channel selection 201..220",
+            "Testbench: Commands model Enable_System, Enable_Control, Stop, My_Button_1/2/3, Error_Reset, Set_Send_Field_1..20, "
+            f"and channel selection 201..{200 + channel_count}",
             flush=True,
         )
         active_connection = None
         client_thread = None
-        model = UltraZohmModel(effective_sample_rate_hz, base_freq, amplitude, slow_data_count)
+        model = UltraZohmModel(effective_sample_rate_hz, base_freq, amplitude, slow_data_count,
+                               selected_observables=[OBS_ZERO] * channel_count)
         while True:
             conn, addr = server_socket.accept()
             if active_connection is not None:
@@ -712,7 +729,8 @@ def main() -> None:
     parser.add_argument(
         "--channels",
         type=int,
-        default=int(props.get("scopechannelnumber", DEFAULT_CHANNELS)),
+        # Firmware geometry (JS_CHANNELS), not the Java GUI's scopeChannelNumber.
+        default=DEFAULT_CHANNELS,
     )
     smallest_step_usec = float(props.get("smallesttimestepusec", 100))
     sample_rate_default = 1_000_000.0 / smallest_step_usec if smallest_step_usec > 0 else DEFAULT_SAMPLE_RATE_HZ
@@ -726,8 +744,8 @@ def main() -> None:
     parser.add_argument("--base-freq", type=float, default=DEFAULT_BASE_FREQ_HZ)
     parser.add_argument("--legacy-ack", action="store_true", help="Legacy lock-step fixture; current firmware streams without ACKs")
     args = parser.parse_args()
-    if args.channels != 20 or not 1 <= args.samples_per_packet <= 4096 or not math.isfinite(args.sample_rate) or args.sample_rate <= 0:
-        parser.error("requires 20 channels, 1..4096 samples per packet and a positive finite sample rate")
+    if not 1 <= args.channels <= MAX_CHANNELS or not 1 <= args.samples_per_packet <= 4096 or not math.isfinite(args.sample_rate) or args.sample_rate <= 0:
+        parser.error(f"requires 1..{MAX_CHANNELS} channels, 1..4096 samples per packet and a positive finite sample rate")
     start_server(
         host=args.host,
         port=args.port,

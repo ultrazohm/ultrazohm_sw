@@ -28,3 +28,10 @@
 
 - [ ] Unit tests (Ceedling) added/updated
 - [ ] Docs added/updated
+
+<details>
+<summary>LLM output</summary>
+
+<!-- Paste relevant LLM output here. -->
+
+</details>

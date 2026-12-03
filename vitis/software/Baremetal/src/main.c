@@ -126,6 +126,7 @@ int main(void)
             break;
         case infinite_loop:
             ultrazohm_state_machine_step();
+            uz_SystemTime_PrintIsrStarvation();
             break;
         default:
             break;

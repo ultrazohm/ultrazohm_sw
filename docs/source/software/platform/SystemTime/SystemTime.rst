@@ -130,7 +130,7 @@ Limits
 - An ``ISR_Control`` that never returns is not detected, since the check runs at the start of the next ``ISR_Control``.
 - A main loop that blocks itself while ``ISR_Control`` is short is not detected.
 - The check trusts the calculated ISR period ``Global_Data.av.isr_samplerate_s``.
-- Code that runs in ``ISR_Control`` in every state keeps running in the error state. If it causes the long execution time, the outputs stay off, but the main loop stays short of time: below about 1.8 µs it does not run at all, so STOP has no effect and nothing is printed until that code takes less time. After STOP the error state is entered again at once.
+- Code that runs in ``ISR_Control`` in every state keeps running in the error state. If it causes the long execution time, the outputs stay off, but the main loop stays short of time: below about 1.8 µs it does not run at all, so STOP has no effect and nothing is printed until that code takes less time. STOP does not clear this error: after STOP, ``ISR_Control`` requests the error state again while the main loop is still entering the idle state. The assertion in the state machine then fails (see :ref:`assertions`) and the R5 stays in the assertion with the outputs off until it is rebooted. Shorten that code instead.
 
 IP Core
 -------

@@ -15,7 +15,7 @@ typedef struct
 
 typedef struct
 {
-    platform_state_t current_state;
+    volatile platform_state_t current_state; // read in ISRs, volatile keeps the order of its accesses relative to error_flag
     uz_led_states_t uz_led_states;
     bool event_handled;
     bool entry;
@@ -29,7 +29,8 @@ typedef struct
     volatile bool js_enable_system;
     volatile bool js_enable_control;
     volatile bool js_stop;
-    bool error_flag;
+    // Set by ultrazohm_state_machine_set_error(true) in any context, consumed by ultrazohm_state_machine_step().
+    volatile bool error_flag;
     uint32_t platform_revision;
 } ultrazohm_state_t;
 
@@ -42,6 +43,7 @@ static void poll_buttons(void);
 static void update_state_machine_inputs(void);
 static void ultrazohm_state_machine_switch_to_state(platform_state_t new_state);
 static void ultrazohm_state_machine_event_handled(void);
+static void enter_error_state_if_requested(void);
 static void ready_LED_blink_slow(void);
 static void ready_LED_blink_fast(void);
 
@@ -63,6 +65,7 @@ void ultrazohm_state_machine_init(uint32_t ultrazohm_revision)
 
 void ultrazohm_state_machine_step(void)
 {
+    enter_error_state_if_requested();
     switch (ultrazohm_state.current_state)
     {
     case idle_state:
@@ -90,7 +93,7 @@ void ultrazohm_state_machine_step(void)
 
 bool ultrazohm_state_machine_is_control_state(void)
 {
-    return (ultrazohm_state.current_state == control_state);
+    return (ultrazohm_state_machine_get_state() == control_state);
 }
 
 bool ultrazohm_state_machine_get_enable_system(void)
@@ -143,13 +146,29 @@ void ultrazohm_state_machine_set_userLED(bool onoff)
 
 void ultrazohm_state_machine_set_error(bool error)
 {
-    // Prevent setting error state multiple times
-    if (error & (!(ultrazohm_state.current_state == error_state)))
+    // May run in an ISR: no state machine step and no print here, the main loop completes the transition in its next step.
+    if (error)
     {
-        ultrazohm_state_machine_switch_to_state(error_state); // if the error is set to true, directly change the current state to error and skip everything in the state machine
+        uz_axigpio_disable_pwm_and_power_electronics();
+        uz_led_set_errorLED_on();
+        ultrazohm_state.uz_led_states.errorLED = true;
+        ultrazohm_state.error_flag = true;
     }
-    ultrazohm_state.error_flag = error;
-    ultrazohm_state_machine_step(); // If the error bit is changed, execute the state machine again to enter the error state
+}
+
+static void enter_error_state_if_requested(void)
+{
+    if (ultrazohm_state.error_flag)
+    {
+        if (ultrazohm_state.current_state != error_state)
+        {
+            // The error replaces a transition that may still be pending, so not ultrazohm_state_machine_switch_to_state()
+            ultrazohm_state.current_state = error_state;
+            ultrazohm_state.entry = true;
+            ultrazohm_state.event_handled = false;
+        }
+        ultrazohm_state.error_flag = false; // after current_state, so that ultrazohm_state_machine_get_state() never reports the old state in between
+    }
 }
 
 static void idle_entry(void)
@@ -163,7 +182,6 @@ static void idle_entry(void)
         ultrazohm_state.js_enable_control = false;
         ultrazohm_state.js_enable_system = false;
         ultrazohm_state.js_stop = false;
-        ultrazohm_state.error_flag = false;
         uz_led_set_errorLED_off();
         ultrazohm_state.uz_led_states.errorLED = false;
         uz_led_set_runningLED_off();
@@ -181,6 +199,11 @@ static void running_entry(void)
         uz_led_set_runningLED_off();
         ultrazohm_state.uz_led_states.runningLED = false;
         uz_axigpio_enable_pwm_and_power_electronics();
+        if (ultrazohm_state.error_flag)
+        {
+            // ultrazohm_state_machine_set_error(true) in an ISR interrupted the enable, which may have written the enables after the ISR cleared them
+            uz_axigpio_disable_pwm_and_power_electronics();
+        }
         ultrazohm_state_machine_event_handled();
     }
 }
@@ -210,6 +233,7 @@ static void error_entry(void)
         ultrazohm_state.uz_led_states.userLED = false;
         uz_led_set_readyLED_off();
         ultrazohm_state.uz_led_states.readyLED = false;
+        uz_printf("\r\nRPU: Error state entered because ultrazohm_state_machine_set_error(true) was called. PWM and power electronics are disabled, STOP returns to idle.\r\n");
         ultrazohm_state_machine_event_handled();
     }
 }
@@ -225,28 +249,20 @@ static void error_during(void)
 static void idle_during(void)
 {
     ready_LED_blink_slow();
-    if (ultrazohm_state.enable_system & (!ultrazohm_state.error_flag) & (!ultrazohm_state.stop_flag))
+    if (ultrazohm_state.enable_system & (!ultrazohm_state.stop_flag))
     {
         ultrazohm_state_machine_switch_to_state(running_state);
-    }
-    if (ultrazohm_state.error_flag)
-    {
-        ultrazohm_state_machine_switch_to_state(error_state);
     }
 }
 
 static void running_during(void)
 {
     ready_LED_blink_fast();
-    if (ultrazohm_state.error_flag)
-    {
-        ultrazohm_state_machine_switch_to_state(error_state);
-    }
-    if (ultrazohm_state.stop_flag & (!ultrazohm_state.error_flag))
+    if (ultrazohm_state.stop_flag)
     {
         ultrazohm_state_machine_switch_to_state(idle_state);
     }
-    if (ultrazohm_state.enable_control & (!ultrazohm_state.error_flag) & (!ultrazohm_state.stop_flag))
+    if (ultrazohm_state.enable_control & (!ultrazohm_state.stop_flag))
     {
         ultrazohm_state_machine_switch_to_state(control_state);
     }
@@ -255,11 +271,7 @@ static void running_during(void)
 static void control_during(void)
 {
     ready_LED_blink_fast();
-    if (ultrazohm_state.error_flag)
-    {
-        ultrazohm_state_machine_switch_to_state(error_state);
-    }
-    if (ultrazohm_state.stop_flag & (!ultrazohm_state.error_flag))
+    if (ultrazohm_state.stop_flag)
     {
         ultrazohm_state_machine_switch_to_state(idle_state);
     }
@@ -360,7 +372,12 @@ static void ultrazohm_state_machine_switch_to_state(platform_state_t new_state)
 
 platform_state_t ultrazohm_state_machine_get_state(void)
 {
-    return (ultrazohm_state.current_state);
+    platform_state_t state = ultrazohm_state.current_state;
+    if (ultrazohm_state.error_flag)
+    {
+        state = error_state; // requested, the main loop has not completed the transition yet
+    }
+    return (state);
 }
 
 bool ultrazohm_state_get_led_running(void)

@@ -46,3 +46,7 @@ The following defines in ``uz_global_configuration.h`` are commonly adjusted tog
      - Sets the initial deadtime of the 2-level interlock/deadtime blocks. See :ref:`uz_interlockDeadtime2L`.
    * - ``UZ_PWM_MINIMUM_PULSE_WIDTH_IN_US``
      - Sets the initial minimum pulse width used by the 2-level PWM driver. See :ref:`uz_pwm_ss_2l`.
+   * - ``UZ_ISR_STARVATION_CHECK_ENABLE``
+     - ``1`` enters the error state if ``ISR_Control`` leaves the main loop too little time; ``0`` (default) switches the check off. See :ref:`isr_starvation_check`.
+   * - ``UZ_ISR_MIN_MAIN_LOOP_TIME_US``
+     - Time that ``ISR_Control`` has to leave the main loop in every ISR period. See :ref:`isr_starvation_check`.

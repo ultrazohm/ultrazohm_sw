@@ -1,6 +1,9 @@
 #include "uz_SystemTime.h"
 #include "uz_AxiTimer64Bit.h"
 #include "../uz_HAL.h"
+#include "../uz_global_configuration.h"
+
+#define ISR_STARVATION_TRIP_CYCLES 10U // consecutive ISR cycles that leave the main loop too little time until the check reports it
 
 static void uz_SystemTime_update();
 
@@ -16,6 +19,10 @@ typedef struct {
 	uint64_t timestamp_ISR_end;
 	_Bool TicTocLock;
 	_Bool IsReady;
+	uint32_t starvation_cycle_counter;		// consecutive ISR cycles that left the main loop too little time
+	float starvation_isr_execution_time_us;	// execution time of the ISR cycle that made the check report
+	float starvation_max_isr_execution_time_us;	// longest execution time that was allowed in that cycle
+	volatile _Bool starvation_print_pending;	// set in the ISR, printed and cleared in the main loop
 } uz_SystemTime;
 
 // private variables
@@ -68,6 +75,37 @@ void uz_SystemTime_ISR_Toc() {
 	uz_assert(timingR5.TicTocLock);
 	timingR5.TicTocLock = false;
 	timingR5.timestamp_ISR_end = uz_AxiTimer64Bit_ReadValue64Bit();
+}
+
+bool uz_SystemTime_IsrStarvesMainLoop(float isr_period_s) {
+	uz_assert(timingR5.IsReady);
+	uz_assert(isr_period_s > 0.0f);
+	const float max_isr_execution_time_us = (isr_period_s * 1.0e6f) - UZ_ISR_MIN_MAIN_LOOP_TIME_US;
+
+	if (timingR5.isr_execution_time_us > max_isr_execution_time_us) {
+		if (timingR5.starvation_cycle_counter < ISR_STARVATION_TRIP_CYCLES) {
+			timingR5.starvation_cycle_counter++;
+			if (timingR5.starvation_cycle_counter == ISR_STARVATION_TRIP_CYCLES) {
+				timingR5.starvation_isr_execution_time_us = timingR5.isr_execution_time_us;
+				timingR5.starvation_max_isr_execution_time_us = max_isr_execution_time_us;
+				timingR5.starvation_print_pending = true;
+			}
+		}
+	} else {
+		timingR5.starvation_cycle_counter = 0U;
+	}
+	return (timingR5.starvation_cycle_counter >= ISR_STARVATION_TRIP_CYCLES);
+}
+
+void uz_SystemTime_PrintIsrStarvation(void) {
+	if (timingR5.starvation_print_pending) {
+		timingR5.starvation_print_pending = false;
+		// uz_printf has no float support: print the times with one decimal as integers
+		const int execution_time_tenth_us = (int) lroundf(timingR5.starvation_isr_execution_time_us * 10.0f);
+		const int max_execution_time_tenth_us = (int) lroundf(timingR5.starvation_max_isr_execution_time_us * 10.0f);
+		uz_printf("\r\n RPU: ISR_Control leaves the main loop too little time: execution time %d.%d us, allowed %d.%d us\r\n", execution_time_tenth_us / 10, execution_time_tenth_us % 10,
+		                max_execution_time_tenth_us / 10, max_execution_time_tenth_us % 10);
+	}
 }
 
 float uz_SystemTime_GetIsrExectionTimeInUs() {

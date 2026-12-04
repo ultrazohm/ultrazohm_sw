@@ -73,6 +73,24 @@ jobs:
       - id: meta
         run: python3 tools/release.py metadata >> "$GITHUB_OUTPUT"
 
+  # Pushes to main/develop test against PyPI: wait for this commit's CLI release.
+  # Always runs (no job-level if), so skipping it can never skip the build jobs.
+  cli_release:
+    name: Wait for this commit's CLI release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 80
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ultrazohm-extension/tools
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/wait_for_cli_release.py
+
   image:
     uses: ./.github/workflows/ci-image.yml
     permissions:
@@ -109,7 +127,7 @@ jobs:
 
   build_linux:
     name: Build and test (linux-x64)
-    needs: image
+    needs: [image, cli_release]
     runs-on: ubuntu-22.04
     container:
       image: ${{ needs.image.outputs.image }}
@@ -142,6 +160,7 @@ jobs:
 
   build_windows:
     name: Build and test (${{ matrix.target }})
+    needs: cli_release
     strategy:
       fail-fast: false
       matrix:
@@ -217,7 +236,7 @@ jobs:
 
   verify_cross_windows:
     name: Verify Linux-produced Windows VSIX
-    needs: [package_cross_windows, image]
+    needs: [package_cross_windows, image, cli_release]
     env:
       UZ_BUILD_IMAGE: ${{ needs.image.outputs.image }}
     strategy:

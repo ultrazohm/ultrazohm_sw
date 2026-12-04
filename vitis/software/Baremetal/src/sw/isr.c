@@ -20,6 +20,9 @@
 #include <math.h>
 #include <xtmrctr.h>
 #include "../include/javascope.h"
+#if UZ_XCP_ENABLE
+#include "../uz/uz_xcp/uz_xcp.h"
+#endif
 #include "../include/pwm_3L_driver.h"
 #include "../include/adc.h"
 #include "../include/encoder.h"
@@ -68,8 +71,13 @@ void ISR_Control(void *data)
     PWM_3L_SetDutyCycle(Global_Data.rasv.halfBridge1DutyCycle,
                         Global_Data.rasv.halfBridge2DutyCycle,
                         Global_Data.rasv.halfBridge3DutyCycle);
-    
+
+#if UZ_XCP_ENABLE
+    JavaScope_update_lifecheck(); // the XCP completeness checks sample lifecheck
+    uz_xcp_trigger_daq_events();
+#else
     JavaScope_update(&Global_Data);
+#endif
     // Read the timer value at the very end of the ISR to minimize measurement error
     // This has to be the last function executed in the ISR!
     uz_SystemTime_ISR_Toc();

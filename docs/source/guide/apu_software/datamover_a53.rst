@@ -81,7 +81,7 @@ Connection and recovery behavior
 - ``js_queue`` holds ``JS_QUEUE_SIZE_ELEMENTS`` = 1,000,000 samples, which corresponds to 100 s of buffering at 10 kHz. 
 - If ``js_queue`` overflows, the ISR increments the dropped counter and requests a purge. The TCP worker then resets the queue, reports how many samples were dropped or purged, and resumes real-time streaming.
 - If the TCP send buffer is full, the worker waits with ``lwip_select`` instead of busy-spinning. If transmission makes no progress for ``JS_TX_STALL_TIMEOUT_TICKS``, the socket is closed as stale.
-- If ``USE_A53_AS_ACCELERATOR_FOR_R5_ISR`` is enabled, the A53 also exchanges user data with the R5 via OCM banks 1 and 2, using cache invalidate and flush operations around those shared-memory accesses.
+- If ``USE_A53_AS_ACCELERATOR_FOR_R5_ISR`` is enabled, the A53 also exchanges user data with the R5 via OCM bank 1, using cache invalidate and flush operations around those shared-memory accesses.
 
 
 See also

@@ -34,11 +34,11 @@ The purple-colored blocks highlight the parts where the user has to interface wi
           E -->|wait until A53 is finished|E
           E --> |ack|G
       subgraph A53: APU_IPI_ISR
-          C --> F[A53: crunch the numbers <br> with user data from OCM Bank 1, <br> write results to OCM Bank 2]
+          C --> F[A53: crunch the numbers <br> with user data from OCM Bank 1, <br> write results to OCM Bank 1, second half]
           style F fill:#f9f
           W(Handle JavaScope data <br> for Ethernet <br> transmission)
       end
-          F -->|finished, set ack| G(R5: Invalidate <br> OCM Bank 2)
+          F -->|finished, set ack| G(R5: Invalidate <br> OCM Bank 1, second half)
       subgraph R5: JavaScope_update
           G --> H(R5: Read results <br> from A53)
           style H fill:#f9f
@@ -77,9 +77,13 @@ It is there for two reasons: First, to have a minimal working example, and secon
 
 
 .. warning::
-    Each shared struct is allocated on its own OCM bank.
-    Each bank has a size of 64 kB.
-    Users have to take care that both shared structs do not exceed this limit.
+    Each shared struct has 32 KB in OCM bank 1: ``RPU_to_APU_user_data_t`` at ``MEM_SHARED_START_OCM_RPU_TO_APU`` (``0xFFFD0000``) and ``APU_to_RPU_user_data_t`` at ``MEM_SHARED_START_OCM_APU_TO_RPU`` (``0xFFFD8000``).
+    The build stops with an error if a struct is larger.
+
+.. note::
+    Before the XCP logging path, each struct had a bank of 64 KB, and the addresses were called ``MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU`` and ``MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU`` (A53 to R5 at ``0xFFFE0000``).
+    The old names still compile and point to the new addresses, but each use prints a compiler warning.
+    Replace them with the new names.
 
 
 Send data R5 -> A53
@@ -94,7 +98,7 @@ In the R5 project ``sw/javascope.c`` within the function ``JavaScope_update`` lo
    rpu_to_apu_user_data->your_shared_data = your_local_data_on_r5; //this is just an example
    //...add further data
    
-   Xil_DCacheFlushRange(MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU, CACHE_FLUSH_SIZE_RPU_TO_APU);
+   Xil_DCacheFlushRange(MEM_SHARED_START_OCM_RPU_TO_APU, CACHE_FLUSH_SIZE_RPU_TO_APU);
    #endif
    
    
@@ -128,7 +132,7 @@ Still in the same function, write the results of your accelerated computations t
    apu_to_rpu_user_data->result_to_share = accelerated_computation_result;
    //...add further results to share here
    
-   Xil_DCacheFlushRange( MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU, CACHE_FLUSH_SIZE_APU_TO_RPU);
+   Xil_DCacheFlushRange( MEM_SHARED_START_OCM_APU_TO_RPU, CACHE_FLUSH_SIZE_APU_TO_RPU);
 
    /* ...until here */
 
@@ -142,7 +146,7 @@ Back on the R5 processor, in the ``JavaScope_update`` function, look for the lin
 
    #if (USE_A53_AS_ACCELERATOR_FOR_R5_ISR == TRUE)
    // invalidate cache and read data from a53 shared memory
-   Xil_DCacheInvalidateRange(MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU, CACHE_FLUSH_SIZE_APU_TO_RPU);
+   Xil_DCacheInvalidateRange(MEM_SHARED_START_OCM_APU_TO_RPU, CACHE_FLUSH_SIZE_APU_TO_RPU);
    local_results_of_accelerated_calculations = apu_to_rpu_user_data->result_to_share; // still just an example
    #endif
    

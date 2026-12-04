@@ -24,6 +24,9 @@
 #include "../defines.h"
 #include "APU_RPU_shared.h"
 #include "xil_cache.h"
+#if LOGGING_PATH_XCP_R5_GATEWAY
+#include "xcp_gateway/uz_xcp_gateway.h"
+#endif
 
 // Cache ranges for optional A53/R5 accelerator user-data exchange.
 #define CACHE_FLUSH_SIZE_RPU_TO_APU sizeof(*rpu_to_apu_user_data)
@@ -57,11 +60,22 @@ static void uz_a53_gic_reset_active_ipi_interrupts(XScuGic *Gic);
  */
 void APU_IPI_ISR(void *data)
 {
+#if LOGGING_PATH_XCP_R5_GATEWAY
+	/* XCP logging path: ferry OCM <-> UDP only (no JavaScope).
+	 * Clear the IPI status FIRST: a trigger arriving while we handle this one
+	 * then stays pending and re-fires. A wiped trigger would leave a response
+	 * in the OCM ring until the next IPI. */
+	BaseType_t gw_woken = pdFALSE;
+	(void)data;
+	XIpiPsu_ClearInterruptStatus(&IPI_instance, XPAR_XIPIPS_TARGET_PSU_CORTEXR5_0_CH0_MASK);
+	uz_xcp_gateway_handle_ipi(&gw_woken);
+	portYIELD_FROM_ISR(gw_woken);
+#else
 	// create pointer to javascope_data_t named javascope_data located at MEM_SHARED_START_OCM_BANK_3_JAVASCOPE
 	struct javascope_data_t volatile * const javascope_data = (struct javascope_data_t*)MEM_SHARED_START_OCM_BANK_3_JAVASCOPE;
 	// create pointers to user data variables located in OCM Bank 1 and 2
-	struct RPU_to_APU_user_data_t volatile * const rpu_to_apu_user_data = (struct RPU_to_APU_user_data_t*)MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU;
-	struct APU_to_RPU_user_data_t volatile * const apu_to_rpu_user_data = (struct APU_to_RPU_user_data_t*)MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU;
+	struct RPU_to_APU_user_data_t volatile * const rpu_to_apu_user_data = (struct RPU_to_APU_user_data_t*)MEM_SHARED_START_OCM_RPU_TO_APU;
+	struct APU_to_RPU_user_data_t volatile * const apu_to_rpu_user_data = (struct APU_to_RPU_user_data_t*)MEM_SHARED_START_OCM_APU_TO_RPU;
 	int status;
 	BaseType_t xHigherPriorityTaskWoken = pdFALSE;
 
@@ -106,7 +120,7 @@ void APU_IPI_ISR(void *data)
 
 #if (USE_A53_AS_ACCELERATOR_FOR_R5_ISR == TRUE)
 	// invalidate cache of shared memory before read
-	Xil_DCacheInvalidateRange( MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU, CACHE_FLUSH_SIZE_RPU_TO_APU);
+	Xil_DCacheInvalidateRange( MEM_SHARED_START_OCM_RPU_TO_APU, CACHE_FLUSH_SIZE_RPU_TO_APU);
 
 	// get data from r5 from shared memory
 	// some_variable  = rpu_to_apu_user_data->...
@@ -116,7 +130,7 @@ void APU_IPI_ISR(void *data)
 	// write data to r5 in shared memory and flush cache
 	apu_to_rpu_user_data->slowDataCounter  = rpu_to_apu_user_data->slowDataCounter; //just an example
 
-	Xil_DCacheFlushRange( MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU, CACHE_FLUSH_SIZE_APU_TO_RPU);
+	Xil_DCacheFlushRange( MEM_SHARED_START_OCM_APU_TO_RPU, CACHE_FLUSH_SIZE_APU_TO_RPU);
 
 	/* ...until here */
 #endif
@@ -133,10 +147,7 @@ void APU_IPI_ISR(void *data)
 		i_lifecheck_apu_ipi_isr =0;
 	}
 
-	// Not required in the current design: the JavaScope stream task polls queue depth and
-	// uses non-blocking queue receive, so it is usually not blocked waiting to be
-	// woken by this ISR.
-	// portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+#endif /* LOGGING_PATH_XCP_R5_GATEWAY else */
 }
 
 

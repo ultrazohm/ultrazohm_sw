@@ -15,6 +15,9 @@
 
 // Includes from own files
 #include "main.h"
+#if UZ_XCP_ENABLE
+#include "uz/uz_xcp/uz_xcp.h"
+#endif
 
 // Initialize the global variables
 DS_Data Global_Data = {
@@ -65,6 +68,7 @@ int main(void)
             initialization_chain = wait_for_apu_handshake;
             break;
         case wait_for_apu_handshake:
+            write_rpu_logging_path(); // checked by the APU before it starts its logging server
             write_rpu_version(0U);
             do
             {
@@ -120,12 +124,18 @@ int main(void)
             break;
         case init_interrupts:
             uz_axigpio_enable_datamover();
+#if UZ_XCP_ENABLE
+            uz_xcp_init(Global_Data.av.isr_samplerate_s);
+#endif
             Initialize_ISR();
             Global_Data.objects.mux_axi = initialize_uz_mux_axi(); // Initialize the Interrupt-Mux - last line of code before infinite loop
             initialization_chain = infinite_loop;
             break;
         case infinite_loop:
             ultrazohm_state_machine_step();
+#if UZ_XCP_ENABLE
+            uz_xcp_process_commands();
+#endif
             break;
         default:
             break;

@@ -81,6 +81,7 @@ int main(void)
         case init_gpios:
         	uz_sleep_seconds(5);
             Initialize_AXI_GPIO();
+            uz_rpu_exception_configuration(); // uses the AXI GPIO driver, which asserts before Initialize_AXI_GPIO()
             uz_assert((apu_version_final > 0U) && (apu_version_final <= UZ_HARDWARE_VERSION_MAX));
             uz_frontpanel_button_and_led_init(apu_version_final);
             ultrazohm_state_machine_init(apu_version_final);

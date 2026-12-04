@@ -69,6 +69,25 @@ To reset the error, you have to reboot.
 Note that there is no error handling / exceptions since assertions are used to prevent wrong function calls which have to be fixed in the source code.
 Common examples are the passing of ``NULL`` pointers or passing wrong arguments to init function (e.g. wrong base address, violation of min/max values). 
 
+Exception handlers
+------------------
+
+A data abort, a prefetch abort, or an undefined instruction (e.g., a wild pointer, a corrupted stack, a jump into data) is not an assertion: the handlers of the BSP stay in an infinite loop with the FPGA outputs left on.
+``uz_rpu_exception_configuration()`` registers UltraZohm handlers for these three exceptions.
+They disable the FPGA outputs with ``uz_axigpio_disable_pwm_and_power_electronics()``, print the exception and the address of the faulting instruction to the serial console, for example
+
+.. code ::
+
+    RPU: Undefined instruction at 0x00012345. Outputs off, reboot required.
+
+and then stay in the infinite loop of the BSP handler.
+Neither ``ISR_Control`` nor the main loop run afterwards, the error LED stays off, and a reboot is required.
+``main.c`` calls ``uz_rpu_exception_configuration()`` right after ``Initialize_AXI_GPIO()`` since the AXI GPIO driver asserts if it is not initialized.
+Until then, the BSP handlers are in place.
+If the abort was caused by an access to the PL (e.g., a hung AXI bus), the register access in the handler may abort again.
+
+.. doxygenfunction:: uz_rpu_exception_configuration
+
 Implementation
 --------------
 

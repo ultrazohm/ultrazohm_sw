@@ -28,7 +28,8 @@
     "onView:ultrazohm.softwareBuild",
     "onView:ultrazohm.control",
     "onDebug:ultrazohm-gdb",
-    "onView:ultrazohm.serial"
+    "onView:ultrazohm.serial",
+    "onView:ultrazohm.cpld"
   ],
   "contributes": {
     "commands": [
@@ -148,6 +149,26 @@
       {
         "command": "ultrazohm.serial.localEcho",
         "title": "ultrazohm-extension: Select serial local echo"
+      },
+      {
+        "command": "ultrazohm.cpldOpen",
+        "title": "ultrazohm-extension: Open CPLD Programmer"
+      },
+      {
+        "command": "ultrazohm.cpldStandalone",
+        "title": "ultrazohm-extension: Open standalone CPLD app"
+      },
+      {
+        "command": "ultrazohm.cpldDrivers",
+        "title": "ultrazohm-extension: Setup CPLD USB Access"
+      },
+      {
+        "command": "ultrazohm.cpldCheck",
+        "title": "ultrazohm-extension: Check CPLD Installation"
+      },
+      {
+        "command": "ultrazohm.cpldChannel",
+        "title": "ultrazohm-extension: Select CPLD Application Channel"
       }
     ],
     "views": {
@@ -167,6 +188,10 @@
         {
           "id": "ultrazohm.serial",
           "name": "Serial"
+        },
+        {
+          "id": "ultrazohm.cpld",
+          "name": "CPLD Programmer"
         }
       ]
     },
@@ -181,7 +206,7 @@
           ],
           "default": "stable",
           "scope": "resource",
-          "description": "Package release channel for all UltraZohm launcher actions."
+          "description": "Package release channel for CLI, DataViewer and the Python environment. CPLD has a separate application channel."
         },
         "ultrazohm.dataviewer.terminal": {
           "type": "string",
@@ -326,6 +351,16 @@
           "default": false,
           "scope": "machine",
           "description": "Echo typed characters in the serial terminal."
+        },
+        "ultrazohm.cpld.channel": {
+          "type": "string",
+          "enum": [
+            "stable",
+            "prerelease"
+          ],
+          "default": "stable",
+          "scope": "resource",
+          "description": "CPLD application package channel (ultrazohm-cpld-user >=0.6.0.dev0,<1), independent of DataViewer and firmware selection in the programmer. Only prereleases exist so far; select prerelease."
         }
       }
     },
@@ -392,7 +427,7 @@
     ]
   },
   "scripts": {
-    "check": "node --check extension.js && node --check tools.js && node --check service.js && node --check cli-capabilities.js && node --check runtime-env.js && node --check vitis-env.js && node --check debug-tools.js && node --check debug-controller.js && node --check debug-rsp.js && node --check serial-controller.js && node --check serial-tools.js",
+    "check": "node --check extension.js && node --check cpld-host.js && node --check cpld-tools.js && node --check lock-holder.js && node --check tools.js && node --check service.js && node --check cli-capabilities.js && node --check runtime-env.js && node --check vitis-env.js && node --check debug-tools.js && node --check debug-controller.js && node --check debug-rsp.js && node --check serial-controller.js && node --check serial-tools.js",
     "test": "node --test test/*.test.js",
     "package": "vsce package --no-dependencies",
     "bundle:launcher": "node tools/bundle-launcher.js",

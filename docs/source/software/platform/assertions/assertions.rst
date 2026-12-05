@@ -73,20 +73,20 @@ Exception handlers
 ------------------
 
 A data abort, a prefetch abort, or an undefined instruction (e.g., a wild pointer, a corrupted stack, a jump into data) is not an assertion: the handlers of the BSP stay in an infinite loop with the FPGA outputs left on.
-``uz_rpu_exception_configuration()`` registers UltraZohm handlers for these three exceptions.
-They disable the FPGA outputs with ``uz_axigpio_disable_pwm_and_power_electronics()``, print the exception and the address of the faulting instruction to the serial console, for example
+``uz_rpu_assert_configuration()`` therefore registers UltraZohm handlers for these three exceptions together with the assertion callback.
+They print the exception and the address of the faulting instruction to the serial console, for example
 
 .. code ::
 
     RPU: Undefined instruction at 0x00012345. Outputs off, reboot required.
 
-and then stay in the infinite loop of the BSP handler.
-Neither ``ISR_Control`` nor the main loop run afterwards, the error LED stays off, and a reboot is required.
-``main.c`` calls ``uz_rpu_exception_configuration()`` right after ``Initialize_AXI_GPIO()`` since the AXI GPIO driver asserts if it is not initialized.
-Until then, the BSP handlers are in place.
-If the abort was caused by an access to the PL (e.g., a hung AXI bus), the register access in the handler may abort again.
+and call ``ultrazohm_state_machine_set_error(true)`` like the assertion callback, which disables the FPGA outputs and turns on the error LED.
+Then they stay in the infinite loop of the BSP handler.
+Neither ``ISR_Control`` nor the main loop run afterwards, and a reboot is required.
+Before the GPIOs are initialized in ``main.c``, the drivers that ``ultrazohm_state_machine_set_error`` uses assert as well, the same as for an assertion at that point.
+If the abort was caused by an access to the PL (e.g., a hung AXI bus), the register access in ``ultrazohm_state_machine_set_error`` may abort again.
 
-.. doxygenfunction:: uz_rpu_exception_configuration
+.. doxygenfunction:: uz_rpu_assert_configuration
 
 Implementation
 --------------

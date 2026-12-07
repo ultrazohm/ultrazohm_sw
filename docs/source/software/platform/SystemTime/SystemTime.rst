@@ -76,7 +76,7 @@ Set ``UZ_ISR_STARVATION_CHECK_ENABLE`` to ``1U`` in ``uz_global_configuration.h`
 
 The main loop calls ``uz_SystemTime_PrintIsrStarvation()``, which prints one line::
 
-    RPU: ISR_Control leaves the main loop too little time: execution time 105.1 us, allowed 97.5 us
+    RPU: ISR_Control left the main loop too little time in 10 consecutive cycles: execution time 105.1 us, allowed 97.5 us
 
 The execution time and the period of ``ISR_Control`` are also slow data of the :ref:`JavaScope` (``ISR_ExecTime_us``, ``ISR_Period_us``).
 

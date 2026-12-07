@@ -103,8 +103,8 @@ void uz_SystemTime_PrintIsrStarvation(void) {
 		// uz_printf has no float support: print the times with one decimal as integers
 		const int execution_time_tenth_us = (int) lroundf(timingR5.starvation_isr_execution_time_us * 10.0f);
 		const int max_execution_time_tenth_us = (int) lroundf(timingR5.starvation_max_isr_execution_time_us * 10.0f);
-		uz_printf("\r\n RPU: ISR_Control leaves the main loop too little time: execution time %d.%d us, allowed %d.%d us\r\n", execution_time_tenth_us / 10, execution_time_tenth_us % 10,
-		                max_execution_time_tenth_us / 10, max_execution_time_tenth_us % 10);
+		uz_printf("\r\n RPU: ISR_Control left the main loop too little time in %u consecutive cycles: execution time %d.%d us, allowed %d.%d us\r\n", ISR_STARVATION_TRIP_CYCLES,
+		                execution_time_tenth_us / 10, execution_time_tenth_us % 10, max_execution_time_tenth_us / 10, max_execution_time_tenth_us % 10);
 	}
 }
 

@@ -49,28 +49,20 @@ The variable ``IsrExectionTimeInUs`` holds the execution time of the ISR, which 
     float IsrExectionTimeInUs=uz_SystemTime_GetIsrExectionTimeInUs();
     }
 
-
 .. _isr_starvation_check:
 
 ISR starvation check
 --------------------
 
-``ISR_Control`` interrupts the main loop of the R5, which runs the :ref:`state machine <r5_statemachine>` and reads the buttons and the external STOP.
-If ``ISR_Control`` takes almost the whole ISR period, the main loop no longer runs: STOP has no effect while the outputs keep switching.
+``ISR_Control`` interrupts the main loop of the R5, which runs the :ref:`state machine <r5_statemachine>`, the buttons and the external STOP.
+If ``ISR_Control`` takes almost the whole ISR period, the main loop no longer runs and STOP has no effect while the outputs keep switching.
 
-``uz_SystemTime_IsrStarvesMainLoop()`` detects this.
-It compares the measured execution time of ``ISR_Control`` with the calculated ISR period.
-``ISR_Control`` has to leave the main loop ``UZ_ISR_MIN_MAIN_LOOP_TIME_US`` (default 2.5 µs) of every period:
-
-- At 10 kHz, ``ISR_Control`` may take 97.5 µs of the 100 µs.
-- At 40 kHz, ``ISR_Control`` may take 22.5 µs of the 25 µs.
-
-The function returns ``true`` after 10 consecutive cycles that took longer, and ``false`` again after one cycle that was short enough.
-A single long cycle is not reported, since it delays the main loop by one period only.
+``uz_SystemTime_IsrStarvesMainLoop()`` returns ``true`` if the measured execution time of ``ISR_Control`` left the main loop less than ``UZ_ISR_MIN_MAIN_LOOP_TIME_US`` (default 2.5 µs) of the ISR period in 10 consecutive cycles, and ``false`` again after one short enough cycle.
+The limit is a fixed time and not a share of the period: entering and leaving the interrupt takes about 1.8 µs that the measurement does not see, so the main loop stops below about 1.8 µs left at every ISR rate (measured on carrier board revision 3 at 10 kHz and 40 kHz).
 
 The check is off by default.
-Set ``UZ_ISR_STARVATION_CHECK_ENABLE`` to ``1U`` in ``uz_global_configuration.h`` to use it (see :ref:`global_configuration`).
-``ISR_Control`` in ``isr.c`` then requests the error state of the :ref:`state machine <r5_statemachine>`:
+Set ``UZ_ISR_STARVATION_CHECK_ENABLE`` to ``1U`` in ``uz_global_configuration.h`` (see :ref:`global_configuration`).
+``ISR_Control`` in ``isr.c`` then requests the error state, which switches the outputs off and stops the control code:
 
 .. code-block:: c
 
@@ -82,55 +74,22 @@ Set ``UZ_ISR_STARVATION_CHECK_ENABLE`` to ``1U`` in ``uz_global_configuration.h`
     }
     #endif
 
-In the error state the outputs are off and the control code in ``ISR_Control`` no longer runs.
-If the control code caused the long execution time, the main loop runs again and STOP returns to the idle state.
-The main loop calls ``uz_SystemTime_PrintIsrStarvation()``, which prints one line after the check started to report::
+The main loop calls ``uz_SystemTime_PrintIsrStarvation()``, which prints one line::
 
     RPU: ISR_Control leaves the main loop too little time: execution time 105.1 us, allowed 97.5 us
 
-The execution time and the period of ``ISR_Control`` are also part of the slow data of the :ref:`JavaScope` (``ISR_ExecTime_us``, ``ISR_Period_us``).
+The execution time and the period of ``ISR_Control`` are also slow data of the :ref:`JavaScope` (``ISR_ExecTime_us``, ``ISR_Period_us``).
 
 .. doxygenfunction:: uz_SystemTime_IsrStarvesMainLoop
 
 .. doxygenfunction:: uz_SystemTime_PrintIsrStarvation
 
-Why a fixed time
-^^^^^^^^^^^^^^^^
-
-Entering and leaving the interrupt takes about 1.8 µs that the measurement between ``uz_SystemTime_ISR_Tic()`` and ``uz_SystemTime_ISR_Toc()`` does not see.
-The main loop therefore stops at the same remaining time at every ISR rate.
-Measured with the template ``ISR_Control`` and an added delay (carrier board revision 3, one iteration of the template main loop takes about 2.4 µs):
-
-.. list-table:: Main loop iterations per second over the time that ``ISR_Control`` leaves (ISR period minus measured execution time)
-   :widths: 30 35 35
-   :header-rows: 1
-
-   * - Time left
-     - ISR rate 10 kHz
-     - ISR rate 40 kHz
-   * - 3.0 µs
-     - 4700
-     - 18200
-   * - 2.5 µs
-     - 2800
-     - 10300
-   * - 2.0 µs
-     - 900
-     - 3400
-   * - 1.8 µs to 1.9 µs
-     - 80, gaps of 29 ms
-     - 800, gaps of 12 ms
-   * - 1.6 µs
-     - 0
-     - 0
-
 Limits
 ^^^^^^
 
-- An ``ISR_Control`` that never returns is not detected, since the check runs at the start of the next ``ISR_Control``.
-- A main loop that blocks itself while ``ISR_Control`` is short is not detected.
-- The check trusts the calculated ISR period ``Global_Data.av.isr_samplerate_s``.
-- Code that runs in ``ISR_Control`` in every state keeps running in the error state. If it causes the long execution time, the outputs stay off, but the main loop stays short of time: below about 1.8 µs it does not run at all, so STOP has no effect and nothing is printed until that code takes less time. STOP does not clear this error: after STOP, ``ISR_Control`` requests the error state again while the main loop is still entering the idle state. The assertion in the state machine then fails (see :ref:`assertions`) and the R5 stays in the assertion with the outputs off until it is rebooted. Shorten that code instead.
+- Not detected: an ``ISR_Control`` that never returns, and a main loop that blocks itself.
+- The check trusts the calculated period ``Global_Data.av.isr_samplerate_s``.
+- Code that runs in ``ISR_Control`` in every state keeps running in the error state. If this code causes the overload, STOP does not clear the error: the R5 ends in an :ref:`assertion <assertions>` of the state machine with the outputs off and needs a reboot. Shorten that code.
 
 IP Core
 -------

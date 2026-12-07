@@ -35,12 +35,12 @@
 #define UZ_PWM_DEADTIME_IN_US                   1.0f
 #define UZ_PWM_MINIMUM_PULSE_WIDTH_IN_US        0.5f
 
+#define UZ_D5_INCREMENTAL_ENCODER_RESOLUTION    5000.0f
+#define UZ_D5_MOTOR_POLE_PAIR_NUMBER            4.0f
+
 // ISR_Control has to leave the main loop time to run (state machine, buttons, STOP). See System Time R5 in docs.
 #define UZ_ISR_STARVATION_CHECK_ENABLE          0U    // 1: error state if ISR_Control leaves the main loop less than UZ_ISR_MIN_MAIN_LOOP_TIME_US in 10 consecutive cycles
 #define UZ_ISR_MIN_MAIN_LOOP_TIME_US            2.5f  // time in us that ISR_Control has to leave the main loop in every ISR period
-
-#define UZ_D5_INCREMENTAL_ENCODER_RESOLUTION    5000.0f
-#define UZ_D5_MOTOR_POLE_PAIR_NUMBER            4.0f
 
 // Configuration defines for the number of used instances
 #define UZ_WAVEGEN_CHIRP_MAX_INSTANCES                  2U

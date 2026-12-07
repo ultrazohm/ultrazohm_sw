@@ -179,5 +179,4 @@
     #define UZ_ENDAT_INTERFACE_MAX_INSTANCES		    	30U
     #define UZ_SSI_INTERFACE_MAX_INSTANCES		    		30U
     #define UZ_HLS_TESTIP_MAX_INSTANCES                     20U
-    #define UZ_ISR_MIN_MAIN_LOOP_TIME_US                    2.5f
 #endif

@@ -244,6 +244,9 @@ check {![uz_can_make $workspace $signature $stamp]}
             hardware.mkdir(parents=True)
             (hardware / "psu_init.tcl").touch()
             (hardware / "design.bit").touch()
+            exported = workspace / "UltraZohm/export/UltraZohm"
+            exported.mkdir(parents=True)
+            (exported / "UltraZohm.xpfm").touch()
             utility = repo / "tools/scripts/vitis/util"
             utility.mkdir(parents=True)
             for name in ("zynqmp_utils.tcl", "fsbl.tcl"):

@@ -59,6 +59,7 @@ proc platform {args} {
         file mkdir $folder
         file copy -force $library [file join $folder libfreertos.a]
     }
+    close [open [file join $export system.mss] w]
 }
 """
 

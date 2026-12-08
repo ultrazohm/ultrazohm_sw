@@ -11,27 +11,42 @@ import fake_vitis_platform as fake
 HELPER = Path(__file__).resolve().parents[2] / (
     "tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl"
 )
-# "app build" writes the ELF. $::silent_failures makes that many builds return
-# without one (the BSP failure that Vitis only prints), $::compiler_error makes
-# the build raise an error.
+# "app build" writes the makefile and the ELF. $::silent_failures makes that
+# many builds return without an ELF (the BSP failure that Vitis only prints).
+# $::compiler_error makes every build return without one and make fail: "app
+# build" of XSCT 2022.2 raises no error for a compiler error either.
+# "exec" stands for make, the only program that the helper runs.
 APP_STUB = """
 set silent_failures 0
 set compiler_error 0
 set build_config debug
+proc fake_write {path content} {
+    file mkdir [file dirname $path]
+    set stream [open $path w]
+    puts -nonewline $stream $content
+    close $stream
+}
 proc app {args} {
     puts "CALL app $args"
     if {[lindex $args 0] eq "list"} {
         return "====\\n NAME   DOMAIN   PLATFORM\\n====\\n Baremetal  d  p\\n FreeRTOS  d  p\\n"
     }
     if {[lindex $args 0] eq "config"} {return $::build_config}
-    if {$::compiler_error} {error "make: *** \\[main.o\\] Error 1"}
-    if {$::silent_failures > 0} {incr ::silent_failures -1; return}
     set name [lindex $args 2]
     set folder [file join $::workspace $name [string totitle $::build_config]]
-    file mkdir $folder
-    set stream [open [file join $folder $name.elf] w]
-    puts -nonewline $stream fresh
-    close $stream
+    fake_write [file join $folder makefile] "all:"
+    if {$::compiler_error} {return}
+    if {$::silent_failures > 0} {incr ::silent_failures -1; return}
+    fake_write [file join $folder $name.elf] fresh
+}
+proc exec {args} {
+    puts "CALL exec $args"
+    if {$::compiler_error} {
+        error "main.c:1:1: error: unknown type name 'x'\\nmake: *** \\[main.o\\] Error 1"
+    }
+    set folder [lindex $args 2]
+    fake_write [file join $folder [file tail [file dirname $folder]].elf] made
+    return "Finished building target"
 }
 """
 
@@ -168,6 +183,8 @@ class FreertosBspTest(unittest.TestCase):
             "set silent_failures 1\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
         )
         self.assertIn("produced no ELF (attempt 1 of 2)", output)
+        # The BSP has no barrier yet: the platform build fixes that, not make.
+        self.assertNotIn("CALL exec", output)
         first, second = (
             index
             for index, line in enumerate(output.splitlines())
@@ -182,14 +199,55 @@ class FreertosBspTest(unittest.TestCase):
             "set silent_failures 2\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
         )
         self.assertIn("FreeRTOS was not built (2 attempts)", result.stderr)
+        self.assertFalse((self.workspace / "FreeRTOS/Debug/FreeRTOS.elf").exists())
 
     def test_compiler_error_is_reported_at_once(self):
         result = self.fails(
+            "uz_vitis_generate_platform $workspace 1 0\n"
             "set compiler_error 1\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
         )
-        self.assertIn("Error 1", result.stderr)
+        self.assertIn("unknown type name", result.stdout)
+        self.assertIn("FreeRTOS does not compile or link", result.stderr)
         self.assertEqual(result.stdout.count("CALL app build"), 1)
-        self.assertNotIn("CALL platform", result.stdout)
+        self.assertEqual(result.stdout.count("CALL exec make"), 1)
+        self.assertEqual(result.stdout.count("CALL platform generate"), 1)
+
+    def test_failed_bsp_build_is_not_reported_as_a_compiler_error(self):
+        # A failed BSP build leaves the export of its domain without libraries,
+        # make then fails on the missing BSP headers.
+        domain = self.workspace / Path(fake.EXPORT).with_name("Baremetal_domain")
+        domain.mkdir(parents=True)
+        (domain / "system.mss").touch()
+        result = self.fails(
+            "uz_vitis_generate_platform $workspace 1 0\n"
+            "set compiler_error 1\nuz_vitis_build_apps $workspace Baremetal 2 0"
+        )
+        self.assertNotIn("CALL exec", result.stdout)
+        self.assertIn("Baremetal was not built (2 attempts)", result.stderr)
+
+    def test_elf_of_make_is_replaced_by_a_build_with_a_new_platform(self):
+        # The application compiles, so "app build" failed on the platform.
+        output = self.passes(
+            "uz_vitis_generate_platform $workspace 1 0\n"
+            "set silent_failures 1\nuz_vitis_build_apps $workspace FreeRTOS 2 0"
+        )
+        calls = [
+            line.split()[1:3]
+            for line in output.splitlines()
+            if line.startswith(("CALL app build", "CALL exec", "CALL platform gen"))
+        ]
+        self.assertEqual(
+            calls,
+            [
+                ["platform", "generate"],
+                ["app", "build"],
+                ["exec", "make"],
+                ["platform", "generate"],
+                ["app", "build"],
+            ],
+        )
+        elf = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
+        self.assertEqual(elf.read_text(), "fresh")
 
     def launch_check(self, *sections, override=None):
         elf = self.root / "FreeRTOS.elf"

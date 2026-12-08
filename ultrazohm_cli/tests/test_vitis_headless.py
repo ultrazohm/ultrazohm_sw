@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(shutil.which("tclsh"), "Tcl interpreter required")
 class HeadlessBuildTest(unittest.TestCase):
-    def run_build(self, action, config="Debug", fail=False, completion=None):
+    def run_build(
+        self, action, config="Debug", fail=False, completion=None, exported=True
+    ):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             scripts = repo / "tcl_scripts"
@@ -32,6 +34,10 @@ class HeadlessBuildTest(unittest.TestCase):
                 (folder / f"{name}.elf").touch()
             fake.write_fixtures(repo / "fixtures")
             fake.write_bsp_sources(repo / "vitis/workspace")
+            if exported:
+                platform = repo / "vitis/workspace/UltraZohm/export/UltraZohm"
+                platform.mkdir(parents=True)
+                (platform / "UltraZohm.xpfm").touch()
             harness = scripts / "test.tcl"
             harness.write_text(
                 """set ::env(XILINX_VITIS) /fake/vitis
@@ -135,6 +141,15 @@ source [file join [file dirname [info script]] vitis_headless.tcl]
         self.assertLess(
             result.stdout.index("are built with portMEMORY_BARRIER"),
             result.stdout.index("CALL app build"),
+        )
+
+    def test_missing_exported_platform_is_built_first(self):
+        # A BSP build that failed in an earlier session leaves no exported platform.
+        result = self.run_build("build", exported=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(
+            result.stdout.index("CALL platform generate"),
+            result.stdout.index("CALL app config"),
         )
 
     def test_switches_release_to_debug(self):

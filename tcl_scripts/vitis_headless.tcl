@@ -90,16 +90,22 @@ if {[catch {
             } else {
                 puts "changes found, building"
             }
+            source [file join $script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
+            # The active platform is needed by the platform commands below and by
+            # a platform build after a failed application build.
+            platform active UltraZohm
+            # A BSP build that failed in an earlier session leaves no exported
+            # platform, and every "app" command then stops with an error.
+            if {![file isfile [file join $workspace UltraZohm export UltraZohm UltraZohm.xpfm]]} {
+                puts "exported platform missing, building the platform"
+                uz_vitis_generate_platform $workspace
+            }
             # Launch scripts load Debug/*.elf even in RUN mode.
             foreach application {Baremetal FreeRTOS} {
                 if {[app config -name $application build-config] ne "Debug"} {
                     app config -name $application build-config Debug
                 }
             }
-            source [file join $script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
-            # The active platform is needed by the platform commands below and by
-            # a platform build after a failed application build.
-            platform active UltraZohm
             if {$action eq "build-clean"} {
                 foreach application {Baremetal FreeRTOS} {
                     app clean -name $application
@@ -118,8 +124,8 @@ if {[catch {
             # on a BSP header held open by another process) it only prints the
             # error and leaves the old ELFs in place. uz_vitis_build_apps deletes
             # each ELF before the build and repeats a build that produced none
-            # with a freshly generated platform; a compiler or linker error is
-            # raised as before.
+            # with a freshly generated platform; a compiler or linker error stops
+            # the build at once, with the output of make.
             uz_vitis_build_apps $workspace {Baremetal FreeRTOS}
         }
         foreach application {Baremetal FreeRTOS} {

@@ -488,18 +488,78 @@ proc uz_vitis_app_names {} {
   return $names
 }
 
-# The ELF file(s) of the application 'name' in the folder of its active build
+# The build folder(s) of the application 'name' for its active build
 # configuration. "app config" reports the configuration in lower case
 # ("debug"), the folder is named Debug.
-proc uz_vitis_app_elfs {ws_path name} {
+proc uz_vitis_app_build_dirs {ws_path name} {
   set config [app config -name $name build-config]
-  set elfs {}
+  set dirs {}
   foreach dir [glob -nocomplain -types d -directory [file join $ws_path $name] -- *] {
     if {[string equal -nocase [file tail $dir] $config]} {
-      set elfs [concat $elfs [glob -nocomplain -directory $dir -- *.elf]]
+      lappend dirs $dir
     }
   }
+  return $dirs
+}
+
+# The ELF file(s) of the application 'name' in its build folder(s).
+proc uz_vitis_app_elfs {ws_path name} {
+  set elfs {}
+  foreach dir [uz_vitis_app_build_dirs $ws_path $name] {
+    set elfs [concat $elfs [glob -nocomplain -directory $dir -- *.elf]]
+  }
   return $elfs
+}
+
+# 1 if the last platform build exported the BSP libraries of every domain. A
+# failed BSP build leaves the export of its domain without headers and
+# libraries.
+proc uz_vitis_platform_is_exported {ws_path} {
+  foreach mss [glob -nocomplain -- [file join $ws_path * export * sw * * system.mss]] {
+    set libs [glob -nocomplain -- [file join [file dirname $mss] bsplib lib *.a]]
+    if {[llength $libs] == 0} {
+      return 0
+    }
+  }
+  return 1
+}
+
+# Stops with an error if the application 'name' does not compile or link.
+# uz_vitis_build_apps calls it after an "app build" without ELF: "app build"
+# returns without an error and without the compiler output, both after a failed
+# BSP build and after a compiler or linker error. To tell the two apart, this
+# proc runs the makefile that "app build" generated and prints the output of
+# make.
+# It does not run the makefile if the platform is not built, since the
+# application then fails on missing BSP headers or libraries: a domain is not
+# exported, or the FreeRTOS BSP fails its check (without portMEMORY_BARRIER the
+# FreeRTOS application does not compile, see uz_apu_assert_configuration.c).
+# The next platform build fixes both.
+# An ELF that make links is deleted, so that only an ELF of a complete "app
+# build" counts as built.
+proc uz_vitis_stop_on_app_error {ws_path name} {
+  if {![uz_vitis_platform_is_exported $ws_path]
+      || [catch {uz_vitis_verify_freertos_bsp $ws_path}]} {
+    return
+  }
+  foreach dir [uz_vitis_app_build_dirs $ws_path $name] {
+    if {![file isfile [file join $dir makefile]]} {
+      continue
+    }
+    puts "Info (UltraZohm): building $name produced no ELF, running its makefile\
+        to show compiler errors"
+    set failed [catch {exec make -C $dir all 2>@1} output]
+    puts $output
+    if {$failed} {
+      error "Error (UltraZohm): the application $name does not compile or link,\
+          see the output of make above."
+    }
+    puts "Info (UltraZohm): $name compiles and links, so \"app build\" failed on\
+        the platform"
+  }
+  foreach elf [uz_vitis_app_elfs $ws_path $name] {
+    file delete -- $elf
+  }
 }
 
 # Builds the application projects 'names' ("app build"), or every application
@@ -510,7 +570,7 @@ proc uz_vitis_app_elfs {ws_path name} {
 # application again in the same XSCT session until the platform has been
 # generated again, so a retry builds the platform first (with pauses, to let
 # the other process finish). A compiler or linker error of the application
-# itself is raised by "app build"; it is passed on at once, since a new
+# itself stops the proc at once (uz_vitis_stop_on_app_error), since a new
 # platform does not fix it. The ELF is deleted before each build, so that it
 # is linked again (the makefile of the FreeRTOS application does not track the
 # kernel library) and so that its existence shows that the build succeeded.
@@ -528,6 +588,7 @@ proc uz_vitis_build_apps {ws_path {names {}} {attempts 4} {pause_ms 30000}} {
         puts "Info (UltraZohm): built the application $name"
         break
       }
+      uz_vitis_stop_on_app_error $ws_path $name
       if {$attempt >= $attempts} {
         error "Error (UltraZohm): the application $name was not built\
             ($attempts attempts), see the messages above."

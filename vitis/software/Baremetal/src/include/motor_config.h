@@ -240,8 +240,8 @@
 #define MOTOR_Control_current_max_A      50.0f //50.0f
 
 /* Protection limits — hardware-level fault thresholds */
-#define vdc_max_v                          800.0f
-#define vdc_min_v                          200.0f
+#define vdc_max_v                          700.0f
+#define vdc_min_v                          50.0f
 #define MOTOR_Protection_phase_max_A       50.0f //50.0f   /* hard trip threshold checked against measured phase currents */
 #define MOTOR_Speed_max_rpm               1800.0f  /* 1.2× synchronous speed (1500 rpm) */
 
@@ -285,7 +285,7 @@
 #define MOTOR_UF_boost_voltage_V      1.0f
 #define MOTOR_UF_max_voltage_V        399.0f    /* rated RMS L-L (star at 400 V, phase Voltage 230V) */
 #define MOTOR_UF_max_frequency_Hz     50.0f     /* rated frequency */
-#define MOTOR_UF_frequency_ramp_Hz_per_s 5.0f  /* commissioning ramp */
+#define MOTOR_UF_frequency_ramp_Hz_per_s 1.0f  /* commissioning ramp */
 
 
 #endif /* MOTOR_CONFIG_SELECT == MOTOR_CONFIG_SIEMENS_1C4164B */

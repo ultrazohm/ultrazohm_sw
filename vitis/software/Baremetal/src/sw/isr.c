@@ -152,14 +152,8 @@ static float update_measurements(void)
 		Global_Data.av.im_v_dc_filtered_V = uz_movingAverageFilter_sample(
 			Global_Data.objects.im_v_dc_moving_average, Global_Data.av.im_v_dc_V);
 	}
-	if (Global_Data.rasv.im_enable_foc) {
 		Global_Data.av.im_speed_rpm = -Global_Data.av.incremental_encoder_d5_2_omega_mech
 			* (60.0f / (2.0f * UZ_PIf));
-	} else {
-		/* Commissioning estimate for U/f operation with an assumed 2 % slip. */
-		Global_Data.av.im_speed_rpm = Global_Data.av.im_control_actual.u_f_command_frequency_Hz
-			* (60.0f / MOTOR_PolePairs) * 0.98f;
-	}
 	return encoder_mechanical_angle_rad;
 }
 

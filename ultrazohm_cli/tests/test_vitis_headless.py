@@ -32,7 +32,6 @@ class HeadlessBuildTest(unittest.TestCase):
                 folder = repo / "vitis/workspace" / name / "Debug"
                 folder.mkdir(parents=True)
                 (folder / f"{name}.elf").touch()
-            fake.write_fixtures(repo / "fixtures")
             fake.write_bsp_sources(repo / "vitis/workspace")
             if exported:
                 platform = repo / "vitis/workspace/UltraZohm/export/UltraZohm"
@@ -41,7 +40,6 @@ class HeadlessBuildTest(unittest.TestCase):
             harness = scripts / "test.tcl"
             harness.write_text(
                 """set ::env(XILINX_VITIS) /fake/vitis
-set fixtures [file join [file dirname [info script]] .. fixtures]
 proc setws {args} {}
 """
                 + fake.STUBS

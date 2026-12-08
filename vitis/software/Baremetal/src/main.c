@@ -136,6 +136,9 @@ int main(void)
 #if UZ_XCP_ENABLE
             uz_xcp_process_commands();
 #endif
+#if (UZ_ISR_STARVATION_CHECK_ENABLE == 1U)
+            uz_SystemTime_PrintIsrStarvation();
+#endif
             break;
         default:
             break;

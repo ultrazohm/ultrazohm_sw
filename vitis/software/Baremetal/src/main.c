@@ -126,6 +126,9 @@ int main(void)
             break;
         case infinite_loop:
             ultrazohm_state_machine_step();
+#if (UZ_ISR_STARVATION_CHECK_ENABLE == 1U)
+            uz_SystemTime_PrintIsrStarvation();
+#endif
             break;
         default:
             break;

@@ -172,7 +172,7 @@ These builds behave as follows:
 
 Known issue of a workspace inside a folder that is open in VS Code with the C/C++ extension:
 
-- Symptom: a script prints ``Error in deleting the directory`` or ``permission denied`` for a BSP file, then ``Warning (UltraZohm): ... (attempt 1 of 4)``, and goes on after 30 s.
+- Symptom: a script prints ``Error in deleting the directory`` or ``permission denied`` for a BSP file. If that leaves the step incomplete, ``Warning (UltraZohm): ... (attempt 1 of 4)`` follows and the script repeats the step after 30 s.
 - Affected versions: Vitis 2022.2 on Windows, measured with version 1.35.6 of the C/C++ extension. The extension opens each new C file of the workspace to parse it, and Windows refuses to delete the file meanwhile.
 - Fix: none needed, the scripts repeat the step. To make the pauses less frequent, add ``"C_Cpp.files.exclude": {"**/vitis/workspace": true}`` to ``.vscode/settings.json``. In a test, ``bsp regenerate`` then failed in 1 of 80 calls instead of 7 of 116. The extension then leaves the files of the workspace out of its code navigation database.
 

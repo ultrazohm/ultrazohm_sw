@@ -20,6 +20,7 @@
 #include "../uz_global_configuration.h"
 #if UZ_POS_TO_SPEED_PLL_MAX_INSTANCES > 0U
 
+#include <math.h>
 #include <stdbool.h> 
 #include "../uz_HAL.h"
 #include "../uz_math_constants.h"
@@ -56,7 +57,7 @@ uz_pos_to_speed_pll_t* uz_pos_to_speed_pll_init(struct uz_pos_to_speed_pll_confi
     self->PtrToModelData->inputs=&self->input;
     self->PtrToModelData->outputs=&self->output;
     uz_pos_to_speed_pll_set_config(self, config);
-    uz_codegen_pos_to_speed_pll_initialize(self->PtrToModelData);
+	uz_codegen_pos_to_speed_pll_initialize(self->PtrToModelData);
     return(self);
 }
 
@@ -73,26 +74,26 @@ void uz_pos_to_speed_pll_set_config(uz_pos_to_speed_pll_t* self, struct uz_pos_t
 }
 
 void uz_pos_to_speed_pll_reset(uz_pos_to_speed_pll_t* self, float initial_position_rad, float initial_speed_rad_per_sec) {
-    uz_assert_not_NULL(self);
-    uz_assert(self->is_ready);
-    uz_assert(initial_position_rad >= 0.0f && initial_position_rad < 2.0f * UZ_PIf);
-    uz_assert(isfinite(initial_speed_rad_per_sec));
-    const float electrical_speed = initial_speed_rad_per_sec * self->input.pole_pairs;
-    uz_assert(isfinite(electrical_speed));
+	uz_assert_not_NULL(self);
+	uz_assert(self->is_ready);
+	uz_assert((initial_position_rad >= 0.0f) && (initial_position_rad < (2.0f * UZ_PIf)));
+	uz_assert(isfinite(initial_speed_rad_per_sec));
+	const float electrical_speed_rad_per_sec = initial_speed_rad_per_sec * self->input.pole_pairs;
+	uz_assert(isfinite(electrical_speed_rad_per_sec));
 
-    self->rtDW.Delay1_DSTATE = initial_position_rad;
-    self->rtDW.Memory_PreviousInput[0] = cosf(initial_position_rad);
-    self->rtDW.Memory_PreviousInput[1] = sinf(initial_position_rad);
-    self->rtDW.Memory_PreviousInput_g = initial_speed_rad_per_sec;
-    self->input.position_mech_SI = initial_position_rad;
-    self->output.omega_mech = initial_speed_rad_per_sec;
-    self->output.omega_el = electrical_speed;
+	self->rtDW.Delay1_DSTATE = initial_position_rad;
+	self->rtDW.Memory_PreviousInput[0] = cosf(initial_position_rad);
+	self->rtDW.Memory_PreviousInput[1] = sinf(initial_position_rad);
+	self->rtDW.Memory_PreviousInput_g = initial_speed_rad_per_sec;
+	self->input.position_mech_SI = initial_position_rad;
+	self->output.omega_mech = initial_speed_rad_per_sec;
+	self->output.omega_el = electrical_speed_rad_per_sec;
 }
 
 float uz_pos_to_speed_pll_get_position_rad(uz_pos_to_speed_pll_t* self) {
-    uz_assert_not_NULL(self);
-    uz_assert(self->is_ready);
-    return self->rtDW.Delay1_DSTATE;
+	uz_assert_not_NULL(self);
+	uz_assert(self->is_ready);
+	return self->rtDW.Delay1_DSTATE;
 }
 
 void uz_pos_to_speed_pll_step(uz_pos_to_speed_pll_t* self, float position_mech_si) {
@@ -103,20 +104,20 @@ void uz_pos_to_speed_pll_step(uz_pos_to_speed_pll_t* self, float position_mech_s
     self->input.position_mech_SI=position_mech_si;
     uz_codegen_pos_to_speed_pll_step(self->PtrToModelData);
 
-    const float turn = 2.0f * UZ_PIf;
-    float angle = self->rtDW.Delay1_DSTATE;
-    if ((angle < 0.0f || angle >= turn) && isfinite(angle)) {
-        angle = fmodf(angle, turn);
-        if (angle < 0.0f) {
-            angle += turn;
-        }
-        if (angle >= turn) { // Adding a turn to a tiny negative remainder can round up.
-            angle = 0.0f;
-        }
-        self->rtDW.Delay1_DSTATE = angle;
-        self->rtDW.Memory_PreviousInput[0] = cosf(angle);
-        self->rtDW.Memory_PreviousInput[1] = sinf(angle);
-    }
+	const float turn_rad = 2.0f * UZ_PIf;
+	float angle_rad = self->rtDW.Delay1_DSTATE;
+	if (((angle_rad < 0.0f) || (angle_rad >= turn_rad)) && isfinite(angle_rad)) {
+		angle_rad = fmodf(angle_rad, turn_rad);
+		if (angle_rad < 0.0f) {
+			angle_rad += turn_rad;
+		}
+		if (angle_rad >= turn_rad) { // Adding a turn to a tiny negative remainder can round up.
+			angle_rad = 0.0f;
+		}
+		self->rtDW.Delay1_DSTATE = angle_rad;
+		self->rtDW.Memory_PreviousInput[0] = cosf(angle_rad);
+		self->rtDW.Memory_PreviousInput[1] = sinf(angle_rad);
+	}
 }
 
 float uz_pos_to_speed_pll_get_omega_mech_si(uz_pos_to_speed_pll_t* self) {

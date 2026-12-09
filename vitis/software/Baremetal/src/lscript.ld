@@ -29,8 +29,10 @@ MEMORY
    psu_r5_0_atcm_MEM_0 : ORIGIN = 0x0, LENGTH = 0x10000
    psu_r5_0_btcm_MEM_0 : ORIGIN = 0x20000, LENGTH = 0x10000
    /* Linux must reserve the full 128 MiB range 0x40000000..0x47FFFFFF.
-      The linker uses 0x40000000..0x47FEFFFF and leaves the top 64 KiB as guard. */
-   psu_r5_ddr_0_MEM_0 : ORIGIN = 0x40000000, LENGTH = 0x07FF0000
+      The linker uses 0x40000000..0x45FFFFFF. The top 32 MiB, 0x46000000..0x47FFFFFF, are the data area of
+      the block transfer from the host (UZ_BLOCK_TRANSFER_DATA_ADDRESS in shared/uz_block_transfer_shared.h),
+      which the A53 writes and the R5 reads. */
+   psu_r5_ddr_0_MEM_0 : ORIGIN = 0x40000000, LENGTH = 0x06000000
 }
 
 /* Specify the default entry point to the program */

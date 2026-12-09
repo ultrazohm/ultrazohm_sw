@@ -19,6 +19,9 @@ import contextlib
 import json
 import math
 import time
+# Host time for the progress log; `time` itself is replaced by a simulated clock in tests and
+# on the fast simulator.
+from time import perf_counter as wall_clock
 
 import numpy as np
 
@@ -45,6 +48,10 @@ SPEED_TIMEOUT_S = 15.0
 # steps instead.
 SPEED_RAMP_STEP_RPM = 50.0
 SPEED_RAMP_STEP_S = 0.05
+# Free shaft without catching: the host starts an episode when the shaft is this far below the
+# soft speed limit of the firmware, and waits this long for friction to get it there.
+FREE_SHAFT_START_FRACTION = 0.9
+FREE_SHAFT_COAST_TIMEOUT_S = 60.0
 START_TIMEOUT_S = 2.0
 # Enable System and Enable Control are one-shot requests that the platform state machine
 # discards in the step that enters idle or running (uz_platform_state_machine.c: idle_entry
@@ -57,10 +64,13 @@ START_RETRIES = 5
 EPISODE_MARGIN_S = 10.0
 MANUAL_ARM_TIMEOUT_S = 3600.0
 READ_CHUNK = 10_000
+# Frames of a running episode that are joined into one block (see Bench.run_episode).
+FRAMES_PER_BLOCK = 256
 # javascope.h of this branch: buttons 1..4 toggle the inverter enables (with status
 # feedback), 9 and 10 select the RL control modes (accepted in idle only).
-# enum uz_actor_pmsm_replay_exploration: 0 Gaussian, 1..3 melody in the low, middle, high octave.
-EXPLORATION = {"gaussian": 0, "melody": 2}
+# enum uz_actor_pmsm_replay_exploration: 0 Gaussian, 1..3 melody in the low, middle, high octave,
+# 4 + n song n of the firmware catalog (--song).
+EXPLORATION = {"gaussian": 0, "melody": 2, "song": 4}
 MELODY_OCTAVE = {"low": 1, "middle": 2, "high": 3}  # --melody-octave of training episodes
 MELODY_OCTAVES = (1, 2, 3)  # one per warm-up episode, in turn
 BEST_DIRECTORY = "best"  # networks of the best evaluated actor of a sweep training
@@ -188,7 +198,7 @@ class Bench:
             self.match_prime_mover_reference()
             self.enable_inverter(BUTTON_M1_ENABLE)
 
-    def arm(self):
+    def arm(self, prime_mover=True):
         """Bring the platform into control state in the RL control mode of this plant.
 
         After a trip the platform is idle with all inverters tristated and disabled. The
@@ -210,7 +220,10 @@ class Bench:
             self.wait_for(lambda r: int(r[PLANT]) == self.plant, "the RL control mode")
         self.enable_system()
         if self.plant == pmsm.PLANT_REAL:
-            self.enable_inverter(BUTTON_M1_ENABLE)
+            # prime_mover=False: M1 stays off, the shaft is free (free-shaft training without
+            # catching the shaft).
+            if prime_mover:
+                self.enable_inverter(BUTTON_M1_ENABLE)
             self.enable_inverter(BUTTON_M2_ENABLE)
         self.enable_control()
 
@@ -277,41 +290,82 @@ class Bench:
         return data, stop
 
     def run_episode(self, mode):
-        """Start one episode; return its logged rows (sample > 0) and their recording range."""
+        """Start one episode; return its logged rows (sample > 0) and their recording range.
+        self.on_start, if set, is called once right after the start command."""
         import polars as pl
 
         start = position = self.uz.data_info(recording=self.number)["stop"]
         self.uz.set_variable("PMSM-Run", mode)
-        frames = []
+        self.started_at = wall_clock()
+        on_start, self.on_start = getattr(self, "on_start", None), None
+        if on_start is not None:
+            on_start()
+        # The reads keep up with the board and bring 15 to 30 rows each, so an episode is
+        # thousands of small frames. Joining them all at its end took 0.2 to 0.3 s of the pause
+        # between two episodes; they are joined in blocks while the episode runs instead.
+        frames, blocks, started = [], [], False
         begin_deadline = time.monotonic() + START_TIMEOUT_S
         end_deadline = (time.monotonic() + pmsm.episode_steps(mode) / SAMPLE_RATE_HZ
                         + EPISODE_MARGIN_S)
         while True:
             self.require_recording()
+            read_started = wall_clock()
             data, position = self.read_new(position)
             if data is not None:
+                # For the progress log: how long the read took that found the end of the
+                # episode, and how many rows it brought. The host learns of the end that much
+                # after the board has reached it.
+                self.last_read = (wall_clock() - read_started, data.height)
                 active = data.filter(pl.col(SAMPLE) > 0)
                 if active.height > 0:
                     frames.append(active)
+                    started = True
                     # The last sample of an episode carries the state it ended in.
                     if int(active[STATE][-1]) != pmsm.STATE_RUN:
-                        return pl.concat(frames), {"recording": self.handle, "start": start,
-                                                   "stop": position}
+                        join_started = wall_clock()
+                        rows = pl.concat(blocks + frames)
+                        self.join_seconds = wall_clock() - join_started
+                        return rows, {"recording": self.handle, "start": start,
+                                      "stop": position}
+                    if len(frames) >= FRAMES_PER_BLOCK:
+                        blocks.append(pl.concat(frames))
+                        frames = []
             else:
                 time.sleep(0.02)
-            if not frames and time.monotonic() >= begin_deadline:
+            if not started and time.monotonic() >= begin_deadline:
                 raise StartRejected(int(self.latest()[REJECT]))
             if time.monotonic() >= end_deadline:
                 raise BenchError("Episode did not end; aborting it")
 
-    def collect(self, mode, speed_rpm, free_shaft=False):
+    def wait_free_shaft(self):
+        """Wait until the free shaft is slow enough for the firmware to start an episode. It
+        coasts with friction alone, e.g. after an episode that ended at its speed limit."""
+        limit = FREE_SHAFT_START_FRACTION * pmsm.FREE_SHAFT_SOFT_SPEED_RPM
+        self.wait_for(lambda row: abs(float(row[SPEED])) <= limit,
+                      f"the free shaft to coast below {limit:.0f} rpm", FREE_SHAFT_COAST_TIMEOUT_S)
+
+    def collect(self, mode, speed_rpm, free_shaft=False, catch=True):
         """Arm, settle the speed and run one episode. A start refused because the speed
         left its tolerance in that instant is repeated.
 
         free_shaft: the prime mover brings the shaft to standstill and is then disabled
-        (tristated) for the episode, so that only the DUT and friction act on the shaft."""
+        (tristated) for the episode, so that only the DUT and friction act on the shaft.
+        free_shaft with catch=False: the prime mover is not used at all. The episode starts
+        with the speed that the shaft has, once that is below the soft speed limit of the
+        firmware."""
         if free_shaft:
             speed_rpm = 0.0
+        if free_shaft and not catch:
+            for _ in range(START_RETRIES):
+                self.arm(prime_mover=False)
+                self.disable_inverter(BUTTON_M1_ENABLE)
+                self.wait_free_shaft()
+                try:
+                    return self.run_episode(mode)
+                except StartRejected as rejected:
+                    if rejected.reason != pmsm.REJECT_SPEED:
+                        raise
+            raise BenchError("The free shaft did not stay below its speed limit for a start")
         for _ in range(START_RETRIES):
             if free_shaft:
                 # After a trip the shaft coasts with the reference still at standstill.
@@ -342,15 +396,53 @@ class Trainer:
         self.rng = rng
         self.failed_in_a_row = 0
         self.reference_limit = pmsm.REFERENCE_LIMIT_A
+        # --async-training: the updates that run while an episode is recorded.
+        self.background = None
+        self.background_rng = None
+        # Host seconds of the steps between two episodes, written to the progress log.
+        self.timing = {}
+
+    def block_transfer(self):
+        """Connection to the block transfer port of the board, opened at first use."""
+        import block_transfer
+
+        if getattr(self, "_block_transfer", None) is None:
+            self._block_transfer = block_transfer.BlockTransfer(
+                block_transfer.host_of(self.args.device))
+        return self._block_transfer
 
     def upload(self, policy=None):
-        """Works in idle and in control state, so the prime mover keeps turning."""
+        """Works in idle and in control state, so the prime mover keeps turning.
+
+        --weight-upload block sends all parameters as one block (block_transfer.py) instead
+        of one value per command through the send fields."""
         from pt1_learner import parameters
         from update_parameters_prototype import uz_nn_update_weights
 
         policy = self.learner.policy if policy is None else policy
+        if getattr(self.args, "weight_upload", "fields") == "block":
+            import block_transfer
+
+            payload = block_transfer.parameters_payload(parameters(policy), self.info)
+            self.block_transfer().send(block_transfer.TARGET_ACTOR[self.info["target"]], payload)
+            return
         uz_nn_update_weights(self.bench.uz, parameters(policy), self.info,
                              command_interval=0.0002, assign_feedback=False)
+
+    def load_song_file(self):
+        """--song-file: convert the audio file and load it into the board as the song of the
+        exploration signal. The platform has to be idle or between two episodes."""
+        import block_transfer
+
+        path = self.args.song_file
+        pcm = block_transfer.load_song(path)
+        payload = block_transfer.song_payload(pcm)
+        # About 4 MB/s measured on the bench.
+        print(f"Loading {path.name} into the board: {len(payload) / 1e6:.1f} MB, about "
+              f"{max(len(payload) / 4e6, 1):.0f} s ...", flush=True)
+        seconds = self.block_transfer().send(block_transfer.TARGET_SONG, payload)
+        print(f"Loaded {path.name}: {pcm.shape[0] / SAMPLE_RATE_HZ:.1f} s of song in "
+              f"{seconds:.2f} s", flush=True)
 
     def prepare(self, policy=None, exploration=None, upload=True):
         """Upload the policy (default: the learner's) and set the exploration signal (default:
@@ -360,20 +452,40 @@ class Trainer:
             exploration = EXPLORATION[self.args.exploration]
             if self.args.exploration == "melody":
                 exploration = MELODY_OCTAVE[getattr(self.args, "melody_octave", "middle")]
+            if self.args.exploration == "song":
+                if getattr(self.args, "song_file", None) is not None:
+                    import block_transfer
+
+                    exploration = block_transfer.EXPLORE_LOADED_SONG
+                else:
+                    exploration += self.args.song_index
         if upload:
             self.upload(policy)
         self.bench.uz.set_variable("DDPG-Noise", self.learner.noise_sigma)
         self.bench.uz.set_variable("RL-Ref-Limit", self.reference_limit)
         self.bench.uz.set_variable("RL-Explore", exploration)
         self.bench.uz.set_variable("RL-Int-Gain", getattr(self.args, "integrator_gain", 1.0))
+        if self.args.exploration == "song":
+            self.bench.uz.set_variable("RL-Song-Time", self.args.episode_seconds)
         time.sleep(0.1)
 
     def collect(self, mode, speed_rpm):
         """One validated episode and its recording range. With --free-shaft the training
         episodes run without prime mover; evaluation episodes always run with it."""
         free_shaft = getattr(self.args, "free_shaft", False) and pmsm.is_training(mode)
-        data, segment = self.bench.collect(mode, speed_rpm, free_shaft=free_shaft)
+        before = wall_clock()
+        data, segment = self.bench.collect(mode, speed_rpm, free_shaft=free_shaft,
+                                           catch=getattr(self.args, "catch_to_standstill", True))
+        after = wall_clock()
+        # Host time of the steps around an episode, for the progress log: from the call to
+        # the start command (arming, speed, waiting), and the check of the recording.
+        self.timing["start"] = getattr(self.bench, "started_at", after) - before
+        last_read = getattr(self.bench, "last_read", None)
+        if last_read is not None:
+            self.timing["last_read"], self.timing["last_read_rows"] = last_read
+        self.timing["join"] = getattr(self.bench, "join_seconds", 0.0)
         episode = pmsm.validated_episode(data, self.learner.noise_sigma, mode, self.bench.plant)
+        self.timing["check"] = wall_clock() - after
         if episode.state == pmsm.STATE_ABORTED:
             raise BenchError("Episode aborted by the firmware: the platform left control "
                              "state or the DC-link voltage dropped below its minimum")
@@ -398,6 +510,60 @@ class Trainer:
         self.learner.save(self.args.output)
         return {**losses, "gradient_steps": steps}
 
+    def start_training(self, update=True, train_actor=True):
+        """--async-training: start the --gradient-steps host updates in the background, on the
+        replay buffer as it is now, and return at once. The episode that is recorded meanwhile
+        is not part of it: its data is stored after finish_training(), so nothing changes the
+        buffer or the networks while the updates run, and the result does not depend on timing.
+
+        Nothing is started while the buffer is empty or with update=False; finish_training()
+        then returns None and the caller trains as without the option."""
+        import threading
+
+        steps = min(self.args.gradient_steps, len(self.replay)) if update else 0
+        if steps == 0:
+            return
+        if self.background_rng is None:
+            # A generator of its own: the one of the run is used by the main thread.
+            self.background_rng = np.random.default_rng(int(self.rng.integers(1, 2 ** 62)))
+        result = {}
+
+        def run():
+            try:
+                losses = (self.learner.update(self.replay, self.background_rng, steps)
+                          if train_actor else
+                          self.learner.update(self.replay, self.background_rng, steps,
+                                              train_actor=False))
+                result["losses"] = {**losses, "gradient_steps": steps}
+            except BaseException as error:  # noqa: BLE001 - handed to the main thread
+                result["error"] = error
+
+        thread = threading.Thread(target=run, name="host-training", daemon=True)
+        self.background = (thread, result)
+        thread.start()
+
+    def finish_training(self):
+        """Wait for the updates of start_training() and return their losses, or None if none
+        were started. An error of the updates is raised here."""
+        if self.background is None:
+            return None
+        thread, result = self.background
+        self.background = None
+        thread.join()
+        if "error" in result:
+            raise result["error"]
+        self.learner.save(self.args.output)
+        return result["losses"]
+
+    def catch_up(self):
+        """--async-training: updates on all data, before an evaluation. The actor on the board
+        is one episode behind the data otherwise."""
+        self.finish_training()
+        steps = min(self.args.gradient_steps, len(self.replay))
+        if steps > 0:
+            self.learner.update(self.replay, self.rng, steps)
+            self.learner.save(self.args.output)
+
     def count_trips(self, episodes):
         """--max-failed-episodes: tripped episodes without a completed one in between."""
         for episode in episodes:
@@ -417,6 +583,12 @@ class Trainer:
             "episodes": len(episodes),
             "trips": sum(m["tripped"] for m in metrics),
             "terminations": [m["termination"] for m in metrics],
+            # Host time around this episode: prepare (upload and settings before it), start
+            # (arming and speed until the start command), check (of its recording),
+            # wait_training (for background updates), learn (storing and updates after it),
+            # last_read (the read of the recording that found the end of the episode), the
+            # rows it returned, and join (of the frames of the episode into one table).
+            "host_seconds": {name: round(value, 3) for name, value in self.timing.items()},
             "samples": sum(m["samples"] for m in metrics),
             "return": float(np.mean([m["return"] for m in metrics])),
             "transitions": len(self.replay),
@@ -475,7 +647,8 @@ def train_sweep(trainer, passes, check=lambda stage: None, after_pass=lambda lab
     speeds = args.sweep_speeds
     schedule = args.speed_schedule
     zero = args.warmup_controller == "zero"
-    melody = args.exploration == "melody"
+    # A song is handled like the melody; its episodes have the length of --episode-seconds.
+    melody = args.exploration in ("melody", "song")
     plan = [("warm-up", index, 0.0 if zero else float(trainer.rng.choice(speeds)))
             for index in range(1, args.warmup_episodes + 1)]
     for number in range(1, passes + 1):
@@ -488,6 +661,7 @@ def train_sweep(trainer, passes, check=lambda stage: None, after_pass=lambda lab
         plan += [(number, index, speed) for index, speed in enumerate(order, 1)]
     warmup_controller = pmsm.make_zero_controller() if zero else pmsm.make_warmup_controller()
     episodes_trained = 0
+    asynchronous = getattr(args, "async_training", False)
     for done, (stage, index, speed) in enumerate(plan):
         if getattr(args, "free_shaft", False):
             # Every training episode starts at standstill; the DUT sets the speed itself.
@@ -495,7 +669,8 @@ def train_sweep(trainer, passes, check=lambda stage: None, after_pass=lambda lab
         warmup = stage == "warm-up"
         # With the melody every training episode is as long as the song (run mode 5).
         mode = pmsm.SWEEP_WARMUP if melody else pmsm.SWEEP_TRAINING
-        exploration = (MELODY_OCTAVES[(index - 1) % len(MELODY_OCTAVES)] if warmup and melody
+        exploration = (MELODY_OCTAVES[(index - 1) % len(MELODY_OCTAVES)]
+                       if warmup and args.exploration == "melody"
                        else None)
         trainer.learner.noise_sigma = float(np.float32(
             args.noise_sigma * (args.noise_final / args.noise_sigma)
@@ -514,8 +689,25 @@ def train_sweep(trainer, passes, check=lambda stage: None, after_pass=lambda lab
             print(f"{name}, {speed:.0f} rpm, attempt {attempt}, references within "
                   f"{trainer.reference_limit:g} A, noise {trainer.learner.noise_sigma:.3f}: "
                   + ("uploading weights" if updated else "same weights again"), flush=True)
+            mark = wall_clock()
             trainer.prepare(warmup_controller if warmup else None, exploration, upload=updated)
-            episode, segment = trainer.collect(mode, speed)
+            trainer.timing = {"prepare": wall_clock() - mark}
+            train_actor = episodes_trained >= args.critic_only_episodes
+            if asynchronous:
+                # The actor on the board is the one of the last finished updates. The next
+                # updates run while the episode is recorded. They start with the start command
+                # of the episode, not before: the steps until then would share the Python
+                # interpreter with them and take longer.
+                trainer.bench.on_start = (
+                    lambda update=updated, actor=train_actor:
+                    trainer.start_training(update=update, train_actor=actor))
+            try:
+                episode, segment = trainer.collect(mode, speed)
+            finally:
+                trainer.bench.on_start = None
+                mark = wall_clock()
+                background_losses = trainer.finish_training() if asynchronous else None
+                trainer.timing["wait_training"] = wall_clock() - mark
             # --trips-per-update: a tripped episode is stored and repeated with the same actor;
             # the host trains after a completed episode or after that many trips in a row.
             trips_since_update = trips_since_update + 1 if episode.tripped else 0
@@ -525,8 +717,14 @@ def train_sweep(trainer, passes, check=lambda stage: None, after_pass=lambda lab
             # --critic-only-episodes: after the first episodes of a run (tripped or not) only
             # the critic is trained, so that it knows the values of the starting actor before
             # the actor follows its slope.
-            losses = trainer.learn([episode], update=updated,
-                                   train_actor=episodes_trained >= args.critic_only_episodes)
+            mark = wall_clock()
+            if background_losses is None:
+                losses = trainer.learn([episode], update=updated, train_actor=train_actor)
+            else:
+                # The updates of this episode ran during it; its data is for the next ones.
+                trainer.learn([episode], update=False)
+                losses = background_losses
+            trainer.timing["learn"] = wall_clock() - mark
             episodes_trained += 1
             trainer.record({"pass": 0 if warmup else stage, "speed_rpm": speed,
                             "attempt": attempt}, [episode], [segment], losses)
@@ -534,6 +732,8 @@ def train_sweep(trainer, passes, check=lambda stage: None, after_pass=lambda lab
             completed = episode.complete
         full_range = trainer.reference_limit >= pmsm.REFERENCE_LIMIT_A
         if not warmup and index == len(schedule or speeds) and (full_range or stage == passes):
+            if asynchronous:
+                trainer.catch_up()
             after_pass(f"pass {stage}")
 
 def evaluate(trainer):
@@ -645,7 +845,7 @@ def planned_transitions(args):
     if args.mode == "short":
         planned = args.rounds * SHORT_EPISODES_PER_ROUND * pmsm.STEPS_PER_EPISODE
     else:
-        melody = args.exploration == "melody"
+        melody = args.exploration in ("melody", "song")
         steps = pmsm.episode_steps(pmsm.SWEEP_WARMUP if melody else pmsm.SWEEP_TRAINING)
         per_pass = len(args.speed_schedule or args.sweep_speeds)
         planned = (args.warmup_episodes + args.passes * per_pass) * steps
@@ -701,14 +901,17 @@ def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
     --evaluate-only skips the training. viewer and viewer_process are None for CLI-only runs.
     """
     import torch
-    from learners import LEARNERS
+    from learners import learner_class
     from pt1_learner import layer_shapes
     from train_pt1_live import configure_viewer, continuous_recording, require_viewer
     from update_parameters_prototype import FEEDBACK, feedback_slots, network_info
 
     torch.set_num_threads(1)
     torch.manual_seed(args.seed)
-    learner = LEARNERS[args.algorithm](args)
+    # Song episodes have the length the host sets with RL-Song-Time.
+    pmsm.SONG_EPISODE_STEPS = (round(args.episode_seconds * SAMPLE_RATE_HZ)
+                               if getattr(args, "exploration", None) == "song" else None)
+    learner = learner_class(args.algorithm, getattr(args, "backend", "torch"))(args)
     if args.replay_size is None:
         args.replay_size = planned_transitions(args)
         print(f"Replay buffer: {args.replay_size:,} transitions hold the whole training "
@@ -752,6 +955,8 @@ def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
         best = None
         try:
             uz.set_variable("RL-Seed", args.seed)
+            if getattr(args, "song_file", None) is not None and not args.evaluate_only:
+                trainer.load_song_file()
             if args.evaluate_only:
                 # The run directory is a complete checkpoint of what was evaluated.
                 learner.save(args.output)
@@ -779,3 +984,5 @@ def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
             # so that a lost connection does not hide the error that ended the run.
             with contextlib.suppress(Exception):
                 uz.set_variable("m1_n_ref", 0.0)
+            if getattr(trainer, "_block_transfer", None) is not None:
+                trainer._block_transfer.close()

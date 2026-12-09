@@ -10,6 +10,8 @@
 #include "uz_actor_pt1_replay.h"
 #include "pmsm_ddpg/pmsm_ddpg_config.h"
 #include "../../uz_inclined_sine_jerk_free/uz_inclined_sine_jerk_free.h"
+#include "../../uz_music_player/uz_music_player.h"
+#include "../../uz_music_player/uz_music_song_catalog.h"
 #include "../../uz_HAL.h"
 #include "../../uz_math_constants.h"
 #include <math.h>
@@ -46,6 +48,10 @@ struct uz_actor_pmsm_replay_t {
 	float reference_limit_A;
 	enum uz_actor_pmsm_replay_exploration exploration;
 	float melody_phase_rad;
+	struct uz_music_player song_player;
+	bool song_selected;
+	uint32_t song_index;
+	uint32_t song_episode_steps;
 	uint32_t random_state;
 };
 
@@ -75,6 +81,10 @@ static struct uz_actor_pmsm_replay_t sequencer = {
         .reference_limit_A = UZ_ACTOR_PMSM_REFERENCE_LIMIT_A,
         .exploration = UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN,
         .melody_phase_rad = 0.0f,
+        .song_player = {.is_ready = false, .song = NULL, .position = 0U},
+        .song_selected = false,
+        .song_index = 0U,
+        .song_episode_steps = (uint32_t)(UZ_ACTOR_PMSM_SONG_EPISODE_DEFAULT_S * PMSM_DDPG_CONTROL_FREQUENCY_HZ),
         /* Deterministic xorshift32 stream (seed 1 at boot), kept across episodes. */
         .random_state = 1U,
 };
@@ -232,15 +242,18 @@ static void uz_actor_pmsm_replay_limit_free_shaft_reference(float speed_rpm, boo
 
 /* The DUT is released against a spinning prime mover: the inverter has to be enabled, the speed
  * has to be the commanded one, the DUT current-free and the DC link up before the first command.
- * Without prime mover the shaft is free: only training episodes start, and from standstill. */
+ * Without prime mover the shaft is free: only training episodes start, at any speed up to the soft
+ * speed limit of the free shaft. The host decides whether it stops the shaft before (standstill) or
+ * starts with the speed that the shaft has left from the episode before. */
 static enum uz_actor_pmsm_replay_reject uz_actor_pmsm_replay_check_real_plant(const struct uz_actor_pmsm_replay_inputs *inputs,
                                                                                enum uz_actor_pmsm_replay_mode requested) {
 	enum uz_actor_pmsm_replay_reject result = UZ_PMSM_REPLAY_REJECT_NONE;
 	const bool free_shaft = uz_actor_pmsm_replay_is_free_shaft(inputs);
 	const bool evaluation = (requested == UZ_PMSM_REPLAY_EVALUATION) || (requested == UZ_PMSM_REPLAY_SWEEP_EVALUATION);
-	const float start_speed_rpm = free_shaft ? 0.0f : inputs->speed_reference_rpm;
-	const bool speed_settled = uz_actor_pmsm_replay_is_within(inputs->speed_rpm - start_speed_rpm,
-	                                                          UZ_ACTOR_PMSM_SPEED_TOLERANCE_RPM);
+	const bool speed_settled =
+	        free_shaft ? uz_actor_pmsm_replay_is_within(inputs->speed_rpm, UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM)
+	                   : uz_actor_pmsm_replay_is_within(inputs->speed_rpm - inputs->speed_reference_rpm,
+	                                                    UZ_ACTOR_PMSM_SPEED_TOLERANCE_RPM);
 	const bool current_free = uz_actor_pmsm_replay_is_within(inputs->current_abc_A[0], UZ_ACTOR_PMSM_START_CURRENT_LIMIT_A) &&
 	                          uz_actor_pmsm_replay_is_within(inputs->current_abc_A[1], UZ_ACTOR_PMSM_START_CURRENT_LIMIT_A) &&
 	                          uz_actor_pmsm_replay_is_within(inputs->current_abc_A[2], UZ_ACTOR_PMSM_START_CURRENT_LIMIT_A);
@@ -289,7 +302,8 @@ static void uz_actor_pmsm_replay_begin_episode(const struct uz_actor_pmsm_replay
 	sequencer.plant = inputs->plant;
 	sequencer.episode_steps = sweep ? UZ_ACTOR_PMSM_SWEEP_STEPS : UZ_ACTOR_PMSM_STEPS_PER_EPISODE;
 	if (warmup) {
-		sequencer.episode_steps = UZ_ACTOR_PMSM_MELODY_STEPS;
+		const bool song = (sequencer.exploration == UZ_PMSM_REPLAY_EXPLORE_SONG);
+		sequencer.episode_steps = song ? sequencer.song_episode_steps : UZ_ACTOR_PMSM_MELODY_STEPS;
 	}
 	sequencer.setpoint_steps = sweep ? UZ_ACTOR_PMSM_SWEEP_SETPOINT_STEPS : UZ_ACTOR_PMSM_SETPOINT_STEPS;
 	sequencer.episode_step = 0U;
@@ -428,7 +442,12 @@ static bool uz_actor_pmsm_replay_sample_actor(const float measured_A[2], float s
 	                                                        .speed_rpm = speed_rpm};
 	if (explore) {
 		float noise[2] = {0.0f, 0.0f};
-		if (sequencer.exploration != UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN) {
+		if (sequencer.exploration == UZ_PMSM_REPLAY_EXPLORE_SONG) {
+			/* The song as voltage vector: its channels on the d and q axis. */
+			const struct uz_music_player_frame frame = uz_music_player_step(&sequencer.song_player);
+			noise[0] = sequencer.noise_sigma * frame.direct;
+			noise[1] = sequencer.noise_sigma * frame.quadrature;
+		} else if (sequencer.exploration != UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN) {
 			uz_actor_pmsm_replay_melody(noise);
 		} else {
 			noise[0] = sequencer.noise_sigma * uz_actor_pmsm_replay_random_normal();
@@ -638,6 +657,15 @@ void uz_actor_pmsm_replay_set_integral_gain(float gain) {
 	}
 }
 
+void uz_actor_pmsm_replay_release_song(uint32_t index) {
+	if ((sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) && sequencer.song_selected && (sequencer.song_index == index)) {
+		sequencer.song_selected = false;
+		if (sequencer.exploration == UZ_PMSM_REPLAY_EXPLORE_SONG) {
+			sequencer.exploration = UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN;
+		}
+	}
+}
+
 #if UZ_PT1_TRAINING == 1U
 void uz_actor_pmsm_replay_set_noise_sigma(float sigma) {
 	if ((sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) && (isfinite(sigma) != 0) && (sigma >= 0.0f) && (sigma <= 1.0f)) {
@@ -646,9 +674,29 @@ void uz_actor_pmsm_replay_set_noise_sigma(float sigma) {
 }
 
 void uz_actor_pmsm_replay_set_exploration(float exploration) {
-	if ((sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) && uz_actor_pmsm_replay_is_integer_in_range(exploration, 0.0f, 3.0f)) {
-		const uint32_t selector = (uint32_t)exploration;
-		if (selector == (uint32_t)UZ_PMSM_REPLAY_EXPLORE_MELODY_LOW) {
+	const uint32_t songs = uz_music_song_catalog_count();
+	const float last = (float)UZ_PMSM_REPLAY_EXPLORE_MELODY_HIGH + (float)songs;
+	float requested = exploration;
+	if (uz_actor_pmsm_replay_is_integer_in_range(exploration, (float)UZ_PMSM_REPLAY_EXPLORE_LOADED_SONG,
+	                                             (float)UZ_PMSM_REPLAY_EXPLORE_LOADED_SONG)) {
+		/* The song that was loaded at runtime is the last one of the catalog, after those of the firmware.
+		 * Without one, the value stays outside of the valid range and is ignored. */
+		if (songs > uz_music_song_catalog_firmware_count()) {
+			requested = last;
+		}
+	}
+	if ((sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) && uz_actor_pmsm_replay_is_integer_in_range(requested, 0.0f, last)) {
+		const uint32_t selector = (uint32_t)requested;
+		if (selector >= (uint32_t)UZ_PMSM_REPLAY_EXPLORE_SONG) {
+			const uint32_t index = selector - (uint32_t)UZ_PMSM_REPLAY_EXPLORE_SONG;
+			if ((!sequencer.song_selected) || (index != sequencer.song_index)) {
+				/* Another song starts at its beginning; the selected one goes on. */
+				uz_music_player_init(&sequencer.song_player, uz_music_song_catalog_get(index));
+				sequencer.song_selected = true;
+				sequencer.song_index = index;
+			}
+			sequencer.exploration = UZ_PMSM_REPLAY_EXPLORE_SONG;
+		} else if (selector == (uint32_t)UZ_PMSM_REPLAY_EXPLORE_MELODY_LOW) {
 			sequencer.exploration = UZ_PMSM_REPLAY_EXPLORE_MELODY_LOW;
 		} else if (selector == (uint32_t)UZ_PMSM_REPLAY_EXPLORE_MELODY) {
 			sequencer.exploration = UZ_PMSM_REPLAY_EXPLORE_MELODY;
@@ -657,6 +705,13 @@ void uz_actor_pmsm_replay_set_exploration(float exploration) {
 		} else {
 			sequencer.exploration = UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN;
 		}
+	}
+}
+
+void uz_actor_pmsm_replay_set_song_episode_time(float seconds) {
+	if ((sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) && (isfinite(seconds) != 0) && (seconds >= UZ_ACTOR_PMSM_SONG_EPISODE_MIN_S) &&
+	    (seconds <= UZ_ACTOR_PMSM_SONG_EPISODE_MAX_S)) {
+		sequencer.song_episode_steps = (uint32_t)((seconds * PMSM_DDPG_CONTROL_FREQUENCY_HZ) + 0.5f);
 	}
 }
 

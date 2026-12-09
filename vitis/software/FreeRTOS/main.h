@@ -40,6 +40,13 @@ extern "C" {
 #define THREAD_PRIO_MAIN                    THREAD_PRIO_DEFAULT
 #define THREAD_PRIO_NETWORK_BRINGUP         THREAD_PRIO_DEFAULT
 #define THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER THREAD_PRIO_DEFAULT
+// The JavaScope stream task does not block while a client is connected and it has little to send: it
+// loops and yields. A yield only lets tasks of the same priority run, so a task below it gets the CPU
+// just in the moments in which the send buffer of the stream is full. The block transfer and the lwIP
+// thread that handles its packets therefore run at the priority of the stream and take turns with it.
+// Measured before this: 0.33 MB/s with a JavaScope client connected, 4.25 MB/s without one.
+#define THREAD_PRIO_BLOCK_TRANSFER          THREAD_PRIO_JAVASCOPE_STREAM
+#define THREAD_PRIO_LWIP_WITH_BLOCK_TRANSFER THREAD_PRIO_JAVASCOPE_STREAM
 #define THREAD_PRIO_JAVASCOPE_STREAM         3U
 #define THREAD_PRIO_XEMACIF_INPUT           3U
 
@@ -88,6 +95,7 @@ typedef struct		// One JavaScope TCP frame: status, batched slow data, JS_CHANNE
 int main_thread();
 void print_javascope_app_header(ip_addr_t *ip);
 void javascope_socket_manager_thread(void *p);
+void block_transfer_thread(void *p);
 void lwip_init();
 
 

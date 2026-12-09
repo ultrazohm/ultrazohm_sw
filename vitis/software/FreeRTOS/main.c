@@ -274,6 +274,9 @@ void network_bringup_thread(void *p)
     sys_thread_new("js_socket_manager", javascope_socket_manager_thread, 0,
 			THREAD_STACKSIZE,
 			THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
+    sys_thread_new("block_transfer", block_transfer_thread, 0,
+			THREAD_STACKSIZE,
+			THREAD_PRIO_BLOCK_TRANSFER);
 #endif
 
     // Periodic loop for DHCP timers and heartbeat LEDs.
@@ -442,6 +445,9 @@ int main_thread()
 	sys_thread_new("js_socket_manager", javascope_socket_manager_thread, 0,
 			THREAD_STACKSIZE,
 			THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
+	sys_thread_new("block_transfer", block_transfer_thread, 0,
+			THREAD_STACKSIZE,
+			THREAD_PRIO_BLOCK_TRANSFER);
 #endif
 
 	/* I2C LED mirroring thread is currently disabled since it runs into assert on Carrierboards Rev>=04

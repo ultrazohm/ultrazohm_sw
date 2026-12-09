@@ -48,3 +48,9 @@ __pycache__/
 
 # Logs
 *.log
+
+# Songs of the music player: audio sources, their manifest and the generated PCM data.
+/applications/pt1/music/audio/
+/audio/
+/applications/pt1/music/songs.json
+/vitis/software/Baremetal/src/uz/uz_music_player/uz_music_song_data*

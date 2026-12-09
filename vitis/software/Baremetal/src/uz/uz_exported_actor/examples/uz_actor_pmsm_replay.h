@@ -37,6 +37,11 @@
 #define UZ_ACTOR_PMSM_MELODY_EIGHTH_STEPS 2000U  /**< Control steps of an eighth note: 0.2 s at 10 kHz, 150 quarter notes per minute */
 #define UZ_ACTOR_PMSM_MELODY_PAUSE_STEPS 300U    /**< Silent end of every note, separates repeated notes */
 #define UZ_ACTOR_PMSM_MELODY_STEPS (UZ_ACTOR_PMSM_MELODY_EIGHTHS * UZ_ACTOR_PMSM_MELODY_EIGHTH_STEPS) /**< Warm-up episode: the melody once */
+/* Song as exploration signal: an episode of run mode 5 has a length set by the host, and the song goes on
+ * where the previous episode ended. */
+#define UZ_ACTOR_PMSM_SONG_EPISODE_DEFAULT_S 30.0f /**< Length of a song episode after boot */
+#define UZ_ACTOR_PMSM_SONG_EPISODE_MIN_S 1.0f      /**< Shortest song episode */
+#define UZ_ACTOR_PMSM_SONG_EPISODE_MAX_S 600.0f    /**< Longest song episode */
 #define UZ_ACTOR_PMSM_EVALUATION_SETPOINTS 22U   /**< Entries of the evaluation setpoint table */
 
 #define UZ_ACTOR_PMSM_REFERENCE_LIMIT_A 2.0f /**< Largest range of the references: uniform in +/- this value on each axis */
@@ -51,12 +56,14 @@
 #define UZ_ACTOR_PMSM_START_CURRENT_LIMIT_A 0.5f /**< Real plant: largest phase current at the start */
 /* Free shaft (real plant with the prime mover disabled): the torque of the DUT sets the speed. Above the soft
  * limit a q reference that accelerates the shaft further is mirrored, above the limit the episode ends. Both
- * stay below the safe operating region of the bench (1500 rpm, deskbench_control.c). A reference that is drawn
+ * stay below the safe operating region of the bench (1500 rpm, deskbench_control.c). They are set by the DC link:
+ * a braking DUT charges it, and on the bench (about 6.5 mF, nothing absorbs the energy) a brake that starts
+ * above about 850 rpm reaches the DC-link limit. A reference that is drawn
  * above the soft limit is mirrored at once; one that is already applied moves to its mirror image along the
  * inclined sine (uz_inclined_sine_jerk_free), without a step. */
-#define UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM 1000.0f /**< Free shaft: speed from which the q reference only brakes */
+#define UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM 600.0f  /**< Free shaft: speed from which the q reference only brakes */
 #define UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS 500U      /**< Free shaft: control steps of the transition to the mirrored q reference (0.05 s) */
-#define UZ_ACTOR_PMSM_FREE_SHAFT_SPEED_LIMIT_RPM 1300.0f /**< Free shaft: speed that ends the episode */
+#define UZ_ACTOR_PMSM_FREE_SHAFT_SPEED_LIMIT_RPM 800.0f /**< Free shaft: speed that ends the episode */
 #define UZ_ACTOR_PMSM_MIN_DC_VOLTAGE_V 40.0f     /**< Real plant: no start and no command below this DC-link voltage */
 /* A braking DUT feeds the DC link. With the prime mover the energy circulates; on a free shaft it charges the
  * DC link. The limit stays below the safe operating region of the bench (52 V, deskbench_control.c). */
@@ -83,7 +90,7 @@ enum uz_actor_pmsm_replay_mode {
 	UZ_PMSM_REPLAY_EVALUATION = 2,      /**< Short episode without noise on two consecutive table setpoints */
 	UZ_PMSM_REPLAY_SWEEP_TRAINING = 3,  /**< 100 random references of 0.1 s each, exploration noise */
 	UZ_PMSM_REPLAY_SWEEP_EVALUATION = 4, /**< 100 table setpoints (the table repeats) of 0.1 s each without noise */
-	UZ_PMSM_REPLAY_SWEEP_WARMUP = 5     /**< As sweep training, but UZ_ACTOR_PMSM_MELODY_STEPS long: the exploration melody once */
+	UZ_PMSM_REPLAY_SWEEP_WARMUP = 5     /**< As sweep training, but as long as the exploration melody (UZ_ACTOR_PMSM_MELODY_STEPS) or, with a song, as set with uz_actor_pmsm_replay_set_song_episode_time */
 };
 
 /**
@@ -93,7 +100,9 @@ enum uz_actor_pmsm_replay_exploration {
 	UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN = 0,    /**< Independent Gaussian noise on both axes in every step */
 	UZ_PMSM_REPLAY_EXPLORE_MELODY_LOW = 1,  /**< Rotating voltage vector that plays Jingle Bells, G2 to A3 */
 	UZ_PMSM_REPLAY_EXPLORE_MELODY = 2,      /**< The same one octave higher, G3 to A4 */
-	UZ_PMSM_REPLAY_EXPLORE_MELODY_HIGH = 3  /**< The same two octaves higher, G4 to A5 */
+	UZ_PMSM_REPLAY_EXPLORE_MELODY_HIGH = 3, /**< The same two octaves higher, G4 to A5 */
+	UZ_PMSM_REPLAY_EXPLORE_SONG = 4,        /**< Song of uz_music_song_catalog as voltage vector; RL-Explore is 4 + index of the song */
+	UZ_PMSM_REPLAY_EXPLORE_LOADED_SONG = 1000 /**< RL-Explore value for the song that was loaded at runtime, whatever its index is */
 };
 
 /**
@@ -125,7 +134,7 @@ enum uz_actor_pmsm_replay_reject {
 	UZ_PMSM_REPLAY_REJECT_BUSY = 2,        /**< An episode is running */
 	UZ_PMSM_REPLAY_REJECT_NOT_ENABLED = 3, /**< Platform not in control state, no RL control mode, DUT inverter disabled, or evaluation without prime mover */
 	UZ_PMSM_REPLAY_REJECT_PARAMETERS = 4,  /**< Upload active or no complete actor upload yet */
-	UZ_PMSM_REPLAY_REJECT_SPEED = 5,       /**< Speed reference not finite or speed not settled */
+	UZ_PMSM_REPLAY_REJECT_SPEED = 5,       /**< Speed reference not finite, speed not settled, or free shaft above its soft speed limit */
 	UZ_PMSM_REPLAY_REJECT_CURRENT = 6,     /**< DUT currents not near zero */
 	UZ_PMSM_REPLAY_REJECT_DC_VOLTAGE = 7   /**< DC-link voltage too low */
 };
@@ -148,7 +157,7 @@ struct uz_actor_pmsm_replay_inputs {
 	enum uz_actor_pmsm_replay_plant plant; /**< Plant selected by the control mode */
 	bool control_state;                    /**< Platform is in control state */
 	bool inverter_enabled;                 /**< Real plant: gate-driver enable of the DUT inverter */
-	bool prime_mover_enabled;              /**< Real plant: the prime mover holds the speed; false is a free shaft (training episodes from standstill only) */
+	bool prime_mover_enabled;              /**< Real plant: the prime mover holds the speed; false is a free shaft (training episodes only, start below UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM) */
 	float speed_reference_rpm;             /**< Speed the DUT is to have in rpm; mean speed of the software model */
 	float current_dq_A[2];                 /**< Measured DUT currents in the dq-frame in A */
 	float current_abc_A[3];                /**< Measured DUT phase currents in A */
@@ -242,6 +251,16 @@ void uz_actor_pmsm_replay_set_seed(float seed);
  */
 void uz_actor_pmsm_replay_set_integral_gain(float gain);
 
+/**
+ * @brief Stops using a song of the catalog, because it is about to be replaced.
+ *
+ * If this song is the selected exploration signal, the selection falls back to Gaussian noise and the host has
+ * to select the song again. Call it only while no episode runs.
+ *
+ * @param index Index of the song in uz_music_song_catalog.
+ */
+void uz_actor_pmsm_replay_release_song(uint32_t index);
+
 #if UZ_PT1_TRAINING == 1U
 /**
  * @brief Sets the standard deviation of the Gaussian action noise of training episodes.
@@ -269,11 +288,26 @@ void uz_actor_pmsm_replay_set_reference_limit(float limit_A);
  * Gaussian noise after boot. The melody adds a voltage vector of the amplitude noise sigma that rotates in the
  * dq frame with the frequency of the current note. It starts with every episode: a sweep training episode plays
  * its first 10 s, a warm-up episode all of it.
- * Ignored while an episode runs and for values that are not an enum uz_actor_pmsm_replay_exploration.
+ * A value of 4 + n selects song n of uz_music_song_catalog: its two channels, scaled with the noise sigma, are
+ * added to the d and q voltage. The song goes on where the last episode stopped and starts again after its end;
+ * selecting another song starts that one at its beginning. The value 1000 selects the song that the host
+ * loaded at runtime (the last song of the catalog); it is ignored while no song is loaded.
+ * Ignored while an episode runs and for values that are neither an enum uz_actor_pmsm_replay_exploration nor a
+ * song of the catalog.
  *
  * @param exploration Selector as received from the host.
  */
 void uz_actor_pmsm_replay_set_exploration(float exploration);
+
+/**
+ * @brief Sets the length of training episodes of run mode 5 that explore with a song.
+ *
+ * UZ_ACTOR_PMSM_SONG_EPISODE_DEFAULT_S after boot. Ignored while an episode runs and for values outside of
+ * UZ_ACTOR_PMSM_SONG_EPISODE_MIN_S to UZ_ACTOR_PMSM_SONG_EPISODE_MAX_S.
+ *
+ * @param seconds Length of the episode in seconds.
+ */
+void uz_actor_pmsm_replay_set_song_episode_time(float seconds);
 #endif
 
 /**

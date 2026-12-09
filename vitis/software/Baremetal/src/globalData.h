@@ -29,7 +29,7 @@ typedef struct _actualValues_ {
 	float pwm_frequency_hz;
 	float isr_samplerate_s;
 	uint32_t  heartbeatframe_content;
-	float snd_fld[32]; // index 0 unused; send fields 1..31 (see javascope.h)
+	float snd_fld[33]; // index 0 unused; send fields 1..32 (see javascope.h)
 	uint32_t slowDataCounter;
 	struct uz_pmsmModel_inputs_t pmsm_cil_inputs;
 	struct uz_pmsmModel_outputs_t pmsm_cil_outputs;

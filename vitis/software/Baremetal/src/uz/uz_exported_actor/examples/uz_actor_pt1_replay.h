@@ -61,8 +61,42 @@ extern struct uz_actor_pt1_update_status uz_actor_pt1_update_status;
 void uz_actor_pt1_update_begin(void);
 /** @brief Accept a complete upload and leave the controller stopped. */
 void uz_actor_pt1_update_finish(void);
-/** @brief Report update mode using the internal boolean state, not telemetry. */
+/** @brief Report update mode using the internal boolean state, not telemetry. True also while a block
+ * transfer holds the actors (uz_actor_pt1_update_hold_for_block). */
 bool uz_actor_pt1_update_is_active(void);
+
+/**
+ * @brief Keeps the actors idle for a block that is on its way: no episode starts while they are held.
+ *
+ * Call it from the background loop. Holding fails while an upload through the send fields is active or an
+ * actor runs an episode.
+ *
+ * @param hold true to hold the actors, false to release them.
+ * @return true if the actors are held (hold) or released (not hold) now.
+ */
+bool uz_actor_pt1_update_hold_for_block(bool hold);
+
+/**
+ * @brief Number of parameters of an actor: all weights and biases.
+ *
+ * @param target Actor, as NN-Target.
+ * @return uint32_t Number of parameters; 0 for an invalid target.
+ */
+uint32_t uz_actor_pt1_update_parameter_count(enum uz_actor_pt1_replay_actor target);
+
+/**
+ * @brief Replaces all parameters of an actor at once, as a completed upload through the send fields does.
+ *
+ * The actors have to be held (uz_actor_pt1_update_hold_for_block); the hold stays. Nothing is changed unless
+ * the count is the parameter count of the actor and every value is finite.
+ *
+ * @param target Actor, as NN-Target.
+ * @param values Parameters in upload order: per layer the weights, then the biases. Little-endian float32,
+ *               not necessarily aligned.
+ * @param count Number of parameters in values.
+ * @return true if the parameters were taken.
+ */
+bool uz_actor_pt1_update_block(enum uz_actor_pt1_replay_actor target, const uint8_t *values, uint32_t count);
 /** @brief True if the target's network holds a complete parameter set (PT1: or boot defaults;
  * the PMSM actor needs a completed upload). */
 bool uz_actor_pt1_update_parameters_ready(enum uz_actor_pt1_replay_actor target);

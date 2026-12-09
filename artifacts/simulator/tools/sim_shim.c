@@ -10,6 +10,9 @@ typedef struct sim_ds DS_Data;
 #include "uz_actor_pmsm_replay.h"
 #include "uz_actor_pt1_replay.h"
 #include "uz_pmsm_swmodel.h"
+#include <string.h>
+#include "uz_block_transfer.h"
+#include "uz_actor_block_targets.h"
 
 enum { IDLE = 0, RUNNING = 1, CONTROL = 2, ERROR_STATE = 3 };
 static int platform = IDLE;
@@ -44,9 +47,19 @@ static float shaft_viscous_Nms = 4.0e-5f;
 #define SIM_SPEED_ERROR_RPM 1500.0f
 static float dc_voltage = SIM_DC_SUPPLY_V;
 
+/* Block transfer: the R5 side as in the firmware; this file plays the A53 (sim_block_transfer). */
+static struct uz_block_transfer_request block_request;
+static struct uz_block_transfer_reply block_reply;
+static uint8_t block_data[UZ_BLOCK_TRANSFER_DATA_SIZE];
+
 void sim_init(void) {
 	uz_actor_pt1_replay_init(10000.0f);
 	uz_actor_pmsm_replay_init(10000.0f);
+	const struct uz_block_transfer_config block_config = {
+	        .request = &block_request, .reply = &block_reply, .data = block_data, .data_size = UZ_BLOCK_TRANSFER_DATA_SIZE,
+	        .targets = uz_actor_block_targets(), .target_count = UZ_ACTOR_BLOCK_TARGET_COUNT,
+	        .before_read = NULL, .after_write = NULL};
+	uz_block_transfer_init(block_config);
 	const struct uz_pmsm_swmodel_config_t config = {
 	        .sample_time = 1.0f / 40000.0f,
 	        .pmsm_parameters = {.R_ph_Ohm = 0.56f, .Ld_Henry = 0.002f, .Lq_Henry = 0.002f, .Psi_PM_Vs = 0.042f,
@@ -116,6 +129,30 @@ static void sim_shaft_step(float torque_Nm, float step_s) {
 	speed_rpm = omega * rpm_per_rad_s;
 }
 
+static uint32_t sim_block_request(enum uz_block_transfer_command command, uint32_t target, uint32_t length, uint32_t crc32) {
+	block_request.magic = UZ_BLOCK_TRANSFER_MAGIC;
+	block_request.command = (uint32_t)command;
+	block_request.target = target;
+	block_request.length = length;
+	block_request.crc32 = crc32;
+	block_request.sequence++;
+	uz_block_transfer_step((float)isr_count * 1.0e-4f);
+	return (block_reply.sequence == block_request.sequence) ? block_reply.status : (uint32_t)UZ_BLOCK_TRANSFER_NO_REPLY;
+}
+
+/* One block as the A53 hands it to the R5; returns the status that the host gets. */
+uint32_t sim_block_transfer(uint32_t target, const uint8_t *payload, uint32_t length, uint32_t crc32) {
+	if ((length == 0U) || (length > uz_block_transfer_area_size(target))) {
+		return (uint32_t)UZ_BLOCK_TRANSFER_BAD_LENGTH;
+	}
+	uint32_t status = sim_block_request(UZ_BLOCK_TRANSFER_COMMAND_BEGIN, target, length, 0U);
+	if (status == (uint32_t)UZ_BLOCK_TRANSFER_OK) {
+		memcpy(&block_data[uz_block_transfer_area_offset(target)], payload, length);
+		status = sim_block_request(UZ_BLOCK_TRANSFER_COMMAND_COMMIT, target, length, crc32);
+	}
+	return status;
+}
+
 /* Scales the simulated machine current seen by the sequencer; > 1 provokes trips. */
 void sim_set_trip_scale(float scale) { trip_scale = scale; }
 
@@ -144,6 +181,7 @@ static void sim_command(uint32_t id, float value) {
 	case Set_Send_Field_29: uz_actor_pmsm_replay_set_reference_limit(value); break;
 	case Set_Send_Field_30: uz_actor_pmsm_replay_set_exploration(value); break;
 	case Set_Send_Field_31: uz_actor_pmsm_replay_set_integral_gain(value); break;
+	case Set_Send_Field_32: uz_actor_pmsm_replay_set_song_episode_time(value); break;
 	case My_Button_1: d1_enable = !d1_enable; break;
 	case My_Button_2: d2_enable = !d2_enable; break;
 	case My_Button_9:

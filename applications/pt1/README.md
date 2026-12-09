@@ -41,7 +41,7 @@ label in `javascope.h` is not the one they expect (buttons 4 and 5 are `m4_enabl
 
 ## Firmware interface
 
-40 JavaScope channels, 31 send fields and 12 buttons. The Java JavaScope does not work
+40 JavaScope channels, 32 send fields and 12 buttons. The Java JavaScope does not work
 with this firmware; use `ultrazohm_cli` and `ultrazohm_dataviewer gui --live` from this
 checkout.
 
@@ -53,8 +53,9 @@ checkout.
 | Send field 27 `PMSM-Run` | 1 short training, 2 short evaluation, 3 sweep training, 4 sweep evaluation, 0 abort |
 | Send field 28 `RL-Seed` | seed of references and noise on the R5; restarts the evaluation table |
 | Send field 29 `RL-Ref-Limit` | range of the random training references in A, 0 < value ≤ 2 (2 after boot); evaluation is not affected |
-| Send field 30 `RL-Explore` | exploration signal of training episodes: 0 Gaussian noise (after boot), 1 / 2 / 3 melody in the low / middle / high octave |
+| Send field 30 `RL-Explore` | exploration signal of training episodes: 0 Gaussian noise (after boot), 1 / 2 / 3 melody in the low / middle / high octave, 4 + n song n of the firmware |
 | Send field 31 `RL-Int-Gain` | gain of the integrated-error observations 1 and 3: observation = gain × sum of the normalized error over the control steps, 0 ≤ value ≤ 1. 1 (after boot) is the plain sum of the IEMDC firmware, 1e-4 the time integral, 0 switches them off. Host option `--integrator-gain` |
+| Send field 32 `RL-Song-Time` | length in seconds of a training episode of run mode 5 that explores with a song, 1 to 600 (30 after boot). Host option `--episode-seconds` |
 | Buttons 1, 2 `m1_enable`, `m2_enable` | inverter enables (toggle, with status feedback) |
 | Button 9 `rl_real`, button 10 `rl_swmodel` | RL control modes, accepted in idle only |
 | Button 11 `nn_begin`, button 12 `nn_finish` | weight upload; begin is refused while an episode runs |
@@ -480,12 +481,17 @@ episodes always run with it, at the speeds of `--sweep-speeds`.
   set to the speed the shaft has, and ramped to standstill. Not with `--manual-arm`.
 - Firmware, `control_mode_m12_rl`: M1 follows its inverter enable. While `m1_enable` is off
   its controller is held in reset and its PWM block is tristated (`isr.c`).
+- `--catch-to-standstill=false`: M1 is not used during the training at all. An episode
+  starts with the speed that the one before left, as soon as the shaft has coasted below
+  540 rpm. With `true` (default) the host stops the shaft with M1 before every episode, as
+  described above.
 - Firmware, sequencer: an episode on the real plant with M1 disabled is a free-shaft episode.
-  It starts only as a training episode and only from standstill (30 rpm). Above 1000 rpm a q
+  It starts only as a training episode and only below the soft speed limit (600 rpm); the
+  host decides whether it stops the shaft before. Above 600 rpm a q
   reference that accelerates the shaft is mirrored, so tracking it brakes: a reference drawn
   above that speed is mirrored at once, one that is already applied moves to its mirror image
   within 0.05 s along the inclined sine (`uz_inclined_sine_jerk_free`), without a step. A
-  reference that is drawn during the transition ends it. Above 1300 rpm
+  reference that is drawn during the transition ends it. Above 800 rpm
   the episode ends with termination code 3: the DUT is tristated, the platform stays in
   control state, and the host stores the episode without trip and without penalty. The bench
   stops with an error at 1500 rpm (safe operating region of `deskbench_control.c`).
@@ -495,8 +501,14 @@ episodes always run with it, at the speeds of `--sweep-speeds`.
   Reason: a braking DUT charges the DC link of a free shaft. The first bench run
   (`F1_real_free_shaft2`) ended in the error state of the bench at 52 V, when the mirrored
   reference braked the shaft from 1005 rpm with 1.3 A.
-- The speeds of `--sweep-speeds` / `--speed-schedule` only set the number of training episodes
-  per pass and the speeds of the evaluation.
+- The speed limits were 1000 and 1300 rpm at first. In `F2_real_free_shaft_melody_high2` all
+  60 attempts of pass 3 (range 1.5 A) then tripped on the DC link: the DC link holds about
+  6.5 mF and only a standing load of about 2 W drains it, so 0.94 J lift it from 48 to 51 V,
+  and a brake from about 1050 to 500 rpm returns 0.9 J. No brake that started between 600 and
+  850 rpm tripped; passes 1 and 2 stayed below 910 rpm and 49.8 V. Hence 600 and 800 rpm.
+- A pass has `--free-shaft-episodes` training episodes (default 5), all from standstill.
+  `--sweep-speeds` only sets the speeds of the evaluation (default -900 to 900 rpm in steps of
+  100). With `--speed-schedule` its length sets the number of episodes instead.
 - Not available for the software model on the board: its speed is imposed.
 
 Simulator (free shaft with the inertia of both machines, 4.6e-4 kg m², friction assumed; zero
@@ -514,6 +526,243 @@ With gain 1e-4 or 0 no evaluation tripped; mean errors 0.01 to 0.03 A, no chatte
 melody run. With gain 1 two of four evaluations trip. The shaft stays below about 1000 rpm
 (99th percentile 970 to 1150 rpm); the speed limit ended an episode in 3 of the 24 runs with
 gain 1e-4 or 0 (1 to 7 episodes, all with the melody).
+
+### Songs as exploration signal (`--exploration song`)
+
+Instead of the notes of Jingle Bells, the exploration signal can be a song stored as PCM in
+the firmware.
+
+- `uz_music_player` (firmware) plays a song one frame per control interval and only hands out
+  the samples, scaled to -1 to 1. A frame has two channels: the song, and the song with every
+  frequency shifted by a quarter period. As d and q voltage the pair is a vector that rotates
+  with the momentary pitch of the song and has its loudness as length: the generalization of
+  the rotating vector of the melody, and two uncorrelated signals for the two actions. A later
+  playback on the prime mover would use the first channel alone as d-axis voltage; that is
+  not implemented.
+- Sequencer: `RL-Explore` 4 + n selects song n. Its channels times the noise sigma are added
+  to the d and q action. Training episodes (run mode 5) are `--episode-seconds` long
+  (`RL-Song-Time`). The song goes on where the last episode stopped, also after a trip, and
+  starts again after its end.
+- Host tool `music/convert_music.py`: ffmpeg decodes every audio file of `music/audio/` (or the
+  songs of a manifest, `--manifest`) to 10 kHz mono, with a high-pass at 180 Hz (below the corner frequency of the machine the
+  current is the voltage over the resistance, so bass would trip), a low-pass at 4 kHz and level
+  normalization. It adds the quadrature channel and writes into `src/uz/uz_music_player/`: the
+  samples of song N as `uz_music_song_data_N.bin`, `uz_music_song_data.S` that links them into
+  the read-only data (a C array of this size takes the compiler minutes), the table of the songs
+  `uz_music_song_data.inc` and `uz_music_song_data.json` for the trainer. The name of a song is
+  the name of its file without extension (`--song last_christmas`). It prints the d-axis current
+  that each song drives at sigma 0.06. 20 kB per second of song and channel: 5 minutes are 12 MB.
+- The files in `music/audio/` are the songs of a build. `UZ_MUSIC_SONGS_GENERATED 1U` in
+  `uz_global_configuration.h` compiles them in; with 0U (as committed) the firmware has no
+  songs. Audio sources and the generated data are not in the repository. Ten songs of 38 minutes
+  in total are 92 MB in the firmware image, which the JTAG download has to transfer at every
+  `--flash`.
+
+```
+python applications/pt1/music/convert_music.py            # all files of music/audio
+python applications/pt1/music/convert_music.py --demo     # with a synthetic demo song
+# set UZ_MUSIC_SONGS_GENERATED to 1U, then train with --flash:
+... train_pt1_live.py ... --exploration song [--song NAME] [--episode-seconds 30]
+```
+
+If the firmware on the board has no songs, it ignores the selection and keeps its previous
+exploration signal. The episodes then do not have the requested length and the trainer stops
+with an error at the first one (unless that length happens to be 51.2 s after a melody run).
+
+### Block transfer from the host to the R5 (`block_transfer.py`)
+
+The send fields carry one float per command and at most one command per control interval,
+without acknowledgement: 770 actor parameters take 1.9 s, and a song would take hours. The
+block transfer is a second path for bulk data. Not yet run on the board: see "State" below.
+
+```
+host                         A53 (FreeRTOS)                         R5 (Baremetal)
+block_transfer.py  --TCP-->  sw/block_transfer.c                    uz_block_transfer (background loop)
+ port 1001                    payload -> data area in the DDR  -->   CRC-32, then the target takes it
+ header, payload              request -> shared OCM            -->   reply -> shared OCM
+          <-- status --       reply <--                              targets: actor parameters, song
+```
+
+- **Protocol** (`vitis/software/shared/uz_block_transfer_shared.h`): the host sends magic,
+  target, length, CRC-32 and the payload, and gets a status back. The A53 asks the R5 with
+  BEGIN whether the target takes a block of this length now, writes the payload into the data
+  area, and hands it over with COMMIT. The R5 computes the CRC-32 over what it reads from the
+  memory, so a wrong cache handling between the processors shows as a CRC error, not as wrong
+  data. A sequence number matches requests and replies.
+- **Memory**: request and reply are small structs in the shared OCM (offset 0x1000 in the banks
+  of the user data). The data area is the top 32 MiB of the DDR range of the R5, 0x46000000 to
+  0x47FFFFFF; the R5 linker script now ends below it (96 MiB instead of 128 MiB). Its first
+  64 KiB take actor parameters, the rest the song (up to about 14 minutes), so that parameter
+  uploads do not overwrite a song that is being played.
+- **R5**: `block_transfer_step()` runs in the background loop of `main.c`, never in the control
+  interrupt. Cache invalidation is done in pieces of 4 KiB, because the BSP masks the interrupts
+  during it. A block is refused with "busy" while an episode or an upload through the send
+  fields runs, and no episode starts while a block is on its way (the start is rejected with
+  reason 4, as during an upload through the send fields). A block that is not committed within
+  30 s is dropped.
+- **Targets** (`uz_actor_block_targets.c`): targets 1 to 3 replace all parameters of an actor
+  at once (same numbers and order as the upload through the send fields; refused unless the
+  count fits and all values are finite). Target 16 is a song: it is played from the data area
+  and becomes the last song of the catalog; `RL-Explore` 1000 selects it.
+- **A53**: one more thread, `block_transfer_thread`, with a TCP server on port 1001. The
+  JavaScope connection and its protocol are unchanged.
+- **Trainer**: `--weight-upload block` sends the actor as one block instead of through the send
+  fields (default: `fields`). `--exploration song --song-file FILE` converts an audio file and
+  loads it at the start of the run; the firmware does not have to contain any song.
+
+```
+python applications/pt1/block_transfer.py --device 192.168.1.233 --silence 30   # check and speed
+python applications/pt1/block_transfer.py --device 192.168.1.233 --song music/audio/my_song.mp3
+... train_pt1_live.py ... --weight-upload block --exploration song --song-file music/audio/my_song.mp3
+```
+
+`train_song.py` wraps this for a song from a link or a file:
+
+```
+python applications/pt1/train_song.py --url URL --name my_song --episodes 10 --flash --output artifacts/bench/RUN
+python applications/pt1/train_song.py --file music/audio/my_song.mp3 --episodes 10 --dry-run
+```
+
+With `--url` it downloads the audio track with yt-dlp (through `uvx`) as
+`music/audio/NAME.mp3`, unless that file is already there. It converts the song, refuses one
+that is longer than the song memory of the board (837 s) and divides it into `--episodes`
+episodes of equal length over `--passes` passes (default 2), so that the training plays the
+song once. Then it starts `train_pt1_live.py` with the free-shaft settings that ran on the
+bench, `--song-file` and `--weight-upload block`; further options are passed on and override
+these. Use links only for audio that you are allowed to download.
+
+State: unit tests of the R5 side (protocol, targets), of the host side (against a stand-in
+server) and the trainer path on the simulator, where the shim plays the A53 and the R5 code is
+the real one. There, a training with `--weight-upload block` gives bit-identical results to one
+with `fields`. Both firmware images build. The A53 server and the cache handling between the
+processors have not run on hardware.
+
+Measured on the bench (2026-12-09): both checks pass, i.e. the R5 computes the CRC-32 that the
+host sent. An upload of the 770 parameters of the PMSM actor takes 34 ms (1.9 s through the
+send fields). A training with `--weight-upload block` and `--song-file`
+(`G1_real_song_block3`) matches the one with the baked song and the upload through the send
+fields (`F3_real_free_shaft_wham3`): no trip, evaluation 0.03 / 0.10 A against 0.04 / 0.09 A,
+and 1.9 s less between two episodes. Songs load at 0.31 MB/s, about 36 s for a song of 4.6
+minutes: 95 % of that is the transfer, not the check on the R5. The cause is the JavaScope
+stream task of the A53, which does not block while a client is connected and has a higher
+priority than the lwIP thread: without a client on port 1000 the same transfer runs at
+4.25 MB/s. See `freertos_bsp_tcp.md`.
+
+### JAX backend of the host learner (`--backend jax`)
+
+`--backend {torch,jax}` selects the toolchain of the host learner; the default `torch` is
+`pmsm_learner.py` as before. `jax` is `pmsm_learner_jax.py`, an independent copy of the DDPG
+and TD3 learners: same networks, losses, Adam steps, target updates and hyperparameters. It
+needs `jax` in addition (`requirements-jax.txt`); without it the PyTorch path runs as before,
+JAX is only imported when the backend is selected. `train_song.py` passes the option on.
+
+```sh
+uv pip install --python .venv/bin/python -r applications/pt1/requirements-jax.txt
+python applications/pt1/train_pt1_live.py --backend jax --mode sweep ...
+```
+
+What differs:
+
+- **One compiled loop per training call.** All updates of a call, including the drawing of the
+  minibatches, run as one `jax.lax.fori_loop` inside `jax.jit`. The number of updates and the
+  fill level of the replay buffer are run-time values, so a growing buffer or a shorter
+  training call after a trip does not compile again. Compiled once per process: per algorithm,
+  batch size and `train_actor` (critic-only episodes are a second function).
+- **Replay buffer.** It stays the NumPy ring buffer of the trainer. The compiled loop draws from
+  a copy inside JAX (`ReplayMirror`, one array of capacity x 22 float32) that receives only the
+  transitions added since the last call. A NumPy array handed to a compiled function is copied
+  in full on every call (0.1 s for 1.5 million transitions, as much as 400 updates take);
+  the copy costs the memory of the buffer a second time (176 MB for 2 million transitions).
+- **Random numbers.** The networks start from the PyTorch initialization, so a seed gives both
+  backends the same first actor. The minibatches and the TD3 target noise come from a JAX key
+  that is drawn from the trainer's generator once per call. After the first update the runs of
+  the two backends differ, including the order of the speeds from pass 2 on.
+- **One thread.** JAX sizes its thread pool to the CPUs the process may use at the moment its
+  backend starts, and has no option for it. With that pool an update takes 0.43 to 0.48 ms on
+  about 1.5 cores; with one thread it takes 0.25 ms, because the matrices are too small to
+  share. `pmsm_learner_jax.py` therefore limits its own thread to one CPU while it starts the
+  JAX backend (`start_backend_single_threaded`) and removes the limit right after, so the rest
+  of the trainer is not confined. This works where the operating system has CPU affinity
+  (Linux); elsewhere the learner runs with the pool, at the slower rate. The PyTorch path is
+  limited the usual way, with `torch.set_num_threads(1)`.
+
+What is the same: episode validation, rewards and metrics (the NumPy functions of
+`pmsm_learner.py`), the trainer, the bench procedures, both upload paths, `BestActor`, the
+export and the checkpoint files. `learner.policy` (and `.actor`, `.critic`) of the JAX learner
+are PyTorch networks that are refreshed from the JAX parameters on every access, so everything
+that takes the PyTorch actor works on them; they are read-only. A run directory holds the same
+`network.pt`, `critic.pt` (`critic2.pt`) and `export/` as with PyTorch. `settings.json`
+records the backend, and `--checkpoint` refuses to continue a run with the other one;
+`--evaluate-only` takes a checkpoint of either. As with PyTorch, the Adam moments are not
+part of a checkpoint.
+
+Equivalence: with the same starting weights, minibatches and target noise, five updates give
+the same actor, critics and target networks as PyTorch within 6e-8 (float32 rounding;
+`test_pmsm_learner_jax.py`).
+
+Measured (2026-12-09, this PC, batch 256, replay of 1.5 to 1.9 million transitions that grows
+by 100,000 between the calls, one process at `nice 19` on cores 20-31, no other job; best of
+5 calls, PyTorch best of 2), milliseconds per update:
+
+| updates per call | DDPG PyTorch | DDPG JAX | TD3 PyTorch | TD3 JAX |
+|---|---|---|---|---|
+| 1000 | 1.87 | 0.26 | 2.00 | 0.34 |
+| 2784 | 1.79 | 0.25 | 2.04 | 0.34 |
+| 5000 | 1.83 | 0.25 | 1.99 | 0.33 |
+
+So 7 times as fast for DDPG and 6 times for TD3, on one core each (CPU time / wall time 1.00).
+The remaining time is the arithmetic of the updates, not call overhead. These numbers need the
+backend started with one thread, as the module does. With the thread pool that JAX starts by
+default an update takes 0.43 to 0.48 ms (DDPG; measured again on 2026-12-09 with the limit
+removed: 2,784 updates in 1.2 s) and 0.55 to 0.64 ms (TD3), on about 1.5 cores. The first training call of a process compiles the loop: 0.8 s including
+the first copy of 1.5 million transitions; the first critic-only call another 0.5 to 0.8 s.
+Later calls do not compile again (checked in the tests through the cache of the compiled
+function).
+
+Simulator (`fast_sim`, firmware code in the loop, 2026-12-09): two passes over -300, 0 and
+300 rpm from `--actor-output-zero` with `--integrator-gain 1e-4`, seeds 1 to 5; the free-shaft
+runs with `--weight-upload block`, seeds 1 to 3. Trips of all training episodes, and trips and
+mean current error (d / q, mean over the seeds) of the final evaluation:
+
+| run | backend | training trips | evaluation trips | evaluation error in A |
+|---|---|---|---|---|
+| DDPG | PyTorch | 1 | 0 | 0.126 / 0.126 |
+| DDPG | JAX | 0 | 0 | 0.132 / 0.112 |
+| TD3 | PyTorch | 4 | 0 | 0.168 / 0.171 |
+| TD3 | JAX | 4 | 0 | 0.154 / 0.212 |
+| DDPG, free shaft | PyTorch | 0 | 0 | 0.018 / 0.012 |
+| DDPG, free shaft | JAX | 0 | 0 | 0.018 / 0.016 |
+
+The runs are not bit-identical (other random numbers after the first update). The spread
+between the seeds is larger than the difference between the backends: 0.03 to 0.31 A (d) with
+PyTorch and 0.04 to 0.37 A with JAX for DDPG. Seed 5 of DDPG ends in both backends with an
+actor whose action changes its sign in every step at all three speeds (`sign_flips` 1.0); all other runs
+are at 0.05 or below. A JAX run directory was continued with `--backend jax --checkpoint` (it loaded the
+networks and 500,000 replay transitions; its first evaluation gave the numbers of the saved
+actor) and evaluated with `--evaluate-only` in both backends, with identical results.
+
+Limits: CPU only (a GPU was not tried and the installed wheel has no CUDA). The experimental
+options of `trip_study.py` that replace `learner.actor` (`--x-int-scale-actor`,
+`--x-int-scale-critic`) work with PyTorch only. Not run on the bench.
+
+### Host updates during the episode (`--async-training`)
+
+Without the option the host trains between two episodes; with the block upload that training
+is about 92 % of the pause (4.9 s of 5.3 s for 2,784 updates). With `--async-training` (sweep
+mode) the updates run in a background thread while the next episode is recorded:
+
+1. the episode has ended: wait for the background updates (normally long finished) and store
+   the data of the episode;
+2. upload the actor and start the next episode;
+3. start the updates on the buffer as it is now.
+
+Nothing changes the buffer or the networks while the updates run, so the result does not
+depend on timing and needs no locks. The price is that the actor on the board is one episode
+behind the data: the updates during episode k+1 use the data up to episode k, and their actor
+runs in episode k+2. Two places train as without the option: after the first episode (the
+buffer is empty while it runs), and before every evaluation, so that the evaluated actor has
+seen all data. The updates of the background thread use a random generator of their own, so a
+run with the option is not sample-identical to one without.
 
 ## Further improvements (not implemented)
 
@@ -549,6 +798,12 @@ uv venv .venv --python 3.12
 # CPU build of PyTorch: the networks are tiny, and the default wheel pulls several GB of CUDA libraries.
 uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
 uv pip install --python .venv/bin/python ./ultrazohm_dataviewer -r applications/pt1/requirements.txt
+```
+
+`--backend jax` needs one more package (CPU wheel):
+
+```sh
+uv pip install --python .venv/bin/python -r applications/pt1/requirements-jax.txt
 ```
 
 Reinstall after changing `javascope.h` or the CLI sources. An older `ultrazohm_cli` on the

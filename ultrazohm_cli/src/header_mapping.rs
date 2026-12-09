@@ -443,7 +443,7 @@ pub(crate) mod tests {
     /// of commit 117e7396b, before application-specific edits). Content assertions
     /// use this fixture, so they do not depend on the checkout's application header.
     const HEADER: &str = include_str!("../tests/fixtures/javascope_classic.h");
-    /// This checkout's header: 31 send fields and 12 user buttons.
+    /// This checkout's header: 32 send fields and 12 user buttons.
     const LIVE_HEADER: &str =
         include_str!("../../vitis/software/Baremetal/src/include/javascope.h");
 
@@ -555,10 +555,11 @@ pub(crate) mod tests {
         assert_eq!(commands["Set_Send_Field_29"], 45);
         assert_eq!(commands["Set_Send_Field_30"], 46);
         assert_eq!(commands["Set_Send_Field_31"], 47);
-        assert_eq!(commands.len(), 48); // Zero marker, 3 lifecycle, 31 + 12, Error_Reset.
+        assert_eq!(commands["Set_Send_Field_32"], 48);
+        assert_eq!(commands.len(), 49); // Zero marker, 3 lifecycle, 32 + 12, Error_Reset.
 
         let data = &parsed.javascope;
-        assert_eq!(data.send_fields.len(), 31);
+        assert_eq!(data.send_fields.len(), 32);
         assert_eq!(data.buttons.len(), 12);
         assert_eq!(data.receive_fields.len(), 20);
         for (index, field) in data.send_fields.iter().enumerate() {
@@ -584,10 +585,11 @@ pub(crate) mod tests {
                 "RL-Seed",
                 "RL-Ref-Limit",
                 "RL-Explore",
-                "RL-Int-Gain"
+                "RL-Int-Gain",
+                "RL-Song-Time"
             ]
         );
-        assert_eq!(parsed.variables.len(), 31);
+        assert_eq!(parsed.variables.len(), 32);
         assert_eq!(parsed.variables["m1_n_ref"], 4);
         assert_eq!(parsed.variables["NN-Value"], 36);
         assert_eq!(parsed.variables["PMSM-Run"], 39);
@@ -595,6 +597,7 @@ pub(crate) mod tests {
         assert_eq!(parsed.variables["RL-Ref-Limit"], 45);
         assert_eq!(parsed.variables["RL-Explore"], 46);
         assert_eq!(parsed.variables["RL-Int-Gain"], 47);
+        assert_eq!(parsed.variables["RL-Song-Time"], 48);
         for (index, button) in data.buttons.iter().enumerate() {
             assert_eq!(button.slot, index as u32 + 1);
             assert_eq!(button.command, format!("My_Button_{}", index + 1));
@@ -631,7 +634,7 @@ pub(crate) mod tests {
         let metadata = mapping.javascope.as_ref().unwrap();
         assert_eq!(
             (metadata.send_fields.len(), metadata.buttons.len()),
-            (31, 12)
+            (32, 12)
         );
         // Mapping JSON of the extended layout loads like any other mapping.
         let mapping: ChannelMapping =
@@ -673,9 +676,9 @@ pub(crate) mod tests {
         };
         for (from, to, expected) in [
             // One label fewer or more than Set_Send_Field_N commands.
-            ("RL-Seed,", "", "31 labels"),
-            ("RL-Seed,", "RL-Seed,\nextra_field,", "31 labels"),
-            ("Set_Send_Field_31,", "", "30 labels"),
+            ("RL-Seed,", "", "32 labels"),
+            ("RL-Seed,", "RL-Seed,\nextra_field,", "32 labels"),
+            ("Set_Send_Field_32,", "", "31 labels"),
             // One caption fewer or more than My_Button_N commands.
             ("nn_finish,", "", "MYBUTTONS_LABELS expected 12..=12"),
             (
@@ -688,7 +691,7 @@ pub(crate) mod tests {
             (
                 "SND_LABELS_ENDMARKER",
                 "-,\nSND_LABELS_ENDMARKER",
-                "SND_LABELS expected 31..=31",
+                "SND_LABELS expected 32..=32",
             ),
             // Slots are addressed by number; a gap is not a shorter list.
             ("Set_Send_Field_25,", "", "Set_Send_Field_25 is missing"),
@@ -699,7 +702,7 @@ pub(crate) mod tests {
         }
         rejected(
             without_entry_after(LIVE_HEADER, "SND_LABELS_ZEROVALUE=0,", "-,"),
-            "SND_LABELS expected 31..=31",
+            "SND_LABELS expected 32..=32",
         );
         // The classic layout is checked the same way, against its own counts.
         rejected(

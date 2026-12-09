@@ -1,0 +1,7 @@
+# Runtime dependencies for train_pt1_live.py (learners: pt1_learner.py) and evaluate_pt1.py.
+# An already installed local ultrazohm_cli build satisfies this requirement.
+# The live DataViewer (optional with --no-viewer) comes from this checkout's developer build.
+numpy
+polars>=1
+torch
+ultrazohm_cli

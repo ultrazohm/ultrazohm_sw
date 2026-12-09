@@ -15,6 +15,10 @@
 
 // Includes from own files
 #include "main.h"
+#if UZ_PT1_REPLAY == 1U
+#include "uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
+#endif
 
 // Initialize the global variables
 DS_Data Global_Data = {
@@ -107,6 +111,12 @@ int main(void)
             Global_Data.objects.prime_mover = initialize_prime_mover(Global_Data.av.isr_samplerate_s);
             Global_Data.objects.dut_speed_pll = initialize_dut_speed_pll(Global_Data.av.isr_samplerate_s);
             Global_Data.objects.prime_mover_speed_pll = initialize_prime_mover_speed_pll(Global_Data.av.isr_samplerate_s);
+#if UZ_PT1_REPLAY == 1U
+            // RL actor and weight upload; used by the RL backend of the deskbench.
+            uz_assert(Global_Data.av.isr_samplerate_s > 0.0f);
+            uz_actor_pt1_replay_init(1.0f / Global_Data.av.isr_samplerate_s);
+            uz_actor_pmsm_replay_init(1.0f / Global_Data.av.isr_samplerate_s);
+#endif
             initialization_chain = init_ip_cores;
             break;
         case init_ip_cores:

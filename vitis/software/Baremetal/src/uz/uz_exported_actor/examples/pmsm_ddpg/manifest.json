@@ -1,0 +1,69 @@
+{
+  "format": "pmsm_uz_nn_csv",
+  "description": "Hand-written contract for pmsm_ddpg_config.c: IEMDC Branch_iemdc_d1 NN_9_INPUT_1_64 controller, normalized for the Beckhoff AM8141. Used by the host DDPG and TD3 learners (NN-Target 3). Weights are uploaded at runtime; layer shapes are [inputs, neurons] in uz_nn storage order.",
+  "contract": {
+    "observation": [
+      "(i_d_ref - i_d)/8",
+      "integral_d * 10000 * integral_gain",
+      "(i_q_ref - i_q)/8",
+      "integral_q * 10000 * integral_gain",
+      "i_d/8",
+      "i_q/8",
+      "n_rpm/1000",
+      "v_d_limited_prev/(48/sqrt(3))",
+      "v_q_limited_prev/(48/sqrt(3))"
+    ],
+    "action": "tanh(network) * 48/sqrt(3) V per axis",
+    "limiter": "uz_CurrentControl_SpaceVector_Limitation, V_dc 48 V, max modulation index 1/sqrt(3), measured current",
+    "integral": "forward Euler of the normalized error with ts 1e-4 s, held while the limiter clamps",
+    "integral_gain": "set at runtime (RL-Int-Gain), 0 to 1: 1 after boot is the sum of the normalized error as in the IEMDC reference, 1e-4 its time integral, 0 no integrated error",
+    "actuator_delay_steps": 1,
+    "control_frequency_hz": 10000.0
+  },
+  "layers": [
+    {
+      "activation": "relu",
+      "weights": {
+        "file": "layer1_weights.csv",
+        "shape": [
+          9,
+          64
+        ]
+      },
+      "bias": {
+        "file": "layer1_bias.csv",
+        "shape": [
+          64
+        ]
+      }
+    },
+    {
+      "activation": "tanh",
+      "weights": {
+        "file": "layer2_weights.csv",
+        "shape": [
+          64,
+          2
+        ]
+      },
+      "bias": {
+        "file": "layer2_bias.csv",
+        "shape": [
+          2
+        ]
+      }
+    }
+  ],
+  "machine": {
+    "name": "beckhoff_am8141",
+    "resistance": 0.51,
+    "ld": 0.00175,
+    "lq": 0.00175,
+    "flux": 0.042,
+    "pole_pairs": 4,
+    "rated_current": 8,
+    "max_current": 12,
+    "rated_speed": 1000,
+    "dc_voltage": 48
+  }
+}

@@ -16,6 +16,7 @@
 // Includes from own files
 #include "main.h"
 #include "include/deskbench_control.h"
+#include "include/block_transfer.h"
 #if UZ_PT1_REPLAY == 1U
 #include "uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
 #include "uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
@@ -188,12 +189,15 @@ int main(void)
             break;
         case init_interrupts:
             uz_axigpio_enable_datamover();
+            block_transfer_init();
             Initialize_ISR();
             Global_Data.objects.mux_axi = initialize_uz_mux_axi(); // Initialize the Interrupt-Mux - last line of code before infinite loop
             initialization_chain = infinite_loop;
             break;
         case infinite_loop:
             ultrazohm_state_machine_step();
+            // Blocks from the host (actor parameters, songs) are checked and taken here, outside of the control interrupt.
+            block_transfer_step();
             break;
         default:
             break;

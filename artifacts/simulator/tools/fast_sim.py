@@ -224,6 +224,31 @@ def run(argv, setup=None):
         yield RECORDING
 
     train_pt1_live.continuous_recording = recording
+    import block_transfer
+
+    class SimBlockTransfer:
+        """block_transfer.BlockTransfer on the simulator: the shim plays the A53."""
+
+        def __init__(self, *_args, **_kwargs):
+            sim.lib.sim_block_transfer.restype = ctypes.c_uint32
+            sim.lib.sim_block_transfer.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32,
+                                                   ctypes.c_uint32]
+
+        def send(self, target, payload, timeout=None):
+            import zlib
+
+            payload = bytes(payload)
+            status = sim.lib.sim_block_transfer(target, payload, len(payload), zlib.crc32(payload))
+            if status != 0:
+                raise block_transfer.BlockTransferError(
+                    f"Block for target {target} not taken: "
+                    f"{block_transfer.STATUS.get(status, status)}", status)
+            return 0.0
+
+        def close(self):
+            pass
+
+    block_transfer.BlockTransfer = SimBlockTransfer
     if os.environ.get("FAST_SIM_DIAG"):
         init = pmsm_bench.Trainer.__init__
 

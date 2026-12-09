@@ -294,6 +294,7 @@ def test_host_constants_match_the_firmware_headers():
         "UZ_ACTOR_PMSM_MELODY_EIGHTHS": pmsm.MELODY_EIGHTHS,
         "UZ_ACTOR_PMSM_MELODY_EIGHTH_STEPS": pmsm.MELODY_EIGHTH_STEPS,
         "UZ_ACTOR_PMSM_REFERENCE_LIMIT_A": pmsm.REFERENCE_LIMIT_A,
+        "UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM": pmsm.FREE_SHAFT_SOFT_SPEED_RPM,
         "UZ_ACTOR_PMSM_TRIP_CURRENT_A": pmsm.TRIP_CURRENT_A,
     }.items():
         assert float(macro(replay, name)) == value, name
@@ -332,7 +333,7 @@ def test_channels_send_fields_and_buttons_exist_in_firmware_javascope():
     assert fields[0] == "m1_n_ref"
     assert fields[20:] == ["NN-Layer", "NN-Type", "NN-Index", "NN-Value", "NN-Target",
                            "DDPG-Noise", "PMSM-Run", "RL-Seed", "RL-Ref-Limit", "RL-Explore",
-                           "RL-Int-Gain"]
+                           "RL-Int-Gain", "RL-Song-Time"]
     buttons = re.search(r"MYBUTTONS_LABELS_ZEROVALUE=0,(.*?)MYBUTTONS_LABELS_ENDMARKER", header,
                         re.DOTALL).group(1).split(",")
     buttons = [name.strip() for name in buttons if name.strip()]
@@ -549,3 +550,37 @@ def test_actor_output_zero_commands_nothing_at_the_start_and_still_trains(algori
     assert float(learner.actor(obs).abs().max()) > 0.0
     assert float(learner.actor[2].weight.abs().sum()) > 0.0
 
+
+
+def test_backend_selects_the_learner_and_pytorch_runs_without_jax():
+    import subprocess
+    import sys
+
+    from learners import BACKENDS, learner_class
+
+    assert BACKENDS == ("torch", "jax")
+    assert learner_class("pmsm_ddpg") is PMSMDDPGLearner
+    assert learner_class("pmsm_td3", "torch") is PMSMTD3Learner
+    with pytest.raises(ValueError, match="Unknown backend"):
+        learner_class("pmsm_ddpg", "numpy")
+    # A machine without JAX: the PyTorch path imports and trains, the JAX backend says why not.
+    script = """
+import sys
+sys.modules["jax"] = None  # import jax raises ImportError
+from types import SimpleNamespace
+import numpy as np
+import learners, pmsm_bench, pmsm_learner, train_pt1_live
+assert train_pt1_live.parse_args([]).backend == "torch"
+learner = learners.learner_class("pmsm_ddpg", "torch")(SimpleNamespace(noise_sigma=0.1))
+replay = pmsm_learner.ReplayBuffer(10)
+replay.extend(np.zeros((4, 9), np.float32), np.zeros((4, 2), np.float32),
+              np.zeros(4, np.float32), np.zeros((4, 9), np.float32), np.zeros(4, np.float32))
+learner.update(replay, np.random.default_rng(0), 2)
+try:
+    learners.learner_class("pmsm_ddpg", "jax")
+except ImportError:
+    print("pytorch runs without jax")
+"""
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                            cwd=ROOT / "applications/pt1", check=False)
+    assert result.stdout.strip() == "pytorch runs without jax", result.stderr

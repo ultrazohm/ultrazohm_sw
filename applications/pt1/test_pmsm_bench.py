@@ -295,6 +295,191 @@ def test_free_shaft_episode_runs_with_the_prime_mover_disabled_from_standstill()
     assert board.enabled[:2] == [True, True] and board.episodes[1][1] == 100.0
 
 
+def test_song_exploration_selects_the_song_and_sets_the_episode_length(tmp_path, monkeypatch):
+    monkeypatch.setattr(pmsm, "SONG_EPISODE_STEPS", 2000)
+    board = FakeBoard()
+    trainer = make_trainer(board, tmp_path, mode="sweep", exploration="song", song_index=1,
+                           episode_seconds=0.2, sweep_speeds=(0.0, 100.0))
+    train_sweep(trainer, 1)
+    # Song 1 of the firmware catalog; every training episode has the set length.
+    assert board.sent("RL-Explore") == [5, 5] and board.sent("RL-Song-Time") == [0.2, 0.2]
+    assert [mode for mode, _, _ in board.episodes] == [pmsm.SWEEP_WARMUP] * 2
+    assert [r["samples"] for r in progress(tmp_path)] == [2000, 2000]
+
+
+class FakeBlockTransfer:
+    sent = []
+
+    def __init__(self, host):
+        self.host = host
+
+    def send(self, target, payload, timeout=None):
+        FakeBlockTransfer.sent.append((self.host, target, bytes(payload)))
+        return 0.01
+
+    def close(self):
+        pass
+
+
+def test_block_upload_sends_all_parameters_as_one_block(tmp_path, monkeypatch):
+    import block_transfer
+
+    FakeBlockTransfer.sent = []
+    monkeypatch.setattr(block_transfer, "BlockTransfer", FakeBlockTransfer)
+    board = FakeBoard()
+    args = SimpleNamespace(noise_sigma=0.1, weight_upload="block", device="10.0.0.5:1000",
+                           exploration="gaussian")
+    learner = PMSMDDPGLearner(args)
+    trainer = Trainer(args, Bench(board, RECORDING, PLANT_SWMODEL), learner,
+                      network_info("pmsm_ddpg"), ReplayBuffer(1000), np.random.default_rng(1))
+    trainer.upload()
+    trainer.upload()
+    # One connection, one block per upload, nothing through the send fields.
+    assert [(host, target, len(payload)) for host, target, payload in FakeBlockTransfer.sent] == [
+        ("10.0.0.5", 3, 4 * 770)] * 2
+    assert board.calls == []
+    values = np.frombuffer(FakeBlockTransfer.sent[0][2], dtype="<f4")
+    assert values[0] == learner.policy[0].weight.detach().numpy()[0, 0]
+
+
+def test_song_file_is_loaded_and_selected_with_its_own_selector(tmp_path, monkeypatch):
+    import block_transfer
+
+    FakeBlockTransfer.sent = []
+    monkeypatch.setattr(block_transfer, "BlockTransfer", FakeBlockTransfer)
+    pcm = np.arange(40, dtype=np.int16).reshape(20, 2)
+    monkeypatch.setattr(block_transfer, "load_song", lambda path: pcm)
+    monkeypatch.setattr(pmsm, "SONG_EPISODE_STEPS", 2000)
+    board = FakeBoard()
+    trainer = make_trainer(board, tmp_path, mode="sweep", exploration="song", song_index=0,
+                           song_file=tmp_path / "my_song.mp3", episode_seconds=0.2,
+                           sweep_speeds=(0.0,), device="10.0.0.5:1000")
+    trainer.load_song_file()
+    assert FakeBlockTransfer.sent == [("10.0.0.5", block_transfer.TARGET_SONG,
+                                       block_transfer.song_payload(pcm))]
+    train_sweep(trainer, 1)
+    assert board.sent("RL-Explore") == [block_transfer.EXPLORE_LOADED_SONG]
+
+
+def spy_on_updates(trainer):
+    """Record, for every call of learner.update, the thread, the transitions in the buffer and
+    the episodes that the board had run when it started."""
+    import threading
+
+    calls = []
+    update = trainer.learner.update
+
+    def spied(replay, rng, steps, **options):
+        calls.append({"thread": threading.current_thread().name, "transitions": len(replay),
+                      "steps": steps, "episodes": len(trainer.bench.uz.episodes)})
+        return update(replay, rng, steps, **options)
+
+    trainer.learner.update = spied
+    return calls
+
+
+def test_async_training_updates_during_the_next_episode_on_the_data_before_it(tmp_path):
+    board = FakeBoard()
+    trainer = make_trainer(board, tmp_path, mode="sweep", async_training=True,
+                           sweep_speeds=(0.0, 100.0, 200.0, 300.0))
+    trainer.replay = ReplayBuffer(1_000_000)
+    calls = spy_on_updates(trainer)
+    considered = []
+    train_sweep(trainer, 1, after_pass=considered.append)
+    per_episode = pmsm.episode_steps(SWEEP_TRAINING) - 1
+    # Episode 1: the buffer is empty while it runs, so its updates follow it as usual.
+    # Episodes 2 to 4: the updates start before the episode is recorded and see the data of
+    # the episodes before it. Then one more round on all data before the evaluation.
+    # (in the background, episodes whose data the updates see, episodes the board had run)
+    held = [min(per_episode * n, trainer.replay.capacity) for n in (1, 2, 3, 4)]
+    # The background updates start with the start command of an episode (the fake board has
+    # then already run it) and see the data of the episodes before it.
+    assert [(c["thread"] == "host-training", c["transitions"], c["episodes"]) for c in calls] == [
+        (False, held[0], 1), (True, held[0], 2), (True, held[1], 3), (True, held[2], 4),
+        (False, held[3], 4)]
+    assert considered == ["pass 1"] and trainer.background is None
+    rows = progress(tmp_path)
+    assert [r["gradient_steps"] for r in rows] == [2, 2, 2, 2]
+    assert [r["transitions"] for r in rows] == held
+    # Host time of the steps around every episode.
+    assert all(set(r["host_seconds"]) == {"prepare", "start", "check", "wait_training", "learn",
+                                          "last_read", "last_read_rows", "join"} for r in rows)
+    # One upload per episode, each before the updates of that episode start.
+    assert board.calls.count("upload") == 4
+
+
+def test_async_training_keeps_the_order_of_the_synchronous_run_for_tripped_episodes(tmp_path):
+    board = FakeBoard(trips={2})
+    trainer = make_trainer(board, tmp_path, mode="sweep", async_training=True,
+                           sweep_speeds=(0.0, 100.0))
+    calls = spy_on_updates(trainer)
+    train_sweep(trainer, 1)
+    rows = progress(tmp_path)
+    # The tripped attempt is stored, the episode repeated; every attempt had its updates.
+    assert [(r["attempt"], r["trips"]) for r in rows] == [(1, 0), (1, 1), (2, 0)]
+    assert [c["thread"] == "host-training" for c in calls] == [False, True, True, False]
+    assert len(trainer.replay) == rows[-1]["transitions"]
+
+
+def test_async_training_raises_an_error_of_the_background_updates(tmp_path):
+    board = FakeBoard()
+    trainer = make_trainer(board, tmp_path, mode="sweep", async_training=True,
+                           sweep_speeds=(0.0, 100.0))
+    update = trainer.learner.update
+    state = {"calls": 0}
+
+    def failing(replay, rng, steps, **options):
+        state["calls"] += 1
+        if state["calls"] == 2:
+            raise RuntimeError("update failed")
+        return update(replay, rng, steps, **options)
+
+    trainer.learner.update = failing
+    with pytest.raises(RuntimeError, match="update failed"):
+        train_sweep(trainer, 1)
+    assert trainer.background is None
+
+
+def test_free_shaft_without_catching_never_uses_the_prime_mover_for_training(tmp_path):
+    board = FakeBoard()
+    bench = Bench(board, RECORDING, PLANT_REAL)
+    bench.collect(TRAINING, 400.0, free_shaft=True, catch=False)
+    bench.collect(TRAINING, 400.0, free_shaft=True, catch=False)
+    # Armed with the DUT inverter only; no speed reference, no M1 enable.
+    assert ("button", 1) not in board.calls and board.sent("m1_n_ref") == []
+    assert board.calls[:4] == [("button", 9), "enable_system", ("button", 2), "enable_control"]
+    assert board.enabled[:2] == [False, True] and len(board.episodes) == 2
+    # The evaluation still gets the prime mover, taken over at the speed of the shaft.
+    board.calls.clear()
+    bench.collect(EVALUATION, 100.0)
+    assert board.calls[0][0] == "m1_n_ref" and board.calls[1] == ("button", 1)
+    assert board.enabled[:2] == [True, True] and board.episodes[2][1] == 100.0
+    # After that, training switches M1 off again.
+    bench.collect(TRAINING, 0.0, free_shaft=True, catch=False)
+    assert board.enabled[:2] == [False, True]
+
+
+def test_free_shaft_without_catching_waits_for_the_shaft_to_coast_down(monkeypatch):
+    board = FakeBoard()
+    bench = Bench(board, RECORDING, PLANT_REAL)
+    speeds = iter([700.0, 650.0, 545.0, 539.0])
+    latest = bench.latest
+    seen = []
+
+    def coasting():
+        row = dict(latest())
+        if seen is not None and bench.uz.platform == pmsm_bench.PLATFORM_CONTROL and len(seen) < 4:
+            row[pmsm_bench.SPEED] = next(speeds)
+            seen.append(row[pmsm_bench.SPEED])
+        return row
+
+    monkeypatch.setattr(bench, "latest", coasting)
+    bench.collect(TRAINING, 0.0, free_shaft=True, catch=False)
+    # The start waits until the shaft is below 90 % of the 600 rpm of the firmware.
+    assert seen[-1] == 539.0 and len(board.episodes) == 1
+    assert pmsm_bench.FREE_SHAFT_START_FRACTION * pmsm.FREE_SHAFT_SOFT_SPEED_RPM == 540.0
+
+
 def test_free_shaft_applies_to_training_episodes_only(tmp_path):
     board = FakeBoard()
     trainer = make_trainer(board, tmp_path, plant=PLANT_REAL, mode="sweep", free_shaft=True,

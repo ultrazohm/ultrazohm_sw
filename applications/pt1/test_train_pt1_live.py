@@ -1,7 +1,9 @@
 """Launcher checks that do not program hardware or require GUI dependencies."""
 
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -103,6 +105,25 @@ class LiveLauncherTests(unittest.TestCase):
         self.assertIsNone(defaults.checkpoint)
         self.assertIn("pmsm-live-pmsm_ddpg-swmodel-", defaults.output.name)
 
+    def test_backend_defaults_to_torch_and_a_checkpoint_keeps_its_backend(self):
+        self.assertEqual(parse_args([]).backend, "torch")
+        self.assertEqual(parse_args(["--backend", "jax", "--mode", "sweep"]).backend, "jax")
+        with self.assertRaises(SystemExit):
+            parse_args(["--backend", "numpy"])
+        with tempfile.TemporaryDirectory() as run:
+            # A checkpoint without the setting is from the PyTorch learner.
+            parse_args(["--checkpoint", run])
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()) as stderr:
+                parse_args(["--checkpoint", run, "--backend", "jax"])
+            self.assertIn("trained with --backend torch", stderr.getvalue())
+            (Path(run) / "settings.json").write_text('{"backend": "jax"}')
+            parse_args(["--checkpoint", run, "--backend", "jax"])
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()) as stderr:
+                parse_args(["--checkpoint", run])
+            self.assertIn("cannot be continued with --backend torch", stderr.getvalue())
+            # Both backends write the same network files: an evaluation takes either.
+            parse_args(["--checkpoint", run, "--evaluate-only"])
+
     def test_cli_only_flash_and_real_plant_options(self):
         args = parse_args(["--no-viewer", "--flash", "--xsct", "/opt/xsct", "--plant", "real",
                            "--viewer-endpoint", "127.0.0.1:19740"])
@@ -159,7 +180,69 @@ class LiveLauncherTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             parse_args(["--mode", "sweep", "--integrator-gain", "1.5"])
         self.assertFalse(args.free_shaft)
-        self.assertTrue(parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft"]).free_shaft)
+        # A song as exploration signal: the catalog of the firmware build gives its index.
+        self.assertEqual((args.exploration, args.song_index), ("gaussian", 0))
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "uz_music_song_data.json"
+            with patch("train_pt1_live.SONG_CATALOG", catalog):
+                with self.assertRaises(SystemExit):  # no songs generated
+                    parse_args(["--mode", "sweep", "--exploration", "song"])
+                catalog.write_text('{"songs": [{"index": 0, "id": "DEMO"}, {"index": 1, "id": "B"}]}')
+                song = parse_args(["--mode", "sweep", "--plant", "real", "--exploration", "song"])
+                self.assertEqual((song.song_index, song.episode_seconds, song.gradient_steps),
+                                 (0, 30.0, 3000))
+                # Noise as for the melody.
+                self.assertEqual((song.noise_sigma, song.noise_final), (0.06, 0.02))
+                song = parse_args(["--mode", "sweep", "--exploration", "song", "--song", "B",
+                                   "--episode-seconds", "12.5"])
+                self.assertEqual((song.song_index, song.gradient_steps), (1, 1250))
+                # The name of the audio file: its extension and the case do not matter.
+                for name in ("b", "B.mp3", "demo.MP3"):
+                    song = parse_args(["--mode", "sweep", "--exploration", "song", "--song", name])
+                    self.assertEqual(song.song_index, 0 if "demo" in name else 1)
+                for refused in (["--song", "C"], ["--episode-seconds", "0.5"],
+                                ["--episode-seconds", "601"]):
+                    with self.assertRaises(SystemExit):
+                        parse_args(["--mode", "sweep", "--exploration", "song", *refused])
+                with self.assertRaises(SystemExit):
+                    parse_args(["--mode", "short", "--exploration", "song"])
+                # A song file is loaded at the start of the run: no catalog entry needed.
+                audio = Path(directory) / "tune.mp3"
+                audio.write_bytes(b"x")
+                loaded = parse_args(["--mode", "sweep", "--exploration", "song",
+                                     "--song-file", str(audio)])
+                self.assertEqual((loaded.song_file, loaded.song_index), (audio, 0))
+                for refused in (["--song-file", str(audio), "--song", "B"],
+                                ["--song-file", str(Path(directory) / "missing.mp3")]):
+                    with self.assertRaises(SystemExit):
+                        parse_args(["--mode", "sweep", "--exploration", "song", *refused])
+            with self.assertRaises(SystemExit):  # only with the song exploration
+                parse_args(["--mode", "sweep", "--song-file", str(audio)])
+        self.assertTrue(args.catch_to_standstill)
+        free = ["--mode", "sweep", "--plant", "real", "--free-shaft"]
+        self.assertFalse(parse_args([*free, "--catch-to-standstill=false"]).catch_to_standstill)
+        self.assertTrue(parse_args([*free, "--catch-to-standstill", "true"]).catch_to_standstill)
+        for refused in ([*free, "--catch-to-standstill=maybe"],
+                        ["--mode", "sweep", "--catch-to-standstill=false"]):
+            with self.assertRaises(SystemExit):
+                parse_args(refused)
+        self.assertFalse(args.async_training)
+        self.assertTrue(parse_args(["--mode", "sweep", "--async-training"]).async_training)
+        with self.assertRaises(SystemExit):
+            parse_args(["--mode", "short", "--async-training"])
+        self.assertEqual((args.weight_upload, parse_args(
+            ["--mode", "sweep", "--weight-upload", "block"]).weight_upload), ("fields", "block"))
+        free = parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft"])
+        # Five episodes per pass from standstill; the evaluation keeps the sweep speeds.
+        self.assertTrue(free.free_shaft)
+        self.assertEqual((free.speed_schedule, len(free.sweep_speeds)), ((0.0,) * 5, 19))
+        free = parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft",
+                           "--free-shaft-episodes", "2", "--sweep-speeds=-300,300"])
+        self.assertEqual((free.speed_schedule, free.sweep_speeds), ((0.0, 0.0), (-300.0, 300.0)))
+        self.assertIsNone(args.speed_schedule)
+        with self.assertRaises(SystemExit):
+            parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft",
+                        "--free-shaft-episodes", "0"])
         for refused in (["--mode", "sweep", "--plant", "swmodel"], ["--mode", "short", "--plant", "real"],
                         ["--mode", "sweep", "--plant", "real", "--manual-arm"]):
             with self.assertRaises(SystemExit):

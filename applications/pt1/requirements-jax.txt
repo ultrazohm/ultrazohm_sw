@@ -1,0 +1,3 @@
+# Only for train_pt1_live.py --backend jax (pmsm_learner_jax.py), on top of requirements.txt.
+# The default --backend torch does not import jax. The PyPI wheel is the CPU build.
+jax

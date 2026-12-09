@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # The PT1 demo actors (dqn, ddpg) are compiled into this branch's firmware but not wired
 # to a button or control mode, so only the PMSM algorithms can be trained here.
 ALGORITHMS = ("pmsm_ddpg", "pmsm_td3")
+# Mirrors learners.BACKENDS (not imported: --help works without torch).
+BACKENDS = ("torch", "jax")
 # Gaussian action noise relative to the full voltage range. 0.1 is 2.8 V rms per axis;
 # the 0.3 that jax uses for TD3 trips the 5 A limit on exploration alone.
 # Exploration noise. The real plant trips at a third of the noise the model takes: with 0.1
@@ -38,7 +40,13 @@ WARMUP_EPISODES = 3
 # Episodes after which only the critic is trained. Off by default: on the simulator it moved the
 # trips to the first episode with actor updates and did not reduce them (v17 runs).
 CRITIC_ONLY_EPISODES = 0
-EXPLORATION = ("gaussian", "melody")
+EXPLORATION = ("gaussian", "melody", "song")
+# Songs of the firmware build, written by music/convert_music.py next to the generated C data.
+SONG_CATALOG = (Path(__file__).resolve().parents[2]
+                / "vitis/software/Baremetal/src/uz/uz_music_player/uz_music_song_data.json")
+SONG_SUFFIXES = (".mp3", ".wav", ".flac", ".ogg", ".m4a", ".mp4", ".webm", ".aac", ".opus")
+# Host updates per second of a song episode: as the 1000 of a 10 s sweep episode.
+SONG_GRADIENT_STEPS_PER_SECOND = 100
 # The melody's low octave drives more current than noise of the same sigma: 0.2 trips the model.
 MELODY_SIGMA = {"swmodel": (0.08, 0.03), "real": (0.06, 0.02)}
 REFERENCE_STEP_A = 0.5
@@ -241,6 +249,44 @@ def require_checkpoint_for_plant(args):
         )
 
 
+def pmsm_song_episode_seconds():
+    """Shortest and longest song episode of the firmware in seconds."""
+    from pmsm_learner import SONG_EPISODE_SECONDS
+
+    return SONG_EPISODE_SECONDS
+
+
+def song_index(song_id, catalog=None):
+    """Index on the board of the song with this id (None: the first song).
+
+    The catalog is the description that music/convert_music.py writes with the C data of the
+    firmware; the firmware must have been built from that data (UZ_MUSIC_SONGS_GENERATED 1U).
+    """
+    catalog = SONG_CATALOG if catalog is None else catalog
+    if not catalog.is_file():
+        raise ValueError(f"No songs: {catalog} does not exist. Run music/convert_music.py, set "
+                         "UZ_MUSIC_SONGS_GENERATED to 1U in uz_global_configuration.h and flash")
+    songs = json.loads(catalog.read_text())["songs"]
+    if song_id is None:
+        return int(songs[0]["index"])
+    # The id is the name of the audio file; its extension and the case do not matter.
+    wanted = song_id.lower()
+    for song in songs:
+        if wanted in (song["id"].lower(), *(song["id"].lower() + suffix for suffix in SONG_SUFFIXES)):
+            return int(song["index"])
+    raise ValueError(f"--song {song_id}: the firmware has {', '.join(s['id'] for s in songs)}")
+
+
+def parse_bool(text):
+    """true/false of a command-line option."""
+    value = text.strip().lower()
+    if value in ("true", "1", "yes", "on"):
+        return True
+    if value in ("false", "0", "no", "off"):
+        return False
+    raise argparse.ArgumentTypeError(f"expected true or false, got {text!r}")
+
+
 def parse_args(argv=None):
     """Parse launcher options and validate them before touching hardware."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -249,6 +295,15 @@ def parse_args(argv=None):
         choices=ALGORITHMS,
         default="pmsm_ddpg",
         help="host learner for the R5 actor (default: pmsm_ddpg)",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        default="torch",
+        help="toolchain of the host learner. torch: pmsm_learner.py, one Python iteration "
+        "per update. jax: pmsm_learner_jax.py, the same algorithm with all updates of a "
+        "training call as one compiled loop (needs requirements-jax.txt). A --checkpoint "
+        "is continued with the backend that wrote it (default: torch)",
     )
     parser.add_argument(
         "--plant",
@@ -356,8 +411,48 @@ def parse_args(argv=None):
         "axes in every step. melody: a voltage vector of the amplitude sigma that rotates "
         "with the notes of Jingle Bells; every warm-up and training episode is then as long "
         "as the song (51.2 s instead of 10 s; warm-up in the low, middle and high octave in "
-        "turn, training in the middle one) "
-        "(default: gaussian)",
+        "turn, training in the middle one). song: a song of the firmware (--song) as "
+        "voltage vector of the amplitude sigma; training episodes are --episode-seconds long "
+        "and the song goes on from episode to episode (default: gaussian)",
+    )
+    parser.add_argument(
+        "--song",
+        help="with --exploration song: name of the song, i.e. of its audio file in "
+        "music/audio with or without extension, e.g. --song last_christmas (default: the "
+        "first song of the firmware)",
+    )
+    parser.add_argument(
+        "--async-training",
+        action="store_true",
+        help="sweep mode: run the host updates while the next episode is recorded instead of "
+        "between two episodes, so that the pause between episodes is only the upload and the "
+        "speed change. The actor on the board is then one episode behind the data: the "
+        "updates during an episode use the data up to the episode before it. The first "
+        "updates of a run (empty buffer) and those before an evaluation run as without the "
+        "option",
+    )
+    parser.add_argument(
+        "--song-file",
+        type=Path,
+        help="with --exploration song, instead of --song: audio file that is converted and "
+        "loaded into the board at the start of the run (block transfer), up to about 13 "
+        "minutes. The firmware does not have to contain the song",
+    )
+    parser.add_argument(
+        "--weight-upload",
+        choices=("fields", "block"),
+        default="fields",
+        help="how the actor parameters get to the board. fields: one value per command "
+        "through the send fields (about 1.9 s for the PMSM actor). block: all parameters as "
+        "one block with a CRC-32 over the block transfer port of the firmware "
+        "(block_transfer.py) (default: fields)",
+    )
+    parser.add_argument(
+        "--episode-seconds",
+        type=float,
+        default=30.0,
+        help="with --exploration song: length of a training episode in seconds, 1 to 600 "
+        "(default: 30)",
     )
     parser.add_argument(
         "--melody-octave",
@@ -441,10 +536,28 @@ def parse_args(argv=None):
         help="sweep mode on the real plant: training and warm-up episodes run without prime "
         "mover. M1 brings the shaft to standstill and is then disabled (tristated) for the "
         "episode, so the torque of the DUT sets the speed. The firmware mirrors a q "
-        "reference that accelerates the shaft above 1000 rpm and ends the episode at "
-        "1300 rpm (no trip, no penalty). The speeds of --sweep-speeds or --speed-schedule "
-        "then only set the number of episodes per pass and the speeds of the evaluation, "
-        "which always runs with the prime mover",
+        "reference that accelerates the shaft above 600 rpm and ends the episode at "
+        "800 rpm (no trip, no penalty). A pass has --free-shaft-episodes training episodes; "
+        "--sweep-speeds only sets the speeds of the evaluation, which always runs with the "
+        "prime mover",
+    )
+    parser.add_argument(
+        "--catch-to-standstill",
+        type=parse_bool,
+        default=True,
+        metavar="true|false",
+        help="with --free-shaft: true: before every training episode M1 takes over the shaft "
+        "at the speed it has, brings it to standstill and is switched off again. false: M1 "
+        "stays off during the training; an episode starts with the speed that the one before "
+        "left, as soon as it is below 540 rpm (the firmware starts up to 600 rpm). The "
+        "evaluation uses M1 in both cases (default: true)",
+    )
+    parser.add_argument(
+        "--free-shaft-episodes",
+        type=int,
+        default=5,
+        help="with --free-shaft: training episodes per pass, all from standstill. Not used "
+        "with --speed-schedule, whose length then sets the number (default: 5)",
     )
     parser.add_argument(
         "--integrator-gain",
@@ -509,13 +622,34 @@ def parse_args(argv=None):
         help="CLI-only: do not start DataViewer; exit after training",
     )
     args = parser.parse_args(argv)
+    args.song_index = 0
+    if args.exploration == "song":
+        if args.mode != "sweep":
+            parser.error("--exploration song needs --mode sweep")
+        low, high = pmsm_song_episode_seconds()
+        if not low <= args.episode_seconds <= high:
+            parser.error(f"--episode-seconds must be in [{low:g}, {high:g}]")
+        if args.song_file is not None:
+            if args.song is not None:
+                parser.error("--song-file and --song exclude each other")
+            if not args.song_file.is_file():
+                parser.error(f"--song-file {args.song_file} does not exist")
+        else:
+            try:
+                args.song_index = song_index(args.song)
+            except ValueError as error:
+                parser.error(str(error))
+    elif args.song_file is not None:
+        parser.error("--song-file needs --exploration song")
     if args.gradient_steps is None:
         melody = args.mode == "sweep" and args.exploration == "melody"
         args.gradient_steps = MELODY_GRADIENT_STEPS if melody else GRADIENT_STEPS[args.mode]
+        if args.exploration == "song":
+            args.gradient_steps = round(SONG_GRADIENT_STEPS_PER_SECOND * args.episode_seconds)
     if args.batch_size is None:
         args.batch_size = BATCH_SIZE[args.mode]
     sweep = args.mode == "sweep"
-    sweep_sigma = (MELODY_SIGMA if args.exploration == "melody" else SWEEP_NOISE_SIGMA)[args.plant]
+    sweep_sigma = (SWEEP_NOISE_SIGMA if args.exploration == "gaussian" else MELODY_SIGMA)[args.plant]
     if args.noise_final is None:
         # A given start value alone keeps its old meaning: constant noise.
         args.noise_final = sweep_sigma[1] if sweep and args.noise_sigma is None else args.noise_sigma
@@ -571,9 +705,18 @@ def parse_args(argv=None):
         parser.error(f"--checkpoint {args.checkpoint} is not a run directory")
     if not 0 < args.reward_bad <= 1:
         parser.error("--reward-bad must be in (0, 1]")
+    if args.async_training and args.mode != "sweep":
+        parser.error("--async-training needs --mode sweep")
     if args.free_shaft and (args.mode != "sweep" or args.plant != "real"):
         parser.error("--free-shaft needs --mode sweep and --plant real: the software model "
                      "on the board has an imposed speed")
+    if args.free_shaft_episodes < 1:
+        parser.error("--free-shaft-episodes must be at least 1")
+    if args.free_shaft and args.speed_schedule is None:
+        # Every free-shaft episode starts at standstill; the evaluation keeps --sweep-speeds.
+        args.speed_schedule = (0.0,) * args.free_shaft_episodes
+    if not args.catch_to_standstill and not args.free_shaft:
+        parser.error("--catch-to-standstill=false needs --free-shaft")
     if args.free_shaft and args.manual_arm:
         parser.error("--free-shaft enables and disables M1 itself; it cannot be used with "
                      "--manual-arm")
@@ -596,6 +739,12 @@ def parse_args(argv=None):
         if before[0] != now[0] or (now[0] == "sigmoid" and before[1] != now[1]):
             parser.error(f"--checkpoint was trained with reward {before[0]} "
                          f"(bad {before[1]}); it cannot be continued with {now[0]} (bad {now[1]})")
+        # Both backends write the same network files, but a continued run is the run of one
+        # learner: a settings file without the entry is from before there were two.
+        before = trained.get("backend", "torch")
+        if before != args.backend:
+            parser.error(f"--checkpoint was trained with --backend {before}; it cannot be "
+                         f"continued with --backend {args.backend}")
     if args.actor_csv is not None and not args.actor_csv.is_dir():
         parser.error(f"--actor-csv {args.actor_csv} is not a directory")
     if args.actor_csv is not None and (args.checkpoint is not None or not args.evaluate_only):
@@ -619,10 +768,12 @@ def viewer_supports_live(parser):
     return False
 
 
-def check_dependencies(viewer=True):
+def check_dependencies(viewer=True, backend="torch"):
     """Keep --help usable without optional training and GUI dependencies."""
 
     required = ["ultrazohm_cli", "torch", "numpy", "polars"]
+    if backend == "jax":
+        required.append("jax")
     if viewer:
         required.append("ultrazohm_dataviewer")
     missing = [name for name in required if importlib.util.find_spec(name) is None]
@@ -635,7 +786,9 @@ def check_dependencies(viewer=True):
         )
 
     # Fail before programming if learner dependencies are missing.
-    import learners  # noqa: F401
+    import learners
+
+    learners.learner_class("pmsm_ddpg", backend)
 
 
 def attach_viewer(viewer, endpoint):
@@ -686,7 +839,7 @@ def main(argv=None):
     """Prepare the run, program the board, and manage the training session."""
     args = parse_args(argv)
     use_viewer = not args.no_viewer
-    check_dependencies(viewer=use_viewer)
+    check_dependencies(viewer=use_viewer, backend=args.backend)
 
     from ultrazohm_cli import Acquisition, Client
 

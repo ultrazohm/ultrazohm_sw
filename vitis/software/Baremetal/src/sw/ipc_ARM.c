@@ -248,7 +248,7 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 		case (Set_Send_Field_30): // RL-Explore
 			data->av.snd_fld[30] = value;
 #if UZ_PT1_TRAINING == 1U
-			/* 0 Gaussian noise, 1..3 melody in the low, middle or high octave. */
+			/* 0 Gaussian noise, 1..3 melody in the low, middle or high octave, 4 + n song n of the catalog. */
 			uz_actor_pmsm_replay_set_exploration(value);
 #endif
 			break;
@@ -258,6 +258,14 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 #if UZ_PT1_REPLAY == 1U
 			/* 1 sum of the normalized error (IEMDC), 1e-4 its time integral, 0 integrators off. */
 			uz_actor_pmsm_replay_set_integral_gain(value);
+#endif
+			break;
+
+		case (Set_Send_Field_32): // RL-Song-Time
+			data->av.snd_fld[32] = value;
+#if UZ_PT1_TRAINING == 1U
+			/* Length in seconds of a training episode of run mode 5 that explores with a song. */
+			uz_actor_pmsm_replay_set_song_episode_time(value);
 #endif
 			break;
 

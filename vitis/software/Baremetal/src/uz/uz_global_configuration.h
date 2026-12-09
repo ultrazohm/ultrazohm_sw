@@ -21,6 +21,16 @@
 #error UZ_PT1_TRAINING requires UZ_PT1_REPLAY
 #endif
 
+// Songs of the music player (uz_music_player), e.g. as exploration signal of the RL training.
+// 1U compiles uz/uz_music_player/uz_music_song_data.inc, which applications/pt1/music/convert_music.py
+// generates from its manifest; the file is not part of the repository. 0U: no songs in the firmware.
+#ifndef UZ_MUSIC_SONGS_GENERATED
+#define UZ_MUSIC_SONGS_GENERATED 0U
+#endif
+#if (UZ_MUSIC_SONGS_GENERATED != 0U) && (UZ_MUSIC_SONGS_GENERATED != 1U)
+#error UZ_MUSIC_SONGS_GENERATED must be 0U or 1U
+#endif
+
 #ifndef TEST
 
 // Hardware version of the UltraZohm

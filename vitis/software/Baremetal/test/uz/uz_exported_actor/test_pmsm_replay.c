@@ -5,8 +5,10 @@
 #include "uz_actor_pmsm_replay.h"
 #include "uz_actor_pt1_replay.h"
 #include "pmsm_ddpg_config.h"
+#include "uz_music_player.h"
 TEST_SOURCE_FILE("uz_actor_pmsm_replay.c")
 TEST_SOURCE_FILE("uz_inclined_sine_jerk_free.c")
+TEST_SOURCE_FILE("uz_music_player.c")
 TEST_SOURCE_FILE("uz_actor_pmsm_example.c")
 TEST_SOURCE_FILE("uz_actor_pt1_replay.c")
 TEST_SOURCE_FILE("uz_actor_pt1_example.c")
@@ -81,9 +83,50 @@ static void assert_rejected(enum uz_actor_pmsm_replay_reject reason) {
 	TEST_ASSERT_EQUAL_FLOAT(0.0f, s->sample);
 }
 
+/* Catalog of this test instead of uz_music_song_catalog.c: a song with two channels and one with one.
+ * Its header is not included: Ceedling would link uz_music_song_catalog.c for it. */
+uint32_t uz_music_song_catalog_count(void);
+uint32_t uz_music_song_catalog_firmware_count(void);
+const struct uz_music_player_song *uz_music_song_catalog_get(uint32_t index);
+#define TEST_SONG_FRAMES 3000U
+#define TEST_MONO_FRAMES 700U
+static int16_t test_song_samples[2U * TEST_SONG_FRAMES];
+static int16_t test_mono_samples[TEST_MONO_FRAMES];
+static const struct uz_music_player_song test_songs[2] = {
+        {.samples = test_song_samples, .frames = TEST_SONG_FRAMES, .channels = 2U},
+        {.samples = test_mono_samples, .frames = TEST_MONO_FRAMES, .channels = 1U}};
+
+uint32_t uz_music_song_catalog_count(void) {
+	return 2U;
+}
+
+/* The second song counts as loaded at runtime. */
+uint32_t uz_music_song_catalog_firmware_count(void) {
+	return 1U;
+}
+
+const struct uz_music_player_song *uz_music_song_catalog_get(uint32_t index) {
+	return &test_songs[index];
+}
+
+static float test_song_direct(uint32_t frame) {
+	return (float)test_song_samples[2U * frame] / UZ_MUSIC_PLAYER_FULL_SCALE;
+}
+
+static float test_song_quadrature(uint32_t frame) {
+	return (float)test_song_samples[(2U * frame) + 1U] / UZ_MUSIC_PLAYER_FULL_SCALE;
+}
+
 void setUp(void) {
 	static bool initialized = false;
 	if (!initialized) {
+		for (uint32_t frame = 0U; frame < TEST_SONG_FRAMES; frame++) {
+			test_song_samples[2U * frame] = (int16_t)((int32_t)(frame * 10U) - 15000);
+			test_song_samples[(2U * frame) + 1U] = (int16_t)(20000 - (int32_t)(frame * 13U));
+		}
+		for (uint32_t frame = 0U; frame < TEST_MONO_FRAMES; frame++) {
+			test_mono_samples[frame] = (int16_t)(30000 - (int32_t)(frame * 40U));
+		}
 		uz_actor_pt1_replay_init(10000.0f);
 		uz_actor_pmsm_replay_init(10000.0f);
 		initialized = true;
@@ -92,6 +135,7 @@ void setUp(void) {
 	uz_actor_pmsm_replay_set_noise_sigma(0.0f);
 	uz_actor_pmsm_replay_set_reference_limit(UZ_ACTOR_PMSM_REFERENCE_LIMIT_A);
 	uz_actor_pmsm_replay_set_exploration(0.0f);
+	uz_actor_pmsm_replay_set_song_episode_time(UZ_ACTOR_PMSM_SONG_EPISODE_DEFAULT_S);
 	uz_actor_pmsm_replay_set_integral_gain(PMSM_DDPG_INTEGRAL_GAIN_DEFAULT);
 	uz_actor_pmsm_replay_set_seed(1.0f);
 	/* Outside control state: clears the phase-current sum counter. */
@@ -308,7 +352,7 @@ static struct uz_actor_pmsm_replay_inputs free_shaft_inputs(float speed_rpm) {
 	return inputs;
 }
 
-void test_free_shaft_starts_training_episodes_from_standstill_only(void) {
+void test_free_shaft_starts_training_episodes_below_the_soft_speed_limit(void) {
 	upload_policy(0.0f);
 	/* Evaluation needs the prime mover. */
 	(void)start(2.0f, free_shaft_inputs(0.0f));
@@ -316,16 +360,25 @@ void test_free_shaft_starts_training_episodes_from_standstill_only(void) {
 	(void)start(4.0f, free_shaft_inputs(0.0f));
 	assert_rejected(UZ_PMSM_REPLAY_REJECT_NOT_ENABLED);
 
-	/* The shaft has to stand still, whatever the speed reference of the disabled prime mover is. */
-	struct uz_actor_pmsm_replay_inputs turning = free_shaft_inputs(100.0f);
-	turning.speed_reference_rpm = 100.0f;
-	(void)start(3.0f, turning);
+	/* Too fast in either direction. */
+	(void)start(3.0f, free_shaft_inputs(UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM + 1.0f));
 	assert_rejected(UZ_PMSM_REPLAY_REJECT_SPEED);
-	struct uz_actor_pmsm_replay_inputs standstill = free_shaft_inputs(0.0f);
-	standstill.speed_reference_rpm = 500.0f;
-	(void)start(3.0f, standstill);
+	(void)start(3.0f, free_shaft_inputs(-(UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM + 1.0f)));
+	assert_rejected(UZ_PMSM_REPLAY_REJECT_SPEED);
+
+	/* The shaft may turn with what the episode before left, whatever the speed reference of the disabled
+	 * prime mover is. The actor observes that speed from the first step on. */
+	struct uz_actor_pmsm_replay_inputs turning = free_shaft_inputs(-(UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM - 1.0f));
+	turning.speed_reference_rpm = 500.0f;
+	(void)start(3.0f, turning);
 	TEST_ASSERT_TRUE(uz_actor_pmsm_replay_is_active());
 	TEST_ASSERT_EQUAL_FLOAT((float)UZ_PMSM_REPLAY_REJECT_NONE, s->reject);
+	TEST_ASSERT_EQUAL_FLOAT(turning.speed_rpm, s->speed_rpm);
+	uz_actor_pmsm_replay_stop();
+
+	/* Standstill as well. */
+	(void)start(3.0f, free_shaft_inputs(0.0f));
+	TEST_ASSERT_TRUE(uz_actor_pmsm_replay_is_active());
 }
 
 void test_free_shaft_moves_an_applied_q_reference_to_its_mirror_image_without_a_step(void) {
@@ -451,6 +504,78 @@ void test_free_shaft_speed_limit_ends_the_episode_without_platform_stop(void) {
 	TEST_ASSERT_TRUE(outputs.stop_platform);
 	TEST_ASSERT_EQUAL_FLOAT((float)UZ_PMSM_REPLAY_OVERCURRENT, s->terminated);
 	TEST_ASSERT_EQUAL_FLOAT((float)UZ_PMSM_REPLAY_STATE_TRIPPED, s->state);
+}
+
+void test_song_exploration_adds_its_two_channels_to_the_voltages_and_goes_on_over_episodes(void) {
+	const float sigma = 0.1f;
+	upload_policy(0.0f);
+	uz_actor_pmsm_replay_set_noise_sigma(sigma);
+	uz_actor_pmsm_replay_set_exploration(4.0f);
+	uz_actor_pmsm_replay_set_song_episode_time(1.0f);
+	/* The actor outputs 0, so the logged action is the exploration signal. */
+	(void)start(5.0f, model_inputs(0.0f));
+	TEST_ASSERT_TRUE(uz_actor_pmsm_replay_is_active());
+	for (uint32_t step = 0U; step < 10000U; step++) {
+		const uint32_t frame = step % TEST_SONG_FRAMES;
+		TEST_ASSERT_FLOAT_WITHIN(1.0e-6f, sigma * test_song_direct(frame), s->action[0]);
+		TEST_ASSERT_FLOAT_WITHIN(1.0e-6f, sigma * test_song_quadrature(frame), s->action[1]);
+		TEST_ASSERT_EQUAL_FLOAT((float)(step + 1U), s->sample);
+		if (step < 9999U) {
+			TEST_ASSERT_TRUE(uz_actor_pmsm_replay_is_active());
+			(void)uz_actor_pmsm_replay_step(model_inputs(0.0f));
+		}
+	}
+	/* One second at 10 kHz. */
+	TEST_ASSERT_FALSE(uz_actor_pmsm_replay_is_active());
+	TEST_ASSERT_EQUAL_FLOAT((float)UZ_PMSM_REPLAY_STATE_DONE, s->state);
+
+	/* The next episode goes on in the song, also when the host selects the same song again. */
+	uz_actor_pmsm_replay_set_exploration(4.0f);
+	(void)start(5.0f, model_inputs(0.0f));
+	TEST_ASSERT_FLOAT_WITHIN(1.0e-6f, sigma * test_song_direct(10000U % TEST_SONG_FRAMES), s->action[0]);
+	uz_actor_pmsm_replay_stop();
+
+	/* Another song starts at its beginning; one channel leaves the q axis alone. It is the song that was
+	 * loaded at runtime, which has its own selector. */
+	uz_actor_pmsm_replay_set_exploration(1000.0f);
+	(void)start(5.0f, model_inputs(0.0f));
+	TEST_ASSERT_FLOAT_WITHIN(1.0e-6f, sigma * ((float)test_mono_samples[0] / UZ_MUSIC_PLAYER_FULL_SCALE), s->action[0]);
+	TEST_ASSERT_EQUAL_FLOAT(0.0f, s->action[1]);
+	uz_actor_pmsm_replay_stop();
+	uz_actor_pmsm_replay_set_exploration(4.0f);
+	(void)start(5.0f, model_inputs(0.0f));
+	TEST_ASSERT_FLOAT_WITHIN(1.0e-6f, sigma * test_song_direct(0U), s->action[0]);
+}
+
+void test_song_selection_and_episode_time_are_checked(void) {
+	upload_policy(0.0f);
+	uz_actor_pmsm_replay_set_noise_sigma(0.1f);
+	uz_actor_pmsm_replay_set_exploration(4.0f);
+	uz_actor_pmsm_replay_set_song_episode_time(2.0f);
+	/* Not a song of the catalog: the selection stays. Invalid times are ignored as well. */
+	uz_actor_pmsm_replay_set_exploration(6.0f);
+	uz_actor_pmsm_replay_set_song_episode_time(UZ_ACTOR_PMSM_SONG_EPISODE_MIN_S - 0.1f);
+	uz_actor_pmsm_replay_set_song_episode_time(UZ_ACTOR_PMSM_SONG_EPISODE_MAX_S + 1.0f);
+	uz_actor_pmsm_replay_set_song_episode_time(NAN);
+	(void)start(5.0f, model_inputs(0.0f));
+	/* Ignored while an episode runs. */
+	uz_actor_pmsm_replay_set_song_episode_time(1.0f);
+	uint32_t steps = 1U;
+	while (uz_actor_pmsm_replay_is_active() && (steps < 100000U)) {
+		(void)uz_actor_pmsm_replay_step(model_inputs(0.0f));
+		steps++;
+	}
+	TEST_ASSERT_EQUAL_UINT32(20000U, steps);
+
+	/* With the melody, run mode 5 keeps the length of the melody. */
+	uz_actor_pmsm_replay_set_exploration(2.0f);
+	(void)start(5.0f, model_inputs(0.0f));
+	steps = 1U;
+	while (uz_actor_pmsm_replay_is_active() && (steps < (2U * UZ_ACTOR_PMSM_MELODY_STEPS))) {
+		(void)uz_actor_pmsm_replay_step(model_inputs(0.0f));
+		steps++;
+	}
+	TEST_ASSERT_EQUAL_UINT32(UZ_ACTOR_PMSM_MELODY_STEPS, steps);
 }
 
 /* Integrated d-axis error observation after 500 steps of the first reference of seed 1; the
@@ -779,7 +904,7 @@ void test_melody_exploration_plays_the_notes_with_the_amplitude_of_the_noise_sig
 	/* Ignored while an episode runs and for other values; evaluation does not explore. */
 	uz_actor_pmsm_replay_set_exploration(0.0f);
 	uz_actor_pmsm_replay_stop();
-	uz_actor_pmsm_replay_set_exploration(4.0f);
+	uz_actor_pmsm_replay_set_exploration(6.0f);
 	uz_actor_pmsm_replay_set_exploration(0.5f);
 	uz_actor_pmsm_replay_set_exploration(NAN);
 	TEST_ASSERT_UINT32_WITHIN(2U, 145U, melody_sign_changes(0U, sounding, 0.2f));

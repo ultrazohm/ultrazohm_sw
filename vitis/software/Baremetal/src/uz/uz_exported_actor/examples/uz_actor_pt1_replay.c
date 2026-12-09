@@ -35,6 +35,8 @@ enum uz_actor_pt1_update_error {
 
 struct uz_actor_pt1_update_state {
 	bool active;
+	/* Written by the background loop, read by the control interrupt. */
+	volatile bool block_hold;
 	bool target_valid;
 	bool dqn_ready;
 	bool ddpg_ready;
@@ -97,6 +99,7 @@ void uz_actor_pt1_replay_set_noise_sigma(float sigma) {
 #endif
 static struct uz_actor_pt1_update_state update = {
         .active = false,
+        .block_hold = false,
         .target_valid = true,
         .dqn_ready = true,
         .ddpg_ready = true,
@@ -118,6 +121,8 @@ struct uz_actor_pt1_replay_signals uz_actor_pt1_replay_signals = {0};
 struct uz_actor_pt1_update_status uz_actor_pt1_update_status = {.target = 1.0f};
 
 static const struct uz_exported_actor_config *uz_actor_pt1_get_update_config(void);
+static const struct uz_exported_actor_config *uz_actor_pt1_get_config(enum uz_actor_pt1_replay_actor target);
+static float uz_actor_pt1_block_value(const uint8_t *values, uint32_t position);
 static void uz_actor_pt1_publish_update_status(void);
 static uint32_t uz_actor_pt1_count_parameters(const struct uz_exported_actor_config *config);
 static bool uz_actor_pt1_parameters_are_ready(enum uz_actor_pt1_replay_actor actor);
@@ -356,7 +361,84 @@ void uz_actor_pt1_update_finish(void) {
 }
 
 bool uz_actor_pt1_update_is_active(void) {
-	return update.active;
+	return update.active || update.block_hold;
+}
+
+bool uz_actor_pt1_update_hold_for_block(bool hold) {
+	bool done = true;
+	if (hold) {
+		/* The hold first: from here on the control interrupt starts no episode. Then look whether one runs. */
+		update.block_hold = true;
+		if (update.active || (active_actor != UZ_PT1_REPLAY_IDLE) || uz_actor_pmsm_replay_is_active()) {
+			update.block_hold = false;
+			done = false;
+		}
+	} else {
+		update.block_hold = false;
+	}
+	return done;
+}
+
+static const struct uz_exported_actor_config *uz_actor_pt1_get_config(enum uz_actor_pt1_replay_actor target) {
+	const struct uz_exported_actor_config *config = NULL;
+	if (target == UZ_PT1_REPLAY_DQN) {
+		config = &pt1_dqn_config;
+	} else if (target == UZ_PT1_REPLAY_DDPG) {
+		config = &pt1_ddpg_config;
+	} else if (target == UZ_REPLAY_PMSM_DDPG) {
+		config = &pmsm_ddpg_config;
+	} else {
+		/* Not an upload target. */
+	}
+	return config;
+}
+
+uint32_t uz_actor_pt1_update_parameter_count(enum uz_actor_pt1_replay_actor target) {
+	const struct uz_exported_actor_config *config = uz_actor_pt1_get_config(target);
+	return (config != NULL) ? uz_actor_pt1_count_parameters(config) : 0U;
+}
+
+/* Parameter number `position` of a block: a little-endian float32 at any alignment. */
+static float uz_actor_pt1_block_value(const uint8_t *values, uint32_t position) {
+	float value = 0.0f;
+	(void)memcpy(&value, &values[position * (uint32_t)sizeof(float)], sizeof(float));
+	return value;
+}
+
+bool uz_actor_pt1_update_block(enum uz_actor_pt1_replay_actor target, const uint8_t *values, uint32_t count) {
+	const struct uz_exported_actor_config *config = uz_actor_pt1_get_config(target);
+	bool valid = update.block_hold && (!update.active) && (config != NULL) && (values != NULL);
+	if (valid) {
+		valid = (count == uz_actor_pt1_count_parameters(config));
+	}
+	for (uint32_t i = 0U; valid && (i < count); i++) {
+		valid = (isfinite(uz_actor_pt1_block_value(values, i)) != 0);
+	}
+	if (valid) {
+		uint32_t position = 0U;
+		for (uint32_t i = 0U; i < config->layer_count; ++i) {
+			const struct uz_nn_layer_config *layer = &config->layers[i];
+			for (uint32_t k = 0U; k < layer->length_of_weights; ++k) {
+				layer->weights[k] = uz_actor_pt1_block_value(values, position);
+				position++;
+			}
+			for (uint32_t k = 0U; k < layer->length_of_bias; ++k) {
+				layer->bias[k] = uz_actor_pt1_block_value(values, position);
+				position++;
+			}
+		}
+		/* As uz_actor_pt1_update_finish: the PT1 examples start from rest, the actor is ready. */
+		uz_actor_pt1_example_reset(&dqn, 0.0f);
+		uz_actor_pt1_example_reset(&ddpg, 0.0f);
+		update.target = target;
+		update.target_valid = true;
+		uz_actor_pt1_set_parameters_ready(true);
+		update.received = count;
+		update.expected = count;
+		update.error = UZ_ACTOR_PT1_UPDATE_OK;
+		uz_actor_pt1_publish_update_status();
+	}
+	return valid;
 }
 
 bool uz_actor_pt1_update_parameters_ready(enum uz_actor_pt1_replay_actor target) {

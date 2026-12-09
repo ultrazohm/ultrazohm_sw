@@ -61,6 +61,10 @@ SWEEP_STEPS = SWEEP_REFERENCES * SWEEP_SETPOINT_STEPS
 MELODY_EIGHTHS = 256  # UZ_ACTOR_PMSM_MELODY_EIGHTHS
 MELODY_EIGHTH_STEPS = 2000  # UZ_ACTOR_PMSM_MELODY_EIGHTH_STEPS
 MELODY_STEPS = MELODY_EIGHTHS * MELODY_EIGHTH_STEPS
+# With a song as exploration signal the host sets the length of these episodes (RL-Song-Time,
+# UZ_ACTOR_PMSM_SONG_EPISODE_MIN_S..MAX_S); None: the melody.
+SONG_EPISODE_SECONDS = (1.0, 600.0)
+SONG_EPISODE_STEPS = None
 EVALUATION_SETPOINTS = 22
 OBSERVATIONS = 9
 # A checkpoint keeps the newest transitions of its run (45 MB), so that a continued run
@@ -92,6 +96,9 @@ REJECT_REASONS = {
     7: "DC-link voltage too low",
 }
 REJECT_SPEED = 5
+# Free shaft (UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM): an episode starts up to this speed,
+# and above it the firmware lets the q reference only brake.
+FREE_SHAFT_SOFT_SPEED_RPM = 600.0
 # A trip must cost more than any sustained tracking error: the worst per-step reward inside
 # the 5 A limit is about -1.4, and -1.4 / (1 - gamma) = -28. With a weaker penalty the
 # agent is paid for tripping.
@@ -186,7 +193,7 @@ def is_training(mode):
 
 def episode_steps(mode):
     if mode == SWEEP_WARMUP:
-        return MELODY_STEPS
+        return MELODY_STEPS if SONG_EPISODE_STEPS is None else SONG_EPISODE_STEPS
     return SWEEP_STEPS if mode in (SWEEP_TRAINING, SWEEP_EVALUATION) else STEPS_PER_EPISODE
 
 
@@ -415,6 +422,9 @@ class ReplayBuffer:
         self.batch_size = int(batch_size)
         self.size = 0
         self.position = 0
+        # All transitions ever appended: tells a reader with its own copy of the buffer
+        # (pmsm_learner_jax.ReplayMirror) how many are new.
+        self.written = 0
         self.obs = np.zeros((self.capacity, OBSERVATIONS), dtype=np.float32)
         self.action = np.zeros((self.capacity, 2), dtype=np.float32)
         self.reward = np.zeros(self.capacity, dtype=np.float32)
@@ -434,6 +444,7 @@ class ReplayBuffer:
             target[index] = source
         self.position = int((self.position + count) % self.capacity)
         self.size = min(self.capacity, self.size + count)
+        self.written += count
 
     COLUMNS = ("obs", "action", "reward", "next_obs", "done")
 

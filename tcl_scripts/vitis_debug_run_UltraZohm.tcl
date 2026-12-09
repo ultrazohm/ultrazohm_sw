@@ -37,7 +37,7 @@ puts "=====================================================\n\n"
 cd [getws]
 # Before the board is touched: a kernel without portMEMORY_BARRIER can freeze the A53.
 source [file join $::uz_vitis_script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
-uz_vitis_check_freertos_elf [getws] [file join [getws] $FREERTOS_ELF]
+uz_vitis_check_freertos_elf [file join [getws] $FREERTOS_ELF]
 #####################################################
 connect -url tcp:127.0.0.1:3121
 puts "INFO: Connected to target on host '127.0.0.1' and port '3121'."

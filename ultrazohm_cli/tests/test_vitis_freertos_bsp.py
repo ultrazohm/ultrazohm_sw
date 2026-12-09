@@ -288,11 +288,9 @@ class FreertosBspTest(unittest.TestCase):
         elf.write_bytes(b"\x7fELF" + "\0".join(sections).encode() + b"\0")
         return elf
 
-    def launch_check(self, *sections, override=None):
+    def launch_check(self, *sections):
         elf = self.write_elf(*sections)
-        if override:
-            (self.workspace / override).touch()
-        return self.tcl(f"uz_vitis_check_freertos_elf $workspace {{{elf.as_posix()}}}")
+        return self.tcl(f"uz_vitis_check_freertos_elf {{{elf.as_posix()}}}")
 
     def test_launch_accepts_a_kernel_with_the_barrier(self):
         result = self.launch_check(".text", fake.MARKER, ".comment")
@@ -304,21 +302,9 @@ class FreertosBspTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("The UltraZohm was not programmed", result.stderr)
         self.assertIn("uz_vitis_build_apps [getws] FreeRTOS", result.stderr)
-        self.assertIn("uz_start_without_memory_barrier.txt", result.stderr)
-
-    def test_launch_only_warns_if_the_override_file_exists(self):
-        for name in (
-            "uz_start_without_memory_barrier.txt",
-            "uz_start_without_memory_barrier.txt.txt",
-            "uz_start_without_memory_barrier",
-        ):
-            result = self.launch_check(".text", override=name)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("starting anyway", result.stdout)
-            (self.workspace / name).unlink()
 
     def test_launch_stops_if_the_elf_is_missing(self):
-        result = self.fails("uz_vitis_check_freertos_elf $workspace missing.elf")
+        result = self.fails("uz_vitis_check_freertos_elf missing.elf")
         self.assertIn("missing.elf not found", result.stderr)
 
     def launch_script(self, *sections):

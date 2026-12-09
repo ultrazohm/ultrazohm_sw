@@ -327,33 +327,16 @@ proc uz_vitis_build_apps {ws_path {names {}} {attempts 4} {pause_ms 30000}} {
 }
 
 # Stops with an error unless the kernel linked into the ELF is compiled with
-# portMEMORY_BARRIER. If the workspace folder holds the file
-# uz_start_without_memory_barrier.txt, it only warns.
-proc uz_vitis_check_freertos_elf {ws_path elf} {
+# portMEMORY_BARRIER.
+proc uz_vitis_check_freertos_elf {elf} {
   if {![file isfile $elf]} {
     error "Error (UltraZohm): $elf not found, build the FreeRTOS application.\
         The UltraZohm was not programmed."
   }
-  # Also accepts the name without or with a second extension, e.g. ".txt.txt"
-  # from the Windows Explorer.
-  set override_name uz_start_without_memory_barrier.txt
-  set override [lindex [glob -nocomplain -types f -directory $ws_path -- \
-      "[file rootname $override_name]*"] 0]
-  if {[uz_vitis_has_barrier_marker $elf]} {
-    puts "Info (UltraZohm): the FreeRTOS kernel in $elf is built with portMEMORY_BARRIER"
-    if {$override ne ""} {
-      puts "Info (UltraZohm): $override is no longer needed, you can delete it."
-    }
-    return
-  }
-  if {$override eq ""} {
+  if {![uz_vitis_has_barrier_marker $elf]} {
     error "Error (UltraZohm): the FreeRTOS kernel in $elf is not built with the\
         portMEMORY_BARRIER patch, the A53 can freeze under load. The UltraZohm was not\
-        programmed.\n[uz_vitis_freertos_fix_hint]\nTo start the UltraZohm anyway, create\
-        the (empty) file [file join $ws_path $override_name] and launch again."
+        programmed.\n[uz_vitis_freertos_fix_hint]"
   }
-  puts "Warning (UltraZohm): the FreeRTOS kernel in $elf is not built with the\
-      portMEMORY_BARRIER patch, the A53 can freeze under load."
-  puts "Warning (UltraZohm): starting anyway, because $override exists.\
-      Delete it once the workspace is fixed."
+  puts "Info (UltraZohm): the FreeRTOS kernel in $elf is built with portMEMORY_BARRIER"
 }

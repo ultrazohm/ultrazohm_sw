@@ -152,10 +152,6 @@ To fix it, run ``vitis_update_platform.tcl``, or type in the XSCT console:
 Without the Vitis GUI, you do not need these commands.
 ``build``, ``build-clean`` and ``flash`` (``ultrazohm-cli``, or ``vitis_headless.tcl`` below) build the platform first if its FreeRTOS kernel lacks the define.
 
-To start the UltraZohm anyway, create an empty file ``uz_start_without_memory_barrier.txt`` in ``ultrazohm_sw/vitis/workspace``.
-The launch then only warns, and the A53 can freeze.
-Delete the file once the workspace is fixed.
-
 The workspace scripts build the platform and the applications with the procs of this script.
 ``vitis_headless.tcl`` does so whenever it builds with Vitis instead of the generated Makefiles (first build, added or removed source files, changed platform).
 These builds behave as follows:

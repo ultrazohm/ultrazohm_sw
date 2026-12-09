@@ -160,6 +160,46 @@ enum JS_OberservableData
 	JSO_M4_TMP_H2,
 	JSO_M4_TMP_H3,
 	JSO_D3_INPUT_LOOPBACK_UINT32,
+	JSO_nn_update_active,
+	JSO_nn_update_received,
+	JSO_nn_update_error,
+	JSO_nn_update_target,
+	JSO_nn_update_expected,
+	JSO_pmsm_sample,
+	JSO_pmsm_obs_0,
+	JSO_pmsm_obs_1,
+	JSO_pmsm_obs_2,
+	JSO_pmsm_obs_3,
+	JSO_pmsm_obs_4,
+	JSO_pmsm_obs_5,
+	JSO_pmsm_obs_6,
+	JSO_pmsm_obs_7,
+	JSO_pmsm_obs_8,
+	JSO_pmsm_action_d,
+	JSO_pmsm_action_q,
+	JSO_pmsm_noise_sigma,
+	JSO_pmsm_isr,
+	JSO_pmsm_mode,
+	JSO_pmsm_id_ref,
+	JSO_pmsm_iq_ref,
+	JSO_pmsm_id,
+	JSO_pmsm_iq,
+	JSO_pmsm_vd,
+	JSO_pmsm_vq,
+	JSO_pmsm_vd_cmd,
+	JSO_pmsm_vq_cmd,
+	JSO_pmsm_saturated,
+	JSO_pmsm_speed_rpm,
+	JSO_pmsm_episode_step,
+	JSO_pmsm_terminated,
+	JSO_pmsm_ia,
+	JSO_pmsm_ib,
+	JSO_pmsm_ic,
+	JSO_pmsm_v_dc,
+	JSO_pmsm_plant,
+	JSO_pmsm_state,
+	JSO_pmsm_reject,
+	JSO_platform_state,
 	JSO_ENDMARKER
 	/* Project Wizard END: javascope_observables */
 };
@@ -229,6 +269,23 @@ enum gui_button_mapping {
 	My_Button_7,
 	My_Button_8,
 	Error_Reset,
+	// Extension of this branch: appended so that the IDs above keep their values.
+	// IDs must stay below JS_SELECT_CHANNEL_FIRST_ID (201).
+	Set_Send_Field_21,
+	Set_Send_Field_22,
+	Set_Send_Field_23,
+	Set_Send_Field_24,
+	Set_Send_Field_25,
+	Set_Send_Field_26,
+	Set_Send_Field_27,
+	Set_Send_Field_28,
+	My_Button_9,
+	My_Button_10,
+	My_Button_11,
+	My_Button_12,
+	Set_Send_Field_29,
+	Set_Send_Field_30,
+	Set_Send_Field_31,
 	GUI_BTN_ENDMARKER
 };
 
@@ -238,6 +295,8 @@ enum gui_button_mapping {
 /*
 // Description (printed text) for the send_fields top to bottom
 // Do not change the first (zero) and last (end) entries.
+// This branch has 31 send fields and 12 buttons (Set_Send_Field_21..31, My_Button_9..12).
+// The Java JavaScope GUI only knows 20 and 8; use ultrazohm_cli / ultrazohm_dataviewer.
 
 	SND_FLD_ZEROVALUE=0,
 	m1_n_ref,
@@ -260,6 +319,17 @@ enum gui_button_mapping {
 	m4_duty_c,
 	send_field_19,
 	send_field_20,
+	NN-Layer,
+	NN-Type,
+	NN-Index,
+	NN-Value,
+	NN-Target,
+	DDPG-Noise,
+	PMSM-Run,
+	RL-Seed,
+	RL-Ref-Limit,
+	RL-Explore,
+	RL-Int-Gain,
 	SND_FLD_ENDMARKER
 
 
@@ -267,6 +337,17 @@ enum gui_button_mapping {
 // Do not change the first (zero) and last (end) entries.
 
 	SND_LABELS_ZEROVALUE=0,
+	-,
+	-,
+	-,
+	-,
+	-,
+	-,
+	-,
+	-,
+	-,
+	-,
+	-,
 	-,
 	-,
 	-,
@@ -355,6 +436,10 @@ enum gui_button_mapping {
 	m12_foc,
 	m34_foc,
 	m1234_foc,
+	rl_real,
+	rl_swmodel,
+	nn_begin,
+	nn_finish,
 	MYBUTTONS_LABELS_ENDMARKER
 
 

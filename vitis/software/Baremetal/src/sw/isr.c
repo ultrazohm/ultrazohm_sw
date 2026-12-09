@@ -36,6 +36,7 @@
 #include "../uz/uz_signals/uz_signals.h"
 #include "../include/deskbench_control.h"
 #include "../uz/uz_pmsm_control/uz_pmsm_control.h"
+#include "../include/deskbench_rl.h"
 
 // Initialize the Interrupt structure
 XScuGic GIC_instance;
@@ -80,6 +81,9 @@ void update_temperatures_round_robin(void);
 //----------------------------------------------------
 void ISR_Control(void *data)
 {
+    // control_mode_m12_rl: true once an ISR in control state has written a FOC duty cycle for M1.
+    // The M1 PWM block is released in the ISR after that, not while its duty cycle is still 0.
+    static bool rl_m1_duty_cycle_written = false;
     uz_SystemTime_ISR_Tic(); // Reads out the global timer, has to be the first function in the isr
                              /* Project Wizard BEGIN: adc_readout */
     analog_adc_data = uz_dataMover_update_buffer_and_get_data();
@@ -169,6 +173,7 @@ void ISR_Control(void *data)
         dpt_counter_second_on=0;
         dpt_counter_during_off=0;
         Global_Data.dpt_mode=dpt_mode_off;
+        rl_m1_duty_cycle_written = false;
 
 
         Global_Data.rasv.pwm_2L_0_halfBridgeDutyCycle_1 = 0.0f;
@@ -210,6 +215,14 @@ void ISR_Control(void *data)
             if (Global_Data.control_mode == control_mode_dpt){
         // all other axis are tristate.
         uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0, true, true, true);
+        uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_2, true, true, true);
+        uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_3, true, true, true);
+    }else if ((Global_Data.control_mode == control_mode_m12_rl) || (Global_Data.control_mode == control_mode_rl_swmodel)){
+        // RL modes release nothing in the running state: all duty cycles are still 0 here (low side on),
+        // which would short-circuit a machine that is still turning, e.g. while re-arming after a trip.
+        rl_m1_duty_cycle_written = false;
+        uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0, true, true, true);
+        uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_1, true, true, true);
         uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_2, true, true, true);
         uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_3, true, true, true);
     }else{
@@ -344,6 +357,36 @@ void ISR_Control(void *data)
             uz_pmsm_control_enable(Global_Data.objects.m3_prime_mover_control, true);
             uz_pmsm_control_enable(Global_Data.objects.m4_dut_control, true);
             break;
+        case control_mode_m12_rl:
+            // M1 is the speed-controlled prime mover as in control_mode_m12_only_foc. The M2 FOC
+            // controller stays disabled; uz_pmsm_control_sample_duty below still updates its angle,
+            // dq currents, speed and safe-operating-region check. M2 is driven by the RL actor in
+            // deskbench_rl_update, which keeps its PWM block tristated except while an episode runs.
+            // M1 follows its inverter enable (m1_enable): while it is off, the controller is held in reset
+            // and the PWM block tristated, so the shaft is free. Free-shaft training episodes use this.
+            uz_pmsm_control_enable(Global_Data.objects.m1_prime_mover_control, Global_Data.d1_inverter_enable);
+            uz_pmsm_control_enable(Global_Data.objects.m2_dut_control, false);
+            uz_pmsm_control_enable(Global_Data.objects.m3_prime_mover_control, false);
+            uz_pmsm_control_enable(Global_Data.objects.m4_dut_control, false);
+            {
+                const bool m1_tristate = !(Global_Data.d1_inverter_enable && rl_m1_duty_cycle_written);
+                uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0, m1_tristate, m1_tristate, m1_tristate);
+            }
+            uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_2, true, true, true);
+            uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_3, true, true, true);
+            rl_m1_duty_cycle_written = Global_Data.d1_inverter_enable;
+            break;
+        case control_mode_rl_swmodel:
+            // RL actor against uz_pmsm_swmodel: no inverter switches.
+            uz_pmsm_control_enable(Global_Data.objects.m1_prime_mover_control, false);
+            uz_pmsm_control_enable(Global_Data.objects.m2_dut_control, false);
+            uz_pmsm_control_enable(Global_Data.objects.m3_prime_mover_control, false);
+            uz_pmsm_control_enable(Global_Data.objects.m4_dut_control, false);
+            uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0, true, true, true);
+            uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_1, true, true, true);
+            uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_2, true, true, true);
+            uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_3, true, true, true);
+            break;
 
         default:
             break;
@@ -395,6 +438,12 @@ void ISR_Control(void *data)
         Global_Data.rasv.pwm_2L_3_halfBridgeDutyCycle_2 = m4_duty_cycle.DutyCycle_B;
         Global_Data.rasv.pwm_2L_3_halfBridgeDutyCycle_3 = m4_duty_cycle.DutyCycle_C;
     }
+
+#if UZ_PT1_REPLAY == 1U
+    // RL current control of the DUT M2. It uses the M2 values of uz_pmsm_control_sample_duty above and
+    // overrides the M2 duty cycles while an episode runs in control_mode_m12_rl.
+    deskbench_rl_update(&Global_Data, current_state);
+#endif
 
     Global_Data.av.m1_safe_operating_region_violation = uz_pmsm_control_get_safe_operating_area_violation(Global_Data.objects.m1_prime_mover_control);
     Global_Data.av.m2_safe_operating_region_violation = uz_pmsm_control_get_safe_operating_area_violation(Global_Data.objects.m2_dut_control);

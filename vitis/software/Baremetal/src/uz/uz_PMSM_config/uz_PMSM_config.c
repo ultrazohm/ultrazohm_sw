@@ -1,7 +1,7 @@
 #include "uz_PMSM_config.h"
 #include "../uz_HAL.h"
 
-void uz_PMSM_config_assert(uz_PMSM_t config){
+void uz_PMSM_config_assert_model(uz_PMSM_t config){
     uz_assert(config.R_ph_Ohm > 0.0f);
     uz_assert(config.Ld_Henry > 0.0f);
 	uz_assert(config.Lq_Henry > 0.0f);
@@ -10,6 +10,10 @@ void uz_PMSM_config_assert(uz_PMSM_t config){
 	uz_assert(fmodf(config.polePairs, 1.0f) == 0);
     uz_assert(config.J_kg_m_squared > 0.0f);
     uz_assert(config.I_max_Ampere > 0.0f);
+}
+
+void uz_PMSM_config_assert(uz_PMSM_t config){
+    uz_PMSM_config_assert_model(config);
 }
 
 void uz_PMSM_fitting_parameter_config_assert(uz_PMSM_flux_fitting_parameter_config_t fitting_config){

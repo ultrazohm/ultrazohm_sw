@@ -1,4 +1,26 @@
 #pragma once
+
+// Build the exported-actor reinforcement-learning code: runtime weight upload and the PMSM
+// episode sequencer (uz/uz_exported_actor/examples). On this branch the switch only selects
+// whether that code is compiled; ADC, PWM and the platform state machine are not affected.
+#ifndef UZ_PT1_REPLAY
+#define UZ_PT1_REPLAY 1U
+#endif
+#if (UZ_PT1_REPLAY != 0U) && (UZ_PT1_REPLAY != 1U)
+#error UZ_PT1_REPLAY must be 0U or 1U
+#endif
+
+/* Host training adds exploration noise and transition telemetry. */
+#ifndef UZ_PT1_TRAINING
+#define UZ_PT1_TRAINING UZ_PT1_REPLAY
+#endif
+#if (UZ_PT1_TRAINING != 0U) && (UZ_PT1_TRAINING != 1U)
+#error UZ_PT1_TRAINING must be 0U or 1U
+#endif
+#if (UZ_PT1_TRAINING == 1U) && (UZ_PT1_REPLAY == 0U)
+#error UZ_PT1_TRAINING requires UZ_PT1_REPLAY
+#endif
+
 #ifndef TEST
 
 // Hardware version of the UltraZohm
@@ -52,8 +74,14 @@
 #define UZ_CURRENTCONTROL_MAX_INSTANCES                 8U
 #define UZ_INCREMENTALENCODER_MAX_INSTANCES               0U
 #define UZ_PWM_SS_2L_MAX_INSTANCES                        4U
+#if UZ_PT1_REPLAY == 1U
+/* PT1 DQN and DDPG (3 layers each), PMSM DDPG (2 layers). */
+#define UZ_NN_LAYER_MAX_INSTANCES                       8U
+#define UZ_NN_MAX_INSTANCES                             3U
+#else
 #define UZ_NN_LAYER_MAX_INSTANCES                       0U
 #define UZ_NN_MAX_INSTANCES                             0U
+#endif
 #define UZ_PMSMMODEL_MAX_INSTANCES                      0U
 #define UZ_DQ_TRANSFORMATION_IP_CORE_MAX_INSTANCES      1U
 #define UZ_MUX_AXI_MAX_INSTANCES                        1U
@@ -93,7 +121,11 @@
 #define UZ_PRNG_HALTON_MAX_INSTANCES                    0U
 #define UZ_PRNG_MAX_INSTANCES                           0U
 #define UZ_POS_TO_SPEED_PLL_MAX_INSTANCES               0U
+#if UZ_PT1_REPLAY == 1U
+#define UZ_PMSM_SWMODEL_MAX_INSTANCES                   1U /* plant of the PMSM RL software-model mode */
+#else
 #define UZ_PMSM_SWMODEL_MAX_INSTANCES                   0U
+#endif
 #define UZ_LUT_1D_MAX_INSTANCES                         0U
 #define UZ_LUT_2D_MAX_INSTANCES                         0U
 #define UZ_PMSMMODEL_6PH_DQXY_MAX_INSTANCES             0U
@@ -169,7 +201,7 @@
     #define UZ_PRNG_HALTON_MAX_INSTANCES                    50U
     #define UZ_PRNG_MAX_INSTANCES                           50U
     #define UZ_POS_TO_SPEED_PLL_MAX_INSTANCES               50U
-    #define UZ_PMSM_SWMODEL_MAX_INSTANCES                   10U
+    #define UZ_PMSM_SWMODEL_MAX_INSTANCES                   50U
     #define UZ_LUT_1D_MAX_INSTANCES                         20U
     #define UZ_PMSMMODEL_NONLINEAR_MAX_INSTANCES            50U
     #define UZ_LUT_2D_MAX_INSTANCES                         20U

@@ -19,6 +19,11 @@
 #include "../include/project_wizard_visualization.h"
 #include "../include/ipc_ARM.h"
 #include "xil_cache.h"
+#include "../include/uz_platform_state_machine.h"
+#if UZ_PT1_REPLAY == 1U
+#include "../uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "../uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
+#endif
 
 // maximum number of while loops in the polling function for the acknowledge flag
 #define POLL_FOR_ACK_TIMEOUT_COUNT	1000
@@ -37,6 +42,7 @@ static float ISR_execution_time_us;
 static float ISR_period_us;
 static float System_UpTime_seconds;
 static float System_UpTime_ms;
+static float platform_state; // platform_state_t as float: 0 idle, 1 running, 2 control, 3 error
 
 uint32_t pollErrorCnt = 0U;
 
@@ -49,6 +55,54 @@ uint32_t js_status_BareToRTOS=0;				// Contains (among other things?) the status
 //Initialize the Interrupt structure
 extern XIpiPsu IPI_instance;  	//Interrupt handler -> only instance one -> responsible for ALL interrupts of the IPI!
 
+
+#if UZ_PT1_REPLAY == 1U
+static void JavaScope_initialize_rl(void);
+
+// Weight-upload feedback and the signals of the PMSM episode sequencer.
+static void JavaScope_initialize_rl(void) {
+	js_ch_observable[JSO_nn_update_active] = &uz_actor_pt1_update_status.active;
+	js_ch_observable[JSO_nn_update_received] = &uz_actor_pt1_update_status.received;
+	js_ch_observable[JSO_nn_update_error] = &uz_actor_pt1_update_status.error;
+	js_ch_observable[JSO_nn_update_target] = &uz_actor_pt1_update_status.target;
+	js_ch_observable[JSO_nn_update_expected] = &uz_actor_pt1_update_status.expected;
+	js_ch_observable[JSO_pmsm_sample] = &uz_actor_pmsm_replay_signals.sample;
+	js_ch_observable[JSO_pmsm_obs_0] = &uz_actor_pmsm_replay_signals.observation[0];
+	js_ch_observable[JSO_pmsm_obs_1] = &uz_actor_pmsm_replay_signals.observation[1];
+	js_ch_observable[JSO_pmsm_obs_2] = &uz_actor_pmsm_replay_signals.observation[2];
+	js_ch_observable[JSO_pmsm_obs_3] = &uz_actor_pmsm_replay_signals.observation[3];
+	js_ch_observable[JSO_pmsm_obs_4] = &uz_actor_pmsm_replay_signals.observation[4];
+	js_ch_observable[JSO_pmsm_obs_5] = &uz_actor_pmsm_replay_signals.observation[5];
+	js_ch_observable[JSO_pmsm_obs_6] = &uz_actor_pmsm_replay_signals.observation[6];
+	js_ch_observable[JSO_pmsm_obs_7] = &uz_actor_pmsm_replay_signals.observation[7];
+	js_ch_observable[JSO_pmsm_obs_8] = &uz_actor_pmsm_replay_signals.observation[8];
+	js_ch_observable[JSO_pmsm_action_d] = &uz_actor_pmsm_replay_signals.action[0];
+	js_ch_observable[JSO_pmsm_action_q] = &uz_actor_pmsm_replay_signals.action[1];
+	js_ch_observable[JSO_pmsm_noise_sigma] = &uz_actor_pmsm_replay_signals.noise_sigma;
+	/* Low 16 bits of the ISR counter (written in the ISR). */
+	js_ch_observable[JSO_pmsm_isr] = &uz_actor_pt1_replay_signals.isr[0];
+	js_ch_observable[JSO_pmsm_mode] = &uz_actor_pmsm_replay_signals.mode;
+	js_ch_observable[JSO_pmsm_id_ref] = &uz_actor_pmsm_replay_signals.reference_A[0];
+	js_ch_observable[JSO_pmsm_iq_ref] = &uz_actor_pmsm_replay_signals.reference_A[1];
+	js_ch_observable[JSO_pmsm_id] = &uz_actor_pmsm_replay_signals.current_A[0];
+	js_ch_observable[JSO_pmsm_iq] = &uz_actor_pmsm_replay_signals.current_A[1];
+	js_ch_observable[JSO_pmsm_vd] = &uz_actor_pmsm_replay_signals.applied_voltage_V[0];
+	js_ch_observable[JSO_pmsm_vq] = &uz_actor_pmsm_replay_signals.applied_voltage_V[1];
+	js_ch_observable[JSO_pmsm_vd_cmd] = &uz_actor_pmsm_replay_signals.command_V[0];
+	js_ch_observable[JSO_pmsm_vq_cmd] = &uz_actor_pmsm_replay_signals.command_V[1];
+	js_ch_observable[JSO_pmsm_saturated] = &uz_actor_pmsm_replay_signals.saturated;
+	js_ch_observable[JSO_pmsm_speed_rpm] = &uz_actor_pmsm_replay_signals.speed_rpm;
+	js_ch_observable[JSO_pmsm_episode_step] = &uz_actor_pmsm_replay_signals.episode_step;
+	js_ch_observable[JSO_pmsm_terminated] = &uz_actor_pmsm_replay_signals.terminated;
+	js_ch_observable[JSO_pmsm_ia] = &uz_actor_pmsm_replay_signals.current_abc_A[0];
+	js_ch_observable[JSO_pmsm_ib] = &uz_actor_pmsm_replay_signals.current_abc_A[1];
+	js_ch_observable[JSO_pmsm_ic] = &uz_actor_pmsm_replay_signals.current_abc_A[2];
+	js_ch_observable[JSO_pmsm_v_dc] = &uz_actor_pmsm_replay_signals.dc_voltage_V;
+	js_ch_observable[JSO_pmsm_plant] = &uz_actor_pmsm_replay_signals.plant;
+	js_ch_observable[JSO_pmsm_state] = &uz_actor_pmsm_replay_signals.state;
+	js_ch_observable[JSO_pmsm_reject] = &uz_actor_pmsm_replay_signals.reject;
+}
+#endif
 
 int JavaScope_initialize(DS_Data* data)
 {
@@ -73,6 +127,10 @@ int JavaScope_initialize(DS_Data* data)
 	js_ch_observable[JSO_ISR_ExecTime_us] 		= &ISR_execution_time_us;
 	js_ch_observable[JSO_lifecheck]   			= &lifecheck;
 	js_ch_observable[JSO_ISR_Period_us]			= &ISR_period_us;
+	js_ch_observable[JSO_platform_state]		= &platform_state;
+#if UZ_PT1_REPLAY == 1U
+	JavaScope_initialize_rl();
+#endif
 /* Project Wizard BEGIN: javascope_observable_pointers */
 	js_ch_observable[JSO_ADC_A1_CH0] = &project_wizard_visualization_data.viz_adc_ltc2311_a1_ch0;
 	js_ch_observable[JSO_ADC_A1_CH1] = &project_wizard_visualization_data.viz_adc_ltc2311_a1_ch1;
@@ -262,6 +320,7 @@ void JavaScope_update(DS_Data* data){
 	ISR_period_us			= uz_SystemTime_GetIsrPeriodInUs();
 	System_UpTime_seconds   = uz_SystemTime_GetUptimeInSec();
 	System_UpTime_ms		= uz_SystemTime_GetUptimeInMs();
+	platform_state			= (float)ultrazohm_state_machine_get_state();
 
 	// write data to shared memory
 	for(int j=0; j<JS_CHANNELS; j++){

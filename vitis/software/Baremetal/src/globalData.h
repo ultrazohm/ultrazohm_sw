@@ -24,7 +24,7 @@ typedef struct _actualValues_
 	float pwm_frequency_hz;
 	float isr_samplerate_s;
 	uint32_t  heartbeatframe_content;
-	float snd_fld[21];
+	float snd_fld[32]; // index 0 unused; send fields 1..31 (see javascope.h)
 	uint32_t slowDataCounter;
 	float d3_input_loopback_uint32;
 	/* Project Wizard BEGIN: actualValues */
@@ -202,6 +202,8 @@ enum control_mode_t
 	control_mode_m1234_foc,
 	control_mode_manual,
 	control_mode_dpt,
+	control_mode_m12_rl,     // M1 speed-controlled FOC, M2 controlled by the RL actor (real plant)
+	control_mode_rl_swmodel, // RL actor against uz_pmsm_swmodel, all inverters tristated
 };
 
 enum dpt_mode_t

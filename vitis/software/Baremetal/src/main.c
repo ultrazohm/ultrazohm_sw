@@ -16,6 +16,10 @@
 // Includes from own files
 #include "main.h"
 #include "include/deskbench_control.h"
+#if UZ_PT1_REPLAY == 1U
+#include "uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#include "uz/uz_exported_actor/examples/uz_actor_pmsm_replay.h"
+#endif
 #include "xparameters.h"
 
 // Initialize the global variables
@@ -112,6 +116,12 @@ int main(void)
             break;
         case init_software:
             uz_SystemTime_init();
+#if UZ_PT1_REPLAY == 1U
+            // RL actor, weight upload and software model; used by control_mode_m12_rl and control_mode_rl_swmodel.
+            uz_assert(Global_Data.av.isr_samplerate_s > 0.0f);
+            uz_actor_pt1_replay_init(1.0f / Global_Data.av.isr_samplerate_s);
+            uz_actor_pmsm_replay_init(1.0f / Global_Data.av.isr_samplerate_s);
+#endif
             initialization_chain = init_ip_cores;
             break;
         case init_ip_cores:

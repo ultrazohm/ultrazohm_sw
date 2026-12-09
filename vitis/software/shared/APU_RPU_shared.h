@@ -5,7 +5,11 @@
 #define MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU 	0xFFFD0000 // bank 1 is for r5->a53 user data
 #define MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU 	0xFFFE0000 // bank 2 is for a53->r5 user data
 #define MEM_SHARED_START_OCM_BANK_3_JAVASCOPE 	0xFFFF0000 // bank 3 is for r5->a53 javascope
-#define JS_CHANNELS 		20
+// Streaming JavaScope channels per sample. Changing this changes the TCP frame
+// (4 + (JS_CHANNELS + 2) * JS_SAMPLES_PER_PACKET * 4 bytes); ultrazohm_cli reads it
+// from this header. Channel n is selected with command ID JS_SELECT_CHANNEL_FIRST_ID + n - 1.
+#define JS_CHANNELS 		40
+#define JS_SELECT_CHANNEL_FIRST_ID 201U
 #define JAVASCOPE_DATA_SIZE sizeof(struct javascope_data_t)
 
 // Experimental feature - read docs before use

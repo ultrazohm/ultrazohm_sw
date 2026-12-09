@@ -34,3 +34,17 @@ vitis/Packages/*
 __pycache__/
 *.pyc
 *.pyo
+
+# Ignore generated artifacts (training runs, recordings, CLI build tools).
+/artifacts/
+
+# Local Python environment of the host tools (applications/pt1/README.md).
+/.venv/
+
+# Vivado/Vitis scratch data and build output of the unit tests and Python packages.
+/.Xil/
+/vitis/software/Baremetal/build/
+/ultrazohm_dataviewer/build/
+
+# Logs
+*.log

@@ -99,6 +99,7 @@ int JavaScope_initialize(DS_Data* data)
 	js_ch_observable[JSO_IM_VOLTAGE_VECTOR_SATURATED] = &data->av.im_control_actual.voltage_vector_saturated;
 	js_ch_observable[JSO_IM_OUTPUT_VOLTAGE_VECTOR_V] = &data->av.im_control_reference.v_dq_V.d;
 	js_ch_observable[JSO_IM_ROTOR_MECHANICAL_ANGLE_RAD] = &data->av.im_rotor_mechanical_angle_rad;
+	js_ch_observable[JSO_IM_SPEED_PLL_RPM] = &data->av.im_speed_pll_rpm;
 	js_ch_observable[JSO_HIOKI_PW8001_U4_RAW] = &data->av.hioki_pw8001_u4_raw;
 	js_ch_observable[JSO_HIOKI_PW8001_U5_RAW] = &data->av.hioki_pw8001_u5_raw;
 	js_ch_observable[JSO_HIOKI_PW8001_U6_RAW] = &data->av.hioki_pw8001_u6_raw;
@@ -122,7 +123,7 @@ int JavaScope_initialize(DS_Data* data)
 	js_ch_selected[12] = js_ch_observable[JSO_IM_PHASE_CURRENT_SUM_A];
 	js_ch_selected[13] = js_ch_observable[JSO_IM_VOLTAGE_VECTOR_SATURATED];
 	js_ch_selected[14] = js_ch_observable[JSO_IM_ROTOR_MECHANICAL_ANGLE_RAD];
-	js_ch_selected[15] = js_ch_observable[JSO_IM_SPEED_RPM];
+	js_ch_selected[15] = js_ch_observable[JSO_IM_SPEED_PLL_RPM];
 	js_ch_selected[16] = js_ch_observable[JSO_IM_VOLTAGE_V];
 	js_ch_selected[17] = js_ch_observable[JSO_IM_V_DC_FILTERED];
 	js_ch_selected[18] = js_ch_observable[JSO_ISR_ExecTime_us];

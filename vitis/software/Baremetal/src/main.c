@@ -15,6 +15,7 @@
 
 // Includes from own files
 #include "main.h"
+#include "uz/uz_math_constants.h"
 
 // Initialize the global variables
 DS_Data Global_Data = {
@@ -146,6 +147,12 @@ int main(void)
 					.length = UZ_ARRAY_SIZE(im_v_dc_moving_average_buffer),
 					.data = im_v_dc_moving_average_buffer,
 				});
+			Global_Data.objects.im_speed_pll = uz_pos_to_speed_pll_init((struct uz_pos_to_speed_pll_config_t){
+				.machine_polepairs = MOTOR_PolePairs,
+				.kp_pll = 2.0f * MOTOR_Speed_PLL_damping * 2.0f * UZ_PIf * MOTOR_Speed_PLL_natural_frequency_Hz,
+				.ki_pll = (2.0f * UZ_PIf * MOTOR_Speed_PLL_natural_frequency_Hz) * (2.0f * UZ_PIf * MOTOR_Speed_PLL_natural_frequency_Hz),
+				.sampling_time_in_seconds = Global_Data.av.isr_samplerate_s,
+			});
             JavaScope_initialize(&Global_Data);
 			IM_testbench_init(&Global_Data);
 			initialize_setpoint_trajectories();

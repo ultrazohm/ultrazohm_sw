@@ -19,6 +19,7 @@
 #include "uz/uz_IM_Control/uz_im_control.h"
 #include "uz/uz_Trajectory/uz_Trajectory.h"
 #include "uz/uz_movingAverageFilter/uz_movingAverageFilter.h"
+#include "uz/uz_pos_to_speed_pll/uz_pos_to_speed_pll.h"
 
 #define SETPOINT_TRAJECTORY_COUNT 4U
 
@@ -39,6 +40,7 @@ typedef struct _actualValues_ {
 	float d3_input_loopback_uint32;
 	float im_i_a_A, im_i_b_A, im_i_c_A;
 	float im_v_dc_V, im_v_dc_filtered_V, im_speed_rpm;
+	float im_speed_pll_rpm;                 /* D5_2 position -> uz_pos_to_speed_pll, parallel to im_speed_rpm */
 	float im_rotor_mechanical_angle_rad;    /* D5_2 mechanical angle [0, 2pi), positive rotation = positive speed */
 	struct uz_im_actual_data im_control_actual;
 	struct uz_im_reference_values im_control_reference;
@@ -129,6 +131,7 @@ typedef struct{
 	uz_im_control_t* im_control;
 	uz_PWM_duty_freq_detection_t* inverter_temperature_pwm;
 	uz_movingAverageFilter_t* im_v_dc_moving_average;
+	uz_pos_to_speed_pll_t* im_speed_pll;
 	setpoint_trajectory_state_t setpoint_trajectories[SETPOINT_TRAJECTORY_COUNT];
 	/* Project Wizard BEGIN: objects */
 	uz_PWM_SS_2L_t* project_wizard_pwm_2l_0;

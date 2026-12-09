@@ -160,6 +160,10 @@ static float update_measurements(void)
 	}
 	Global_Data.av.im_speed_rpm = -Global_Data.av.incremental_encoder_d5_2_omega_mech
 		* (60.0f / (2.0f * UZ_PIf));
+	/* PLL speed from the encoder position, runs in parallel and is not used by the control yet. */
+	uz_pos_to_speed_pll_step(Global_Data.objects.im_speed_pll, encoder_mechanical_angle_rad);
+	Global_Data.av.im_speed_pll_rpm = uz_pos_to_speed_pll_get_omega_mech_si(Global_Data.objects.im_speed_pll)
+		* (60.0f / (2.0f * UZ_PIf));
 	return encoder_mechanical_angle_rad;
 }
 

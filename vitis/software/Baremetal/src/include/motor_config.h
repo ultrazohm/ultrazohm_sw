@@ -326,6 +326,11 @@
 #endif
 /** Quadrature increments per mechanical turn: lines x 4 edges. */
 #define MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN  	(4U * MOTOR_ENCODER_LINES_PER_MECHANICAL_TURN)
+/** Position-to-speed PLL running in parallel to the encoder IP speed (uz_pos_to_speed_pll).
+ *  kp = 2*d*2*pi*fn, ki = (2*pi*fn)^2. Default from docs (pos_to_speed_pll.rst): d = 1, fn = 50 Hz
+ *  -> kp = 628.3185, ki = 98696. */
+#define MOTOR_Speed_PLL_natural_frequency_Hz           	50.0f
+#define MOTOR_Speed_PLL_damping                        	1.0f
 #define MOTOR_Speed_controller_torque_max_Nm          	8.0f
 #define MOTOR_Minimum_observer_flux_Vs                 	0.02f
 #define MOTOR_Maximum_slip_frequency_Hz                	20.0f

@@ -167,7 +167,7 @@ class FreertosBspTest(unittest.TestCase):
                 f"{(self.workspace / fake.EXPORT / name).as_posix()}",
                 result.stderr,
             )
-        self.assertIn("uz_vitis_generate_platform [getws]", result.stderr)
+        self.assertIn("vitis_update_platform.tcl", result.stderr)
         self.assertEqual(result.stdout.count("CALL platform generate"), 2)
 
     def test_check_stops_if_the_platform_is_not_exported(self):
@@ -301,7 +301,7 @@ class FreertosBspTest(unittest.TestCase):
         result = self.launch_check(".text", ".comment")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("The UltraZohm was not programmed", result.stderr)
-        self.assertIn("uz_vitis_build_apps [getws] FreeRTOS", result.stderr)
+        self.assertIn("vitis_update_platform.tcl", result.stderr)
 
     def test_launch_stops_if_the_elf_is_missing(self):
         result = self.fails("uz_vitis_check_freertos_elf missing.elf")

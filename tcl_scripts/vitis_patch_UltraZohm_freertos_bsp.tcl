@@ -72,10 +72,7 @@ proc uz_vitis_has_barrier_marker {path} {
 proc uz_vitis_freertos_fix_hint {} {
   return {Fix it in the XSCT console of Vitis:
   cd [getws]
-  source {../../tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl}
-  platform active UltraZohm
-  uz_vitis_generate_platform [getws]
-  uz_vitis_build_apps [getws] FreeRTOS
+  source {../../tcl_scripts/vitis_update_platform.tcl}
 Or close Vitis and run build-clean (ultrazohm-cli, or tcl_scripts/vitis_headless.tcl).}
 }
 

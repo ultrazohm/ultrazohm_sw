@@ -168,9 +168,17 @@ source [file join [file dirname [info script]] vitis_headless.tcl]
             )
 
     def test_switches_release_to_debug(self):
-        result = self.run_build("build", config="Release")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.count("build-config Debug"), 2)
+        for config in ("Release", "release"):
+            result = self.run_build("build", config=config)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count("build-config Debug"), 2)
+
+    def test_keeps_debug_in_either_spelling(self):
+        # XSCT 2022.2 on Windows reports "debug".
+        for config in ("Debug", "debug"):
+            result = self.run_build("build", config=config)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("build-config Debug", result.stdout)
 
     def test_flash_build_failure_stops_before_programming(self):
         result = self.run_build("flash", fail=True)

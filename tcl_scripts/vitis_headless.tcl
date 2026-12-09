@@ -103,8 +103,9 @@ if {[catch {
                 uz_vitis_generate_platform $workspace
             }
             # Launch scripts load Debug/*.elf even in RUN mode.
+            # XSCT 2022.2 on Windows reports "debug", so the comparison ignores case.
             foreach application {Baremetal FreeRTOS} {
-                if {[app config -name $application build-config] ne "Debug"} {
+                if {![string equal -nocase [app config -name $application build-config] Debug]} {
                     app config -name $application build-config Debug
                 }
             }

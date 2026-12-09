@@ -13,30 +13,32 @@ import fake_vitis_platform as fake
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def copy_scripts(repo):
+    scripts = repo / "tcl_scripts"
+    scripts.mkdir()
+    for name in fake.SCRIPTS:
+        shutil.copy(ROOT / "tcl_scripts" / name, scripts)
+    return scripts
+
+
 @unittest.skipUnless(shutil.which("tclsh"), "Tcl interpreter required")
 class HeadlessBuildTest(unittest.TestCase):
     def run_build(
-        self, action, config="Debug", fail=False, completion=None, exported=True
+        self, action, config="Debug", fail=False, completion=None, platform="patched"
     ):
+        """'platform' is the exported platform: patched, unpatched or missing."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            scripts = repo / "tcl_scripts"
-            scripts.mkdir()
-            for name in (
-                "vitis_headless.tcl",
-                "vitis_incremental.tcl",
-                "vitis_patch_UltraZohm_freertos_bsp.tcl",
-            ):
-                shutil.copy(ROOT / "tcl_scripts" / name, scripts)
+            scripts = copy_scripts(repo)
             for name in ("UltraZohm", "Baremetal", "FreeRTOS"):
                 folder = repo / "vitis/workspace" / name / "Debug"
                 folder.mkdir(parents=True)
                 (folder / f"{name}.elf").touch()
             fake.write_bsp_sources(repo / "vitis/workspace")
-            if exported:
-                platform = repo / "vitis/workspace/UltraZohm/export/UltraZohm"
-                platform.mkdir(parents=True)
-                (platform / "UltraZohm.xpfm").touch()
+            if platform != "missing":
+                fake.write_exported_platform(
+                    repo / "vitis/workspace", barrier=platform == "patched"
+                )
             harness = scripts / "test.tcl"
             harness.write_text(
                 """set ::env(XILINX_VITIS) /fake/vitis
@@ -141,14 +143,29 @@ source [file join [file dirname [info script]] vitis_headless.tcl]
             result.stdout.index("CALL app build"),
         )
 
-    def test_missing_exported_platform_is_built_first(self):
-        # A BSP build that failed in an earlier session leaves no exported platform.
-        result = self.run_build("build", exported=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertLess(
-            result.stdout.index("CALL platform generate"),
-            result.stdout.index("CALL app config"),
-        )
+    def test_clean_build_builds_the_platform_after_the_application_clean(self):
+        # "app clean" also cleans the BSP libraries. A missing export is built
+        # before it as well, because every "app" command needs the export.
+        for platform, builds in (("patched", 1), ("unpatched", 1), ("missing", 2)):
+            result = self.run_build("build-clean", platform=platform)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count("CALL platform generate"), builds)
+            self.assertLess(
+                result.stdout.rindex("CALL app clean"),
+                result.stdout.rindex("CALL platform generate"),
+            )
+
+    def test_unusable_platform_is_built_first(self):
+        # "missing": a BSP build that failed in an earlier session leaves no
+        # exported platform. "unpatched": workspace of older scripts.
+        for platform in ("unpatched", "missing"):
+            result = self.run_build("build", platform=platform)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count("CALL platform generate"), 1)
+            self.assertLess(
+                result.stdout.index("are built with portMEMORY_BARRIER"),
+                result.stdout.index("CALL app config"),
+            )
 
     def test_switches_release_to_debug(self):
         result = self.run_build("build", config="Release")
@@ -229,22 +246,13 @@ check {![uz_can_make $workspace $signature $stamp]}
     def test_build_and_flash_report_dependency_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            scripts = repo / "tcl_scripts"
-            scripts.mkdir()
+            scripts = copy_scripts(repo)
             workspace = repo / "vitis/workspace"
-            for name in (
-                "vitis_headless.tcl",
-                "vitis_incremental.tcl",
-                "vitis_patch_UltraZohm_freertos_bsp.tcl",
-            ):
-                shutil.copy(ROOT / "tcl_scripts" / name, scripts)
             hardware = workspace / "UltraZohm/hw"
             hardware.mkdir(parents=True)
             (hardware / "psu_init.tcl").touch()
             (hardware / "design.bit").touch()
-            exported = workspace / "UltraZohm/export/UltraZohm"
-            exported.mkdir(parents=True)
-            (exported / "UltraZohm.xpfm").touch()
+            fake.write_exported_platform(workspace)
             utility = repo / "tools/scripts/vitis/util"
             utility.mkdir(parents=True)
             for name in ("zynqmp_utils.tcl", "fsbl.tcl"):

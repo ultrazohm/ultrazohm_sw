@@ -11,6 +11,11 @@ CONFIG_H = "#define configUSE_TIMERS 1\n\n" + ASSERT
 BSP = "UltraZohm/psu_cortexa53_0/FreeRTOS_domain/bsp/psu_cortexa53_0"
 FREERTOS_SRC = BSP + "/libsrc/freertos10_xilinx_v1_12/src"
 EXPORT = "UltraZohm/export/UltraZohm/sw/UltraZohm/FreeRTOS_domain"
+SCRIPTS = (
+    "vitis_headless.tcl",
+    "vitis_incremental.tcl",
+    "vitis_patch_UltraZohm_freertos_bsp.tcl",
+)
 
 # Needs the global workspace. $::failed_regenerates makes that many "bsp
 # regenerate" leave no sources, like a BSP file held open by another process.
@@ -77,3 +82,15 @@ def write_bsp_sources(workspace, header=CONFIG_H):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(header)
     (workspace / BSP / "include/xparameters.h").touch()
+
+
+def write_exported_platform(workspace, barrier=True):
+    """The export of a platform build, with or without portMEMORY_BARRIER."""
+    for name in (
+        EXPORT + "/bspinclude/include/FreeRTOSConfig.h",
+        EXPORT + "/bsplib/lib/libfreertos.a",
+        "UltraZohm/export/UltraZohm/UltraZohm.xpfm",
+    ):
+        path = workspace / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(MARKER if barrier else "")

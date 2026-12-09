@@ -1,11 +1,8 @@
 """Fake Vitis platform for the Tcl tests that stub the XSCT commands.
 
-Holds the generated FreeRTOS BSP sources and the kernel library that a platform
-build makes of them, and Tcl stubs of ``domain``, ``bsp`` and ``platform`` that
-write them like Vitis does.
+Holds the generated FreeRTOS BSP sources, and Tcl stubs of ``domain``, ``bsp``
+and ``platform`` that write the files of a platform build like Vitis does.
 """
-
-import struct
 
 MARKER = ".uz_freertos_memory_barrier"
 OLD_DEFINE = '#define portMEMORY_BARRIER() __asm volatile ( "" ::: "memory" )\n'
@@ -14,27 +11,45 @@ CONFIG_H = "#define configUSE_TIMERS 1\n\n" + ASSERT
 BSP = "UltraZohm/psu_cortexa53_0/FreeRTOS_domain/bsp/psu_cortexa53_0"
 FREERTOS_SRC = BSP + "/libsrc/freertos10_xilinx_v1_12/src"
 EXPORT = "UltraZohm/export/UltraZohm/sw/UltraZohm/FreeRTOS_domain"
+SCRIPTS = (
+    "vitis_headless.tcl",
+    "vitis_incremental.tcl",
+    "vitis_patch_UltraZohm_freertos_bsp.tcl",
+)
 
-# Needs the globals workspace and fixtures. $::unpatched_builds makes that many
-# platform builds regenerate the sources first, i.e. compile without the patch.
+# Needs the global workspace. $::failed_regenerates makes that many "bsp
+# regenerate" leave no sources, like a BSP file held open by another process.
+# $::unpatched_builds makes that many platform builds generate the sources
+# first, i.e. compile the kernel without the patch.
 STUBS = f"""
 set fake_bsp {BSP}
 set fake_src {FREERTOS_SRC}
 set fake_export {EXPORT}
 set fake_marker {MARKER}
+set fake_config_h {{{CONFIG_H}}}
 """
-STUBS += """set unpatched_builds 0
+STUBS += """set failed_regenerates 0
+set unpatched_builds 0
+proc fake_write {path content} {
+    file mkdir [file dirname $path]
+    set stream [open $path w]
+    puts -nonewline $stream $content
+    close $stream
+}
 proc fake_generate_sources {} {
-    set include [file join $::workspace $::fake_bsp include]
-    set src [file join $::workspace $::fake_src]
-    file mkdir $include $src
-    close [open [file join $include xparameters.h] w]
-    file copy -force [file join $::fixtures FreeRTOSConfig.h] $src
+    fake_write [file join $::workspace $::fake_bsp include xparameters.h] ""
+    fake_write [file join $::workspace $::fake_src FreeRTOSConfig.h] $::fake_config_h
 }
 proc domain {args} {puts "CALL domain $args"}
 proc bsp {args} {
     puts "CALL bsp $args"
-    if {[lindex $args 0] eq "regenerate"} {fake_generate_sources}
+    if {[lindex $args 0] ne "regenerate"} {return}
+    if {$::failed_regenerates > 0} {
+        incr ::failed_regenerates -1
+        file delete -force [file join $::workspace $::fake_bsp]
+        return
+    }
+    fake_generate_sources
 }
 proc platform {args} {
     puts "CALL platform $args"
@@ -43,70 +58,23 @@ proc platform {args} {
         incr ::unpatched_builds -1
         fake_generate_sources
     }
-    # Compile the kernel from the libsrc header, export headers and library.
-    set bsp [file join $::workspace $::fake_bsp]
-    set export [file join $::workspace $::fake_export]
-    set header [file join $::workspace $::fake_src FreeRTOSConfig.h]
-    set stream [open $header]
-    set patched [expr {[string first $::fake_marker [read $stream]] >= 0}]
+    # Compile the kernel from the libsrc header, export the header and the library.
+    set stream [open [file join $::workspace $::fake_src FreeRTOSConfig.h]]
+    set header [read $stream]
     close $stream
-    set library [file join $::fixtures [expr {$patched ? "patched.a" : "unpatched.a"}]]
-    foreach folder [list [file join $bsp include] [file join $export bspinclude include]] {
-        file mkdir $folder
-        file copy -force $header $folder
-    }
-    foreach folder [list [file join $bsp lib] [file join $export bsplib lib]] {
-        file mkdir $folder
-        file copy -force $library [file join $folder libfreertos.a]
-    }
+    set library "kernel objects"
+    if {[string first $::fake_marker $header] >= 0} {append library " $::fake_marker"}
+    set export [file join $::workspace $::fake_export]
+    fake_write [file join $::workspace $::fake_bsp include FreeRTOSConfig.h] $header
+    fake_write [file join $export bspinclude include FreeRTOSConfig.h] $header
+    fake_write [file join $export bsplib lib libfreertos.a] $library
+    fake_write [file join $export system.mss] ""
 }
 """
 
 
-def elf64(*sections):
-    """A little-endian ELF64 file that holds only the named (empty) sections."""
-    names = ["", *sections, ".shstrtab"]
-    strings = b"".join(name.encode() + b"\0" for name in names)
-    # Identification, then type .. section header offset .. string table index.
-    header = b"\x7fELF" + bytes([2, 1, 1]) + bytes(9)
-    header += struct.pack(
-        "<HHIQQQIHHH", 1, 183, 1, 0, 0, 64 + len(strings), 0, 64, 0, 0
-    )
-    header += struct.pack("<HHH", 64, len(names), len(names) - 1)
-    table, offset = b"", 0
-    for name in names:
-        position, size = (64, len(strings)) if name == ".shstrtab" else (0, 0)
-        table += struct.pack("<IIQQQQIIQQ", offset, 1, 0, 0, position, size, 0, 0, 1, 0)
-        offset += len(name) + 1
-    return header + strings + table
-
-
-def archive(members):
-    """A GNU ar archive of the members (a dict of name to content)."""
-    data = b"!<arch>\n"
-    for name, content in members.items():
-        data += (
-            f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{644:<8}{len(content):<10}`\n".encode()
-        )
-        data += content + b"\n" * (len(content) % 2)
-    return data
-
-
-def kernel_library(patched):
-    sections = (".text", MARKER) if patched else (".text",)
-    return archive({"list.o": b"odd", "tasks.o": elf64(*sections)})
-
-
-def write_fixtures(folder):
-    """The files that the stubs copy into the workspace."""
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "FreeRTOSConfig.h").write_text(CONFIG_H)
-    (folder / "patched.a").write_bytes(kernel_library(True))
-    (folder / "unpatched.a").write_bytes(kernel_library(False))
-
-
 def write_bsp_sources(workspace, header=CONFIG_H):
-    """The sources of the FreeRTOS BSP as "bsp regenerate" leaves them."""
+    """The FreeRTOS BSP sources, and the header copy of an earlier BSP build."""
     for path in (
         workspace / FREERTOS_SRC / "FreeRTOSConfig.h",
         workspace / BSP / "include/FreeRTOSConfig.h",
@@ -114,3 +82,15 @@ def write_bsp_sources(workspace, header=CONFIG_H):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(header)
     (workspace / BSP / "include/xparameters.h").touch()
+
+
+def write_exported_platform(workspace, barrier=True):
+    """The export of a platform build, with or without portMEMORY_BARRIER."""
+    for name in (
+        EXPORT + "/bspinclude/include/FreeRTOSConfig.h",
+        EXPORT + "/bsplib/lib/libfreertos.a",
+        "UltraZohm/export/UltraZohm/UltraZohm.xpfm",
+    ):
+        path = workspace / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(MARKER if barrier else "")

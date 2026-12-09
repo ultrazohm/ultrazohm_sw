@@ -7,12 +7,7 @@
 
 #include "../uz/uz_HAL.h"
 
-/* The A53 FreeRTOS port of Vitis 2022.2 does not define portMEMORY_BARRIER(),
- * so FreeRTOS.h defines it empty and xTaskResumeAll() can hang the A53 with
- * all interrupts masked when two tasks wake up at once (e.g. under network
- * load). tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl adds the define to
- * the generated FreeRTOSConfig.h, but every regeneration of the BSP (also from
- * the Vitis GUI) drops it again. Refuse to build against such a BSP. */
+/* FreeRTOS.h defines a missing portMEMORY_BARRIER() as empty, so only its expansion shows a BSP without the patch. */
 #define UZ_APU_STRINGIFY_(x) #x
 #define UZ_APU_STRINGIFY(x) UZ_APU_STRINGIFY_(x)
 _Static_assert(sizeof(UZ_APU_STRINGIFY(portMEMORY_BARRIER())) > 1u,

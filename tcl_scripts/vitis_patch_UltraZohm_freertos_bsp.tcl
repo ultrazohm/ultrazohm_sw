@@ -15,51 +15,37 @@
 ###########################################################################
 #
 # Builds the FreeRTOS kernel of the A53 with portMEMORY_BARRIER and checks that
-# the compiled kernel has it. The workspace scripts, vitis_headless.tcl and
-# vitis_debug_run_UltraZohm.tcl use these procs.
+# the compiled kernel has it. Usage, errors and their fixes: section
+# "vitis_patch_UltraZohm_freertos_bsp.tcl" of
+# docs/source/guide/infrastructure/tcl_scripts/tcl_scripts.rst.
 #
 # Why a textual patch: the Xilinx ARM_CA53 FreeRTOS port (Vitis 2022.2, kernel
-# 10.4.6) does not define portMEMORY_BARRIER, and no BSP parameter sets it, so
-# the empty default of the kernel applies. xTaskResumeAll() needs the define as
-# a compiler barrier in the loop that drains the pending ready list. Without
-# it, GCC -O2 moves the load of the list head out of the loop. The kernel task
-# lists then get corrupted whenever two or more tasks wake up while the
-# scheduler is suspended: xTaskResumeAll() loops forever with all interrupts
-# masked and the A53 freezes, after minutes and depending on the load. The port
-# of embeddedsw 2023.1 (kernel 10.5.1) and newer has the define.
+# 10.4.6) does not define portMEMORY_BARRIER, and no BSP parameter sets it.
+# Without it, GCC -O2 moves the load of the list head out of the loop of
+# xTaskResumeAll() that drains the pending ready list. If two or more tasks
+# wake up while the scheduler is suspended, that loop never ends, with all
+# interrupts masked.
 #
 # Why the checks: Vitis writes FreeRTOSConfig.h without the define whenever it
-# generates the BSP sources. It also does so inside "platform generate", after
-# the patch, if a "bsp regenerate" has left the sources incomplete (see
-# uz_vitis_bsp_regenerate). The kernel is then built without the define and
-# without an error, and that only shows as a frozen A53.
+# generates the BSP sources, also inside "platform generate" after an
+# incomplete "bsp regenerate". The kernel is then built without the define and
+# without an error.
 #
-# How the checks see the compiled kernel: next to the define, the patch puts
-# one byte into the section .uz_freertos_memory_barrier of every kernel object
-# file. The section is not loaded to the target, and the kernel code is the
-# same as with the define alone. The linker keeps the section, so its name is
-# in the patched FreeRTOSConfig.h, in a libfreertos.a compiled with it and in a
-# FreeRTOS.elf linked against that library. The checks search these files for
-# the name. They do not compare file times.
-#
-# A BSP regeneration outside these scripts (e.g. after a change of the BSP
-# settings in the Vitis GUI) is caught when the FreeRTOS application is
-# compiled (vitis/software/FreeRTOS/sw/uz_apu_assert_configuration.c), and at
-# the latest before the UltraZohm is programmed (uz_vitis_check_freertos_elf).
+# How the checks see the compiled kernel: the patch also puts one byte into
+# the section .uz_freertos_memory_barrier of every kernel object file. The
+# section is not loaded to the target. Its name is in the patched
+# FreeRTOSConfig.h, in a libfreertos.a compiled with it and in a FreeRTOS.elf
+# linked against that library.
 ###########################################################################
 
-# Name of the marker section.
 proc uz_vitis_barrier_section {} {
   return .uz_freertos_memory_barrier
 }
 
-# The lines that the patch inserts into FreeRTOSConfig.h. The define is a
-# compiler barrier: an asm statement with a "memory" clobber and no
-# instruction. Only the kernel sources define
-# MPU_WRAPPERS_INCLUDED_FROM_API_FILE before they include FreeRTOS.h, so the
-# application objects get no marker. The marker is an asm statement of its own:
-# text inside the asm statement of the barrier changes how GCC lays out the
-# kernel code.
+# The lines that the patch inserts into FreeRTOSConfig.h. Only the kernel
+# sources define MPU_WRAPPERS_INCLUDED_FROM_API_FILE, so the application
+# objects get no marker. The marker is an asm statement of its own: text inside
+# the asm statement of the barrier changes how GCC lays out the kernel code.
 proc uz_vitis_barrier_block {} {
   return [format \
 {/* UltraZohm: see tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl */
@@ -77,16 +63,12 @@ proc uz_vitis_read_file {path {access r}} {
   return $data
 }
 
-# 1 if the file holds the name of the marker section: a patched
-# FreeRTOSConfig.h, or a library or an ELF whose kernel is compiled with it.
+# 1 if the file holds the name of the marker section.
 proc uz_vitis_has_barrier_marker {path} {
   set data [uz_vitis_read_file $path rb]
   return [expr {[string first [uz_vitis_barrier_section] $data] >= 0}]
 }
 
-# How to fix a workspace whose kernel lacks portMEMORY_BARRIER.
-# uz_vitis_build_apps links the application again, also if only libfreertos.a
-# has changed.
 proc uz_vitis_freertos_fix_hint {} {
   return {Fix it in the XSCT console of Vitis:
   cd [getws]
@@ -102,17 +84,15 @@ proc uz_vitis_freertos_bsp {ws_path} {
   return [file join $ws_path * psu_cortexa53_0 FreeRTOS_domain bsp psu_cortexa53_0]
 }
 
-# The generated FreeRTOSConfig.h that the kernel is compiled from (a list,
-# empty if the sources of the FreeRTOS BSP are missing).
+# The generated FreeRTOSConfig.h that the kernel is compiled from, as a list.
 proc uz_vitis_freertos_config_sources {ws_path} {
   return [glob -nocomplain -- [file join [uz_vitis_freertos_bsp $ws_path] \
       libsrc freertos10_xilinx_* src FreeRTOSConfig.h]]
 }
 
-# Inserts the block into the generated FreeRTOSConfig.h (idempotent), and into
-# the copy that an earlier BSP build has put into include/. The exported copy
-# is left to "platform generate", which copies it together with the rebuilt
-# library.
+# Inserts the block into the generated FreeRTOSConfig.h, and into the copy that
+# an earlier BSP build has put into include/. "platform generate" writes the
+# exported copy.
 proc uz_vitis_patch_freertos_bsp {ws_path} {
   set block [uz_vitis_barrier_block]
   set anchor "#define configASSERT"
@@ -147,9 +127,8 @@ proc uz_vitis_patch_freertos_bsp {ws_path} {
   }
 }
 
-# Stops with an error unless the exported FreeRTOS domain has the marker in
-# FreeRTOSConfig.h and in the kernel library. The applications compile and link
-# against these two files.
+# Stops with an error unless the exported FreeRTOSConfig.h and kernel library
+# have the marker. The applications compile and link against these two files.
 proc uz_vitis_verify_freertos_bsp {ws_path} {
   set export [file join $ws_path * export * sw * FreeRTOS_domain]
   set problems {}
@@ -188,8 +167,7 @@ proc uz_vitis_bsp_sources_present {ws_path domain} {
 # process holds a BSP file open, XSCT only prints "Error in deleting the
 # directory", or stops with "permission denied"; either way the sources are
 # incomplete. After the last attempt the proc only warns: "platform generate"
-# generates missing sources itself, and uz_vitis_generate_platform makes sure
-# that the kernel is built with portMEMORY_BARRIER anyway.
+# generates missing sources itself.
 proc uz_vitis_bsp_regenerate {ws_path domain {attempts 4} {pause_ms 30000}} {
   for {set attempt 1} {1} {incr attempt} {
     if {[catch {
@@ -212,12 +190,11 @@ proc uz_vitis_bsp_regenerate {ws_path domain {attempts 4} {pause_ms 30000}} {
   }
 }
 
-# Builds the active platform with portMEMORY_BARRIER in the FreeRTOS kernel,
-# used instead of "platform generate": patch, build, check. If a step fails, it
-# waits, cleans the platform, regenerates the FreeRTOS BSP sources and tries
-# again. A step fails on a BSP file held open by another process, or if Vitis
-# generates the BSP sources during the build, i.e. after the patch. Stops with
-# the last error after 'attempts' attempts.
+# Used instead of "platform generate": patches, builds and checks the active
+# platform. A step fails on a BSP file held open by another process, or if
+# Vitis generates the BSP sources during the build, i.e. after the patch. The
+# proc then cleans the platform, regenerates the FreeRTOS BSP sources and tries
+# again. It stops with the last error after 'attempts' attempts.
 proc uz_vitis_generate_platform {ws_path {attempts 4} {pause_ms 30000}} {
   for {set attempt 1} {1} {incr attempt} {
     if {![catch {
@@ -267,8 +244,7 @@ proc uz_vitis_app_elf {ws_path name} {
 }
 
 # 1 if the last platform build exported the BSP libraries of every domain. A
-# failed BSP build leaves the export of its domain without headers and
-# libraries.
+# failed BSP build leaves the export of its domain without them.
 proc uz_vitis_platform_is_exported {ws_path} {
   foreach mss [glob -nocomplain -- [file join $ws_path * export * sw * * system.mss]] {
     set libs [glob -nocomplain -- [file join [file dirname $mss] bsplib lib *.a]]
@@ -282,42 +258,44 @@ proc uz_vitis_platform_is_exported {ws_path} {
 # Stops with an error if the application 'name' does not compile or link.
 # "app build" returns without an error and without the compiler output, both
 # after a failed BSP build and after a compiler or linker error. To tell the
-# two apart, this proc runs the makefile that "app build" generated and prints
-# the output of make.
-# It does not run make while the platform is not built (a domain is not
-# exported, or the FreeRTOS BSP fails its check): make then fails on the BSP
-# headers or libraries, and the next platform build fixes that.
+# two apart, this proc runs the makefile that "app build" generated.
+# It does not run make while the platform is not built, or while the makefile
+# does not name the folder of the exported BSP libraries (an "app build" that
+# builds nothing can leave such a makefile): make then fails on the BSP headers
+# or libraries, and the next platform build fixes that.
 # An ELF that make links is deleted, so that only an ELF of a complete "app
 # build" counts as built.
 proc uz_vitis_stop_on_app_error {ws_path name elf} {
-  set dir [file dirname $elf]
-  if {![file isfile [file join $dir makefile]]
+  set makefile [file join [file dirname $elf] makefile]
+  if {![file isfile $makefile]
+      || [string first bsplib/lib [uz_vitis_read_file $makefile]] < 0
       || ![uz_vitis_platform_is_exported $ws_path]
       || [catch {uz_vitis_verify_freertos_bsp $ws_path}]} {
     return
   }
   puts "Info (UltraZohm): building $name produced no ELF, running its makefile\
       to show compiler errors"
-  set failed [catch {exec make -C $dir all 2>@1} output]
+  set failed [catch {exec make -C [file dirname $elf] all 2>@1} output options]
   puts $output
-  if {$failed} {
+  if {!$failed} {
+    puts "Info (UltraZohm): $name compiles and links, so \"app build\" failed on\
+        the platform"
+    file delete -- $elf
+  } elseif {[lindex [dict get $options -errorcode] 0] eq "CHILDSTATUS"} {
     error "Error (UltraZohm): the application $name does not compile or link,\
         see the output of make above."
+  } else {
+    puts "Warning (UltraZohm): make did not run, so compiler errors of $name are\
+        not shown"
   }
-  puts "Info (UltraZohm): $name compiles and links, so \"app build\" failed on\
-      the platform"
-  file delete -- $elf
 }
 
 # Builds the application projects 'names' ("app build"), or every application
-# of the workspace if 'names' is empty. A build without ELF is repeated: "app
-# build" rebuilds the BSPs first, and if that fails (e.g. on a BSP header held
-# open by another process while it is copied), it only prints the error and
-# builds nothing. It then does not build the application again in the same
-# XSCT session until the platform has been generated again, so a retry builds
-# the platform first. The pauses let the other process finish. A compiler or
-# linker error of the application stops the proc at once
-# (uz_vitis_stop_on_app_error), since a new platform does not fix it.
+# of the workspace if 'names' is empty. A build without ELF is repeated: if the
+# BSP build inside "app build" fails (e.g. on a BSP header held open by another
+# process), XSCT only prints the error and does not build the application
+# again in the same session until the platform has been generated again. The
+# pauses let the other process finish.
 # The ELF is deleted before each build: it is then linked again (the makefile
 # of the FreeRTOS application does not track the kernel library), and its
 # existence shows that the build succeeded.
@@ -348,11 +326,9 @@ proc uz_vitis_build_apps {ws_path {names {}} {attempts 4} {pause_ms 30000}} {
   }
 }
 
-# Call it before the ELF is downloaded to the A53 (see
-# vitis_debug_run_UltraZohm.tcl). Stops with an error unless the kernel linked
-# into the ELF is compiled with portMEMORY_BARRIER. If the workspace folder
-# holds the file uz_start_without_memory_barrier.txt, it only warns, so that
-# the UltraZohm can be started anyway.
+# Stops with an error unless the kernel linked into the ELF is compiled with
+# portMEMORY_BARRIER. If the workspace folder holds the file
+# uz_start_without_memory_barrier.txt, it only warns.
 proc uz_vitis_check_freertos_elf {ws_path elf} {
   if {![file isfile $elf]} {
     error "Error (UltraZohm): $elf not found, build the FreeRTOS application.\

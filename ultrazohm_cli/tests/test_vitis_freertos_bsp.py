@@ -8,17 +8,19 @@ from pathlib import Path
 
 import fake_vitis_platform as fake
 
-HELPER = Path(__file__).resolve().parents[2] / (
-    "tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl"
-)
+SCRIPTS = Path(__file__).resolve().parents[2] / "tcl_scripts"
+HELPER = SCRIPTS / "vitis_patch_UltraZohm_freertos_bsp.tcl"
 # "app build" writes the makefile and the ELF. $::silent_failures makes that
 # many builds return without an ELF (the BSP failure that Vitis only prints).
 # $::compiler_error makes every build return without one and make fail: "app
 # build" of XSCT 2022.2 raises no error for a compiler error either.
 # "exec" stands for make, the only program that the helper runs.
+# $::make_missing makes it fail like a make that is not on PATH.
 APP_STUB = """
 set silent_failures 0
 set compiler_error 0
+set make_missing 0
+set makefile "all: -Lexport/sw/FreeRTOS_domain/bsplib/lib"
 set build_config debug
 proc app {args} {
     puts "CALL app $args"
@@ -28,15 +30,19 @@ proc app {args} {
     if {[lindex $args 0] eq "config"} {return $::build_config}
     set name [lindex $args 2]
     set folder [file join $::workspace $name [string totitle $::build_config]]
-    fake_write [file join $folder makefile] "all:"
+    fake_write [file join $folder makefile] $::makefile
     if {$::compiler_error} {return}
     if {$::silent_failures > 0} {incr ::silent_failures -1; return}
     fake_write [file join $folder $name.elf] fresh
 }
 proc exec {args} {
     puts "CALL exec $args"
+    if {$::make_missing} {
+        error "couldn't execute make: no such file or directory" "" {POSIX ENOENT {}}
+    }
     if {$::compiler_error} {
-        error "main.c:1:1: error: unknown type name 'x'\\nmake: *** \\[main.o\\] Error 1"
+        set output "main.c:1:1: error: unknown type name 'x'\\nmake: *** \\[main.o\\] Error 1"
+        error $output "" {CHILDSTATUS 1 2}
     }
     set folder [lindex $args 2]
     fake_write [file join $folder [file tail [file dirname $folder]].elf] made
@@ -219,6 +225,26 @@ class FreertosBspTest(unittest.TestCase):
         self.assertEqual(result.stdout.count("CALL exec make"), 1)
         self.assertEqual(result.stdout.count("CALL platform generate"), 1)
 
+    def test_missing_make_is_not_reported_as_a_compiler_error(self):
+        result = self.fails(
+            "uz_vitis_generate_platform $workspace 1 0\n"
+            "set compiler_error 1\nset make_missing 1\n"
+            "uz_vitis_build_apps $workspace FreeRTOS 2 0"
+        )
+        self.assertIn("make did not run", result.stdout)
+        self.assertNotIn("does not compile or link", result.stderr)
+        self.assertIn("FreeRTOS was not built (2 attempts)", result.stderr)
+
+    def test_makefile_without_the_bsp_libraries_is_not_run(self):
+        # An "app build" that builds nothing can leave such a makefile.
+        result = self.fails(
+            "uz_vitis_generate_platform $workspace 1 0\n"
+            'set makefile "all:"\nset compiler_error 1\n'
+            "uz_vitis_build_apps $workspace FreeRTOS 2 0"
+        )
+        self.assertNotIn("CALL exec", result.stdout)
+        self.assertIn("FreeRTOS was not built (2 attempts)", result.stderr)
+
     def test_failed_bsp_build_is_not_reported_as_a_compiler_error(self):
         # A failed BSP build leaves the export of its domain without libraries,
         # make then fails on the missing BSP headers.
@@ -256,9 +282,14 @@ class FreertosBspTest(unittest.TestCase):
         elf = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
         self.assertEqual(elf.read_text(), "fresh")
 
-    def launch_check(self, *sections, override=None):
-        elf = self.root / "FreeRTOS.elf"
+    def write_elf(self, *sections):
+        elf = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
+        elf.parent.mkdir(parents=True, exist_ok=True)
         elf.write_bytes(b"\x7fELF" + "\0".join(sections).encode() + b"\0")
+        return elf
+
+    def launch_check(self, *sections, override=None):
+        elf = self.write_elf(*sections)
         if override:
             (self.workspace / override).touch()
         return self.tcl(f"uz_vitis_check_freertos_elf $workspace {{{elf.as_posix()}}}")
@@ -289,3 +320,28 @@ class FreertosBspTest(unittest.TestCase):
     def test_launch_stops_if_the_elf_is_missing(self):
         result = self.fails("uz_vitis_check_freertos_elf $workspace missing.elf")
         self.assertIn("missing.elf not found", result.stderr)
+
+    def launch_script(self, *sections):
+        self.write_elf(*sections)
+        harness = self.root / "launch.tcl"
+        harness.write_text(
+            "set ::env(XILINX_VITIS) /fake/vitis\n"
+            "set UZ_PROGRAMMING_MODE RUN\n"
+            f"proc getws {{}} {{return {{{self.workspace.as_posix()}}}}}\n"
+            'proc connect {args} {puts "CALL connect"; error "end of the test"}\n'
+            f"source {{{(SCRIPTS / 'vitis_debug_run_UltraZohm.tcl').as_posix()}}}\n"
+        )
+        return subprocess.run(
+            ["tclsh", str(harness)], capture_output=True, text=True, timeout=10
+        )
+
+    def test_launch_script_checks_the_kernel_before_it_connects(self):
+        result = self.launch_script(".text", ".comment")
+        self.assertIn("The UltraZohm was not programmed", result.stderr)
+        self.assertNotIn("CALL connect", result.stdout)
+        result = self.launch_script(".text", fake.MARKER)
+        self.assertIn("end of the test", result.stderr)
+        self.assertLess(
+            result.stdout.index("is built with portMEMORY_BARRIER"),
+            result.stdout.index("CALL connect"),
+        )

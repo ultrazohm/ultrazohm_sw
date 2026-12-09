@@ -64,9 +64,7 @@ bsp config total_heap_size  200000000
 # .xsa re-import resets BSP settings)
 bsp config use_task_fpu_support 2
 platform write
-# Regenerate the BSP, again if it fails. portMEMORY_BARRIER is inserted later,
-# by uz_vitis_generate_platform right before the platform build (see
-# vitis_patch_UltraZohm_freertos_bsp.tcl).
+# uz_vitis_generate_platform inserts portMEMORY_BARRIER right before the platform build.
 uz_vitis_bsp_regenerate $WS_PATH FreeRTOS_domain
 
 #####################################################
@@ -80,8 +78,6 @@ uz_vitis_bsp_regenerate $WS_PATH Baremetal_domain
 
 #####################################################
 puts "Info (UltraZohm): generate Platform project"
-# Builds the platform with portMEMORY_BARRIER in the FreeRTOS kernel, also if
-# it could not be inserted at first (e.g. after a failed 'bsp regenerate').
 uz_vitis_generate_platform $WS_PATH
 
 #####################################################
@@ -104,9 +100,6 @@ puts "==========================================================================
 puts "Info (UltraZohm): if Vitis stalls, restart Vitis and run this script again"
 puts "==========================================================================="
 
-# Build all applications, again if a build produced no ELF (see
-# vitis_patch_UltraZohm_freertos_bsp.tcl). This also links the FreeRTOS
-# application against the rebuilt kernel library.
 uz_vitis_build_apps $WS_PATH
 
 puts "==========================================================================="

@@ -13,8 +13,40 @@ Filter and angle
 
 The active-flux vector is :math:`\psi_a=\psi_s-L_q i`. Its d-axis component :math:`\Psi_\mathrm{PM}+(L_d-L_q)i_d` must be positive for the angle to identify the rotor d-axis.
 A negative component introduces a half-turn ambiguity. Neither PM flux nor pole-pair count is an estimator parameter.
+In rotor coordinates the stator linkage is :math:`(\Psi_\mathrm{PM}+L_d i_d, L_q i_q)`.
+Subtracting :math:`L_q i` cancels the q component. For a surface machine the remaining magnitude is the PM linkage;
+for a salient linear machine it varies with d-axis current. The voltage model supplies stator flux from
+:math:`u-R_s i`, so only phase resistance and q-axis inductance are required. Saturation and cross-coupling can invalidate
+this linear-machine interpretation. The active-flux derivation follows [#active]_ and [#ipmsm]_.
 
-For cutoff :math:`\omega_c=2\pi f_c` and sample interval :math:`T_s`, the discrete filter on each axis is
+.. tikz:: Flux vectors in rotor coordinates for positive active flux and positive q-axis current.
+   :align: center
+
+   \draw[->,gray] (-0.2,0) -- (4.4,0) node[right] {$d$};
+   \draw[->,gray] (0,-0.2) -- (0,2.4) node[above] {$q$};
+   \draw[->,thick] (0,0) -- (2.1,0) node[midway,below] {$\psi_a$};
+   \draw[->,thick] (2.1,0) -- (3.4,1.8) node[midway,right] {$L_q i$};
+   \draw[->,thick] (0,0) -- (3.4,1.8) node[midway,above] {$\psi_s$};
+
+.. mermaid::
+
+   flowchart TD
+      U["Aligned voltage and current"] --> F["Filtered voltage model on alpha and beta"]
+      F --> A["Subtract Lq times current"]
+      A --> M["Flux magnitude and raw angle"]
+      M --> P["PLL on raw angle"]
+      P --> C["Signed phase correction using electrical speed"]
+      M --> C
+      M --> V["Flux, speed and phase checks with consecutive-sample dwell"]
+      P --> V
+
+For cutoff :math:`\omega_c=2\pi f_c`, the continuous state on each stationary axis satisfies
+
+.. math::
+
+   \dot{x} = -\omega_c x + u - (R_s-\omega_c L_q)i, \qquad \psi_f=x-L_q i.
+
+Applying the Tustin discretization with sample interval :math:`T_s` gives
 
 .. math::
 
@@ -27,12 +59,19 @@ The raw angle is the direction of filtered flux. At or above the minimum speed t
 :math:`\operatorname{sgn}(\omega)\operatorname{atan2}(\omega_c,|\omega|)`. Both reported angles are in :math:`[0,2\pi)`.
 At constant speed the continuous filter attenuates flux by :math:`|\omega|/\sqrt{\omega^2+\omega_c^2}`.
 Voltage offset and parameter mismatch can bias an estimate that passes the internal checks.
+The stable realization avoids storing an unbounded pure integral. A constant stationary voltage bias still produces a
+stationary flux bias :math:`\Delta u/\omega_c`. Filtered voltage integration and parameter sensitivity are discussed
+in [#integrator]_ and [#parameters]_. Choose the cutoff by balancing this bias against attenuation and phase sensitivity
+at the lowest intended speed. Set the flux threshold above the expected disturbance floor.
 
 Acquisition and recovery
 ------------------------
 
 The owned PLL processes the raw angle with one pole pair. Phase error is raw angle minus the prediction **before** the step,
 wrapped to :math:`[-\pi,\pi)`. Speed is the integral speed exported by that step. It precedes the internal speed update.
+For constant electrical acceleration :math:`\alpha`, the standalone locked PLL has approximate discrete speed bias
+:math:`-\alpha(K_p/K_i-T_s/2)` relative to the instantaneous input speed. The complete estimator also tracks the
+filtered-flux angle, whose phase varies during acceleration.
 
 * The first sample returns zero diagnostics and invalid. Nonfinite alpha/beta input or filter overflow also returns zero and invalid. The next finite sample primes the filter.
 * When flux is below threshold, the estimator retains flux and magnitude and clears other diagnostics and dwell. The next flux-qualified sample seeds the PLL at the raw angle and zero speed.
@@ -45,12 +84,21 @@ N is the ceiling of the float32 dwell-time/sample-time ratio. Zero dwell declare
 The counter saturates and any failed check invalidates immediately. Call reset after a known gap or stale sample.
 Finite zeros cannot identify a dropout. Validity does not establish suitability for feedback or guarantee physical rotor speed below Nyquist.
 
+.. warning::
+
+   Internal validity indicates plausible flux, speed and PLL phase error over the configured dwell.
+   Verifying rotor-angle and speed accuracy requires independent truth. In a 15 electrical Hz host test,
+   configuring the resistance 40% above its actual value produced a valid mean angle error of +40.61 degrees.
+
 Configuration and use
 ---------------------
 
 Set ``UZ_PMSM_FLUX_ESTIMATOR_MAX_INSTANCES`` for the intended number of estimators in ``uz_global_configuration.h``
 and reserve one ``UZ_POS_TO_SPEED_PLL_MAX_INSTANCES`` slot per estimator in addition to other PLL users. Both production defaults are zero.
 Set the sample interval to the application's actual value. This example uses a 20 kHz call rate.
+For an initial small-signal PLL design, choose :math:`K_p=2\zeta\omega_n` and :math:`K_i=\omega_n^2`.
+The example uses a natural frequency of 50 Hz (:math:`\omega_n=2\pi\,50\;\mathrm{rad/s}`) and critical damping
+(:math:`\zeta=1`). Check the resulting discrete gains at the actual sample interval.
 
 .. code-block:: c
 
@@ -81,6 +129,45 @@ by releasing the BSP assertion wait in a debugger, is outside the module contrac
 Numerical fault handling assumes nontrapping float32 arithmetic. An overflowing operation must be able to
 produce a nonfinite result so that the estimator can detect it and apply the documented recovery policy. Build the estimator and PLL with finite-math-only and fast-math optimizations disabled.
 Electrical Nyquist supervision applies to the exported speed and cannot detect an aliased physical rotor speed.
+
+Numerical operating envelope
+----------------------------
+
+In host tests with ideal SPMSM and linear IPMSM inputs at ±50 and ±300 electrical Hz, sampled at 10 and 20 kHz,
+the largest steady peak angle error was 0.01355 degrees and the largest mean magnitude discrepancy from the
+continuous filtered prediction was 0.334%. These are numerical results for the example gains and cutoff.
+At 4 kHz and ±600 Hz the magnitude discrepancy reached 8.46%. The continuous voltage derivative and the
+frequency response of the discrete current-cancellation path differ at coarse sampling, leaving a current-dependent residual.
+
+An internally valid result can precede accurate speed during acquisition. In ideal ±50 Hz tests the largest such
+speed error was 12.98 rad/s. An independent rotor reference is required to assess accuracy under disturbances.
+
+In a one-hour, 20 kHz host test with a 100 mV stationary voltage offset, the stable float32 realization differed from
+the binary64 filtered reference by 0.129 µVs vector RMS over the final second. A float32 pure integrator followed
+by a high-pass filter differed by 471.9 µVs. Both figures measure numerical error on the same sampled inputs.
+The offset itself introduces a much larger physical flux bias of 3.183 mVs at the 5 Hz cutoff.
+
+In the Vitis 2022.2 Cortex-R5 reference workspace, enabling one estimator and one PLL slot added 5376 bytes
+to linked text and 160 bytes to BSS. This includes the additional math-library code pulled into that firmware.
+The estimator and native PLL objects contribute zero text, data and BSS with their allocation counts set to zero.
+
+On one isolated UltraZohm running the standard 10 kHz PWM-triggered ISR, 6691 valid +50 Hz synthetic samples
+gave a median estimator timing interval of 4.90 µs and a 99th percentile of 5.12 µs, including timer overhead.
+The equivalent empty interval had a 1.47 µs median. Over 7500 calls including acquisition, adding one estimator
+increased the mean instrumented ISR duration from 24.68 to 28.07 µs. These observations apply to this firmware
+and stimulus; the largest measured time is not a worst-case execution-time bound.
+
+References
+----------
+
+.. [#active] I. Boldea, M. C. Paicu and G.-D. Andreescu, “Active Flux Concept for Motion-Sensorless Unified AC Drives,”
+   IEEE Transactions on Power Electronics, 23(5), 2612–2618, 2008. `DOI <https://doi.org/10.1109/TPEL.2008.2002394>`__.
+.. [#ipmsm] I. Boldea, M. C. Paicu, G.-D. Andreescu and F. Blaabjerg, “'Active Flux' DTFC-SVM Sensorless Control of IPMSM,”
+   IEEE Transactions on Energy Conversion, 24(2), 314–322, 2009. `DOI <https://doi.org/10.1109/TEC.2009.2016137>`__.
+.. [#integrator] J. Hu and B. Wu, “New integration algorithms for estimating motor flux over a wide speed range,”
+   IEEE Transactions on Power Electronics, 13(5), 969–977, 1998. `DOI <https://doi.org/10.1109/63.712323>`__.
+.. [#parameters] A. Piippo, M. Hinkkanen and J. Luomi, “Adaptation of motor parameters in sensorless PMSM drives,”
+   IEEE Transactions on Industry Applications, 45(1), 203–212, 2009. `DOI <https://doi.org/10.1109/TIA.2008.2009614>`__.
 
 API
 ---

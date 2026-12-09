@@ -20,7 +20,8 @@ typedef struct uz_pmsm_flux_estimator_config_t {
 	float acquisition_time_seconds;    /**< Nonnegative consecutive plausible-sample dwell. */
 } uz_pmsm_flux_estimator_config_t;
 
-/** Electrical estimates for the current sample. Check is_valid before use. */
+/** Electrical estimates for the current sample. is_valid indicates internal plausibility;
+ * an independent rotor reference is required to verify angle and speed accuracy. */
 typedef struct uz_pmsm_flux_estimator_output_t {
 	uz_3ph_alphabeta_t flux_alphabeta_Vs; /**< Filtered active flux, with zero gamma. */
 	float flux_magnitude_Vs;              /**< Magnitude of filtered active flux. */

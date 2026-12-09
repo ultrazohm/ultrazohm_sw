@@ -39,6 +39,7 @@ typedef struct _actualValues_ {
 	float d3_input_loopback_uint32;
 	float im_i_a_A, im_i_b_A, im_i_c_A;
 	float im_v_dc_V, im_v_dc_filtered_V, im_speed_rpm;
+	float im_rotor_mechanical_angle_rad;    /* D5_2 mechanical angle [0, 2pi), positive rotation = positive speed */
 	struct uz_im_actual_data im_control_actual;
 	struct uz_im_reference_values im_control_reference;
 	struct uz_im_measurement_values im_control_measurements;
@@ -83,22 +84,18 @@ typedef struct _actualValues_ {
 	uint32_t incremental_encoder_d5_1_position;
 	uint32_t incremental_encoder_d5_1_position_w_offset;
 	uint32_t incremental_encoder_d5_1_index_found;
-	float incremental_encoder_d5_1_position_w_offset_javascope;
 	float incremental_encoder_d5_2_theta_el;
 	float incremental_encoder_d5_2_omega_mech;
 	float incremental_encoder_d5_2_omega_mech_ma_n4;
 	uint32_t incremental_encoder_d5_2_position;
 	uint32_t incremental_encoder_d5_2_position_w_offset;
 	uint32_t incremental_encoder_d5_2_index_found;
-	float incremental_encoder_d5_2_position_w_offset_javascope;
-	float incremental_encoder_d5_2_index_found_javascope;
 	float incremental_encoder_d5_3_theta_el;
 	float incremental_encoder_d5_3_omega_mech;
 	float incremental_encoder_d5_3_omega_mech_ma_n4;
 	uint32_t incremental_encoder_d5_3_position;
 	uint32_t incremental_encoder_d5_3_position_w_offset;
 	uint32_t incremental_encoder_d5_3_index_found;
-	float incremental_encoder_d5_3_position_w_offset_javascope;
 /* Project Wizard END: actualValues */
 } actualValues;
 

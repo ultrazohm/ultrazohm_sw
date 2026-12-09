@@ -38,10 +38,6 @@
 #define INVERTER_TEMPERATURE_USER_LED_BLINK_DEG_C   100.0f
 #define INVERTER_TEMPERATURE_USER_LED_BLINK_HALF_PERIOD_MS 500U
 
-/* Temporary commissioning override: use a fixed DC-link voltage for U/f only. */
-#define MOTOR_U_F_USE_FIXED_V_DC  0
-#define MOTOR_U_F_FIXED_V_DC_V    560.0f
-
 /* ===== Available configurations ===== */
 #define MOTOR_CONFIG_LINDNER_3KW        1
 #define MOTOR_CONFIG_SIEMENS_1LA7073    2   /* Siemens 1LA7073-4AB10-Z, 0.37 kW, delta 230V / star 400V */
@@ -153,6 +149,11 @@
  * ============================================================ */
 #if (MOTOR_CONFIG_SELECT == MOTOR_CONFIG_SIEMENS_1LA7073)
 
+/* Low-voltage bench: 60 V DC link only. Limits U/f to 7 Hz (4.6 V/Hz * 7 Hz + 5 V = 37.2 V_LL,rms,
+ * available at 60 V: 60 V / sqrt(2) = 42.4 V_LL,rms) and tightens the DC overvoltage trip.
+ * Set to 0 for the full 230 V delta operating range. */
+#define MOTOR_1LA7073_LOW_VOLTAGE_BENCH   1
+
 /* Electrical nameplate — all STAR-EQUIVALENT (from STARTER Table 4) */
 #define MOTOR_Rs_Ohm              7.05f
 #define MOTOR_Rr_Ohm              6.23f
@@ -160,6 +161,10 @@
 #define MOTOR_Lsigma_s_H          31.3e-3f      /* stator leakage inductance */
 #define MOTOR_Lsigma_r_H          35.6e-3f      /* rotor leakage inductance */
 #define MOTOR_PolePairs           2.0f
+
+/* Speed/position encoder at D5_2: 5000 lines (20000 increments). Verified with log
+ * Log_2026-12-09_14-19-00: once-per-revolution speed ripple at 1.94 Hz vs. 38933 increments/s. */
+#define MOTOR_ENCODER_LINES_PER_MECHANICAL_TURN   5000U
 
 /* Mechanical */
 #define MOTOR_J_kgm2              8.12e-4f      /* rotor inertia [kg·m²] (from datasheet) */
@@ -169,7 +174,11 @@
 #define MOTOR_Control_current_max_A       6.0f    /* soft limit used by IM control and speed-loop output saturation */
 
 /* Protection limits — hardware-level fault thresholds */
+#if MOTOR_1LA7073_LOW_VOLTAGE_BENCH
+#define vdc_max_v                          80.0f   /* 60 V lab supply */
+#else
 #define vdc_max_v                          400.0f
+#endif
 #define vdc_min_v                          40.0f
 #define MOTOR_Protection_phase_max_A       6.0f    /* hard trip threshold checked against measured phase currents */
 #define MOTOR_Speed_max_rpm               1800.0f /* 1.2× synchronous speed (1500 rpm) */
@@ -212,8 +221,13 @@
  * Motor is delta-connected at 230 V / 50 Hz. */
 #define MOTOR_UF_ratio_V_per_Hz       4.6f      /* 230 V / 50 Hz */
 #define MOTOR_UF_boost_voltage_V      5.0f
+#if MOTOR_1LA7073_LOW_VOLTAGE_BENCH
+#define MOTOR_UF_max_voltage_V        37.2f     /* = 4.6 V/Hz * 7 Hz + 5 V boost, fits 60 V DC link */
+#define MOTOR_UF_max_frequency_Hz     7.0f      /* frequency setpoint is clamped to this value */
+#else
 #define MOTOR_UF_max_voltage_V        225.0f    /* rated RMS L-L (delta at 230 V) */
 #define MOTOR_UF_max_frequency_Hz     50.0f     /* rated frequency */
+#endif
 #define MOTOR_UF_frequency_ramp_Hz_per_s 5.0f  /* conservative ramp for commissioning */
 
 /* Speed outlier-rejection gate defaults — see speed_ol_filter.h for full documentation. */
@@ -231,6 +245,9 @@
 #define MOTOR_Lsigma_s_H          1.48e-3f      /* stator leakage inductance */
 #define MOTOR_Lsigma_r_H          2.23e-3f      /* rotor leakage inductance */
 #define MOTOR_PolePairs           2.0f
+
+/* Speed/position encoder at D5_2: 1024 lines (4096 increments), verified with log 2611_2-5hz_uf. */
+#define MOTOR_ENCODER_LINES_PER_MECHANICAL_TURN   1024U
 
 /* Mechanical */
 #define MOTOR_J_kgm2              0.0990      /* rotor inertia [kg·m²] (from datasheet) */
@@ -303,7 +320,12 @@
 #define MOTOR_V_DC_MOVING_AVERAGE_LENGTH               10U
 /** Maximum accepted standard deviation of each current channel during offset calibration. */
 #define MOTOR_CURRENT_OFFSET_MAX_STDDEV_A              	0.05f
-#define MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN  	1024U
+/** Encoder lines per mechanical turn, set per machine above; used by d5_adapter_init.c. */
+#ifndef MOTOR_ENCODER_LINES_PER_MECHANICAL_TURN
+#define MOTOR_ENCODER_LINES_PER_MECHANICAL_TURN        	1024U
+#endif
+/** Quadrature increments per mechanical turn: lines x 4 edges. */
+#define MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN  	(4U * MOTOR_ENCODER_LINES_PER_MECHANICAL_TURN)
 #define MOTOR_Speed_controller_torque_max_Nm          	8.0f
 #define MOTOR_Minimum_observer_flux_Vs                 	0.02f
 #define MOTOR_Maximum_slip_frequency_Hz                	20.0f

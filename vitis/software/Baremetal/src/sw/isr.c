@@ -129,10 +129,16 @@ static void update_setpoint_trajectories(void)
 static float update_measurements(void)
 {
 	static bool v_dc_filter_initialized = false;
+	/* Speed/position feedback: incremental encoder at D5_2 (D5_1 and D5_3 are not connected).
+	 * The encoder counts down for positive rotor speed (hence the sign in im_speed_rpm), so the
+	 * position is mirrored to get an angle that increases with positive speed. */
+	uint32_t const encoder_position =
+		Global_Data.av.incremental_encoder_d5_2_position_w_offset % MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN;
+	uint32_t const encoder_position_positive =
+		(MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN - encoder_position) % MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN;
 	float const encoder_mechanical_angle_rad =
-		(2.0f * UZ_PIf * (float)(Global_Data.av.incremental_encoder_d5_2_position_w_offset %
-		 MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN)) /
-		(float)MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN;
+		(2.0f * UZ_PIf * (float)encoder_position_positive) / (float)MOTOR_ENCODER_INCREMENTS_PER_MECHANICAL_TURN;
+	Global_Data.av.im_rotor_mechanical_angle_rad = encoder_mechanical_angle_rad;
 	float const temperature_duty_ratio = uz_PWM_duty_freq_detection_get_duty_cycle_in_percent(
 		Global_Data.objects.inverter_temperature_pwm);
 	Global_Data.av.inverter_temperature_pwm_duty_cycle_percent = temperature_duty_ratio * 100.0f;
@@ -152,8 +158,8 @@ static float update_measurements(void)
 		Global_Data.av.im_v_dc_filtered_V = uz_movingAverageFilter_sample(
 			Global_Data.objects.im_v_dc_moving_average, Global_Data.av.im_v_dc_V);
 	}
-		Global_Data.av.im_speed_rpm = -Global_Data.av.incremental_encoder_d5_2_omega_mech
-			* (60.0f / (2.0f * UZ_PIf));
+	Global_Data.av.im_speed_rpm = -Global_Data.av.incremental_encoder_d5_2_omega_mech
+		* (60.0f / (2.0f * UZ_PIf));
 	return encoder_mechanical_angle_rad;
 }
 
@@ -216,13 +222,8 @@ static void update_im_current_offset_calibration(platform_state_t current_state)
 
 static float get_im_control_v_dc_V(void)
 {
-	#if MOTOR_U_F_USE_FIXED_V_DC == 1
-	return Global_Data.rasv.im_enable_foc
-		? Global_Data.av.im_v_dc_V : MOTOR_U_F_FIXED_V_DC_V;
-	#else
 	return (!Global_Data.rasv.im_enable_foc && Global_Data.rasv.im_use_filtered_v_dc)
 		? Global_Data.av.im_v_dc_filtered_V : Global_Data.av.im_v_dc_V;
-	#endif
 }
 
 static platform_state_t update_protection(platform_state_t current_state)
@@ -413,34 +414,12 @@ static void update_adapter_d4(void)
 static void update_adapter_d5(void)
 {
 /* Project Wizard BEGIN: D5 isr_control */
-    Global_Data.av.incremental_encoder_d5_1_theta_el = uz_incrementalEncoder_get_theta_el(Global_Data.objects.incremental_encoder_d5_1);
-    Global_Data.av.incremental_encoder_d5_1_omega_mech = uz_incrementalEncoder_get_omega_mech(Global_Data.objects.incremental_encoder_d5_1);
-    Global_Data.av.incremental_encoder_d5_1_omega_mech_ma_n4 = uz_incrementalEncoder_get_omega_mech_MA_N4(Global_Data.objects.incremental_encoder_d5_1);
-    Global_Data.av.incremental_encoder_d5_1_position = uz_incrementalEncoder_get_position(Global_Data.objects.incremental_encoder_d5_1);
-    Global_Data.av.incremental_encoder_d5_1_position_w_offset = uz_incrementalEncoder_get_position_wOffset(Global_Data.objects.incremental_encoder_d5_1);
-    Global_Data.av.incremental_encoder_d5_1_index_found = uz_incrementalEncoder_get_Index_Found(Global_Data.objects.incremental_encoder_d5_1);
-    Global_Data.av.incremental_encoder_d5_1_position_w_offset_javascope =
-        (float)Global_Data.av.incremental_encoder_d5_1_position_w_offset;
-
     Global_Data.av.incremental_encoder_d5_2_theta_el = uz_incrementalEncoder_get_theta_el(Global_Data.objects.incremental_encoder_d5_2);
     Global_Data.av.incremental_encoder_d5_2_omega_mech = uz_incrementalEncoder_get_omega_mech(Global_Data.objects.incremental_encoder_d5_2);
     Global_Data.av.incremental_encoder_d5_2_omega_mech_ma_n4 = uz_incrementalEncoder_get_omega_mech_MA_N4(Global_Data.objects.incremental_encoder_d5_2);
     Global_Data.av.incremental_encoder_d5_2_position = uz_incrementalEncoder_get_position(Global_Data.objects.incremental_encoder_d5_2);
     Global_Data.av.incremental_encoder_d5_2_position_w_offset = uz_incrementalEncoder_get_position_wOffset(Global_Data.objects.incremental_encoder_d5_2);
     Global_Data.av.incremental_encoder_d5_2_index_found = uz_incrementalEncoder_get_Index_Found(Global_Data.objects.incremental_encoder_d5_2);
-    Global_Data.av.incremental_encoder_d5_2_position_w_offset_javascope =
-        (float)Global_Data.av.incremental_encoder_d5_2_position_w_offset;
-    Global_Data.av.incremental_encoder_d5_2_index_found_javascope =
-        Global_Data.av.incremental_encoder_d5_2_index_found ? 1.0f : 0.0f;
-
-    Global_Data.av.incremental_encoder_d5_3_theta_el = uz_incrementalEncoder_get_theta_el(Global_Data.objects.incremental_encoder_d5_3);
-    Global_Data.av.incremental_encoder_d5_3_omega_mech = uz_incrementalEncoder_get_omega_mech(Global_Data.objects.incremental_encoder_d5_3);
-    Global_Data.av.incremental_encoder_d5_3_omega_mech_ma_n4 = uz_incrementalEncoder_get_omega_mech_MA_N4(Global_Data.objects.incremental_encoder_d5_3);
-    Global_Data.av.incremental_encoder_d5_3_position = uz_incrementalEncoder_get_position(Global_Data.objects.incremental_encoder_d5_3);
-    Global_Data.av.incremental_encoder_d5_3_position_w_offset = uz_incrementalEncoder_get_position_wOffset(Global_Data.objects.incremental_encoder_d5_3);
-    Global_Data.av.incremental_encoder_d5_3_index_found = uz_incrementalEncoder_get_Index_Found(Global_Data.objects.incremental_encoder_d5_3);
-    Global_Data.av.incremental_encoder_d5_3_position_w_offset_javascope =
-        (float)Global_Data.av.incremental_encoder_d5_3_position_w_offset;
 /* Project Wizard END: D5 isr_control */
 }
 

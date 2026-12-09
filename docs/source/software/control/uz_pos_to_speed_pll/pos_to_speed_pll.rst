@@ -44,6 +44,28 @@ Furthermore, the ``pole_pairs`` and ``sampling_time_seconds`` must not be :math:
 The PLL starts at zero estimated angle and speed. Each step reports the speed estimate from the beginning of that step.
 The speed output is therefore zero on the first step, and the phase error from the first position sample affects the speed reported on the second step.
 
+Reset and angle timing
+======================
+
+Call ``uz_pos_to_speed_pll_reset`` on an initialized instance to seed its mechanical angle and signed mechanical speed.
+The angle must be in :math:`[0, 2\pi)`. Both the speed and its product with the configured pole-pair count must be finite.
+Both speed getters return the seeded speeds immediately. Reset preserves the configuration and reuses the allocated instance.
+
+.. code-block:: c
+
+   uz_pos_to_speed_pll_reset(pll, 1.0f, -10.0f);
+   float angle_for_sample_rad = uz_pos_to_speed_pll_get_position_rad(pll);
+   uz_pos_to_speed_pll_step(pll, measured_position_rad);
+   float angle_for_next_sample_rad = uz_pos_to_speed_pll_get_position_rad(pll);
+
+The first read returns the seed. The second returns the updated prediction for the next sample.
+The speed getters after the step still report the speed from the beginning of that step.
+
+The position getter exposes the stored angle directly. In the generated single-precision wrap calculation,
+a sufficiently small negative advance from zero can round to one full turn and then acquire a second turn.
+For example, with a 100 µs sampling interval, reset to 0 rad and -0.0001 rad/s, then step with a 0 rad input.
+The stored result is 12.566371 rad (two full turns).
+
 Example configuration
 =====================
 
@@ -171,6 +193,10 @@ Driver references
 .. doxygenfunction:: uz_pos_to_speed_pll_init
 
 .. doxygenfunction:: uz_pos_to_speed_pll_set_config
+
+.. doxygenfunction:: uz_pos_to_speed_pll_reset
+
+.. doxygenfunction:: uz_pos_to_speed_pll_get_position_rad
 
 .. doxygenfunction:: uz_pos_to_speed_pll_step
 

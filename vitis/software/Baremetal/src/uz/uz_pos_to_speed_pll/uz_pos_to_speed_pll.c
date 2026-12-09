@@ -72,6 +72,29 @@ void uz_pos_to_speed_pll_set_config(uz_pos_to_speed_pll_t* self, struct uz_pos_t
     self->input.sampling_time_seconds=config.sampling_time_in_seconds;
 }
 
+void uz_pos_to_speed_pll_reset(uz_pos_to_speed_pll_t* self, float initial_position_rad, float initial_speed_rad_per_sec) {
+    uz_assert_not_NULL(self);
+    uz_assert(self->is_ready);
+    uz_assert(initial_position_rad >= 0.0f && initial_position_rad < 2.0f * UZ_PIf);
+    uz_assert(isfinite(initial_speed_rad_per_sec));
+    const float electrical_speed = initial_speed_rad_per_sec * self->input.pole_pairs;
+    uz_assert(isfinite(electrical_speed));
+
+    self->rtDW.Delay1_DSTATE = initial_position_rad;
+    self->rtDW.Memory_PreviousInput[0] = cosf(initial_position_rad);
+    self->rtDW.Memory_PreviousInput[1] = sinf(initial_position_rad);
+    self->rtDW.Memory_PreviousInput_g = initial_speed_rad_per_sec;
+    self->input.position_mech_SI = initial_position_rad;
+    self->output.omega_mech = initial_speed_rad_per_sec;
+    self->output.omega_el = electrical_speed;
+}
+
+float uz_pos_to_speed_pll_get_position_rad(uz_pos_to_speed_pll_t* self) {
+    uz_assert_not_NULL(self);
+    uz_assert(self->is_ready);
+    return self->rtDW.Delay1_DSTATE;
+}
+
 void uz_pos_to_speed_pll_step(uz_pos_to_speed_pll_t* self, float position_mech_si) {
     uz_assert_not_NULL(self);
     uz_assert(self->is_ready);

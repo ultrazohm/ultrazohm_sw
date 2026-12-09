@@ -63,4 +63,22 @@ float uz_pos_to_speed_pll_get_omega_mech_si(uz_pos_to_speed_pll_t* self);
  */
 float uz_pos_to_speed_pll_get_omega_el_si(uz_pos_to_speed_pll_t* self);
 
+/**
+ * @brief Seed the PLL state and both speed outputs while preserving the configuration.
+ * @param self Initialized PLL instance.
+ * @param initial_position_rad Mechanical angle in radians, in [0, 2*pi).
+ * @param initial_speed_rad_per_sec Finite signed mechanical speed in rad/s.
+ *        The product with the configured pole-pair count must also be finite.
+ */
+void uz_pos_to_speed_pll_reset(uz_pos_to_speed_pll_t* self, float initial_position_rad, float initial_speed_rad_per_sec);
+
+/**
+ * @brief Read the stored mechanical angle integrator state in radians.
+ * @param self Initialized PLL instance.
+ * @return The seed immediately after reset. Before a step this is the prediction
+ *         for its input sample. After a step it is the prediction for the next sample.
+ *         Generated wrap arithmetic can leave this state outside one revolution.
+ */
+float uz_pos_to_speed_pll_get_position_rad(uz_pos_to_speed_pll_t* self);
+
 #endif // UZ_POS_TO_SPEED_PLL_H

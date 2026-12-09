@@ -108,6 +108,28 @@ void test_uz_pos_to_speed_pll_wraps_forward_and_reverse(void)
     TEST_ASSERT_FLOAT_WITHIN(1e-6f, turn - 0.01f, reverse);
 }
 
+void test_uz_pos_to_speed_pll_tiny_reverse_step_from_zero(void)
+{
+    uz_pos_to_speed_pll_t* pll = pll_for_reset_tests();
+    const float speed = -0.0001f;
+    uz_pos_to_speed_pll_reset(pll, 0.0f, speed);
+    uz_pos_to_speed_pll_step(pll, 0.0f);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, uz_pos_to_speed_pll_get_position_rad(pll));
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, speed, uz_pos_to_speed_pll_get_omega_mech_si(pll));
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, speed * config.machine_polepairs, uz_pos_to_speed_pll_get_omega_el_si(pll));
+
+    // The zero phase error on the first step leaves the integral speed at the seed.
+    uz_pos_to_speed_pll_t* reference = uz_pos_to_speed_pll_init(config);
+    uz_pos_to_speed_pll_reset(reference, 0.0f, speed);
+    for (unsigned int sample = 0U; sample < 2U; sample++) {
+        uz_pos_to_speed_pll_step(pll, 0.01f);
+        uz_pos_to_speed_pll_step(reference, 0.01f);
+        TEST_ASSERT_FLOAT_WITHIN(1e-9f, uz_pos_to_speed_pll_get_position_rad(reference), uz_pos_to_speed_pll_get_position_rad(pll));
+        TEST_ASSERT_FLOAT_WITHIN(1e-7f, uz_pos_to_speed_pll_get_omega_mech_si(reference), uz_pos_to_speed_pll_get_omega_mech_si(pll));
+        TEST_ASSERT_FLOAT_WITHIN(1e-7f, uz_pos_to_speed_pll_get_omega_el_si(reference), uz_pos_to_speed_pll_get_omega_el_si(pll));
+    }
+}
+
 void test_uz_pos_to_speed_pll_reset_is_local_to_instance(void)
 {
     uz_pos_to_speed_pll_t* first = pll_for_reset_tests();

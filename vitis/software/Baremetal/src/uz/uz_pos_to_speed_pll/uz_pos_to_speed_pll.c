@@ -102,6 +102,21 @@ void uz_pos_to_speed_pll_step(uz_pos_to_speed_pll_t* self, float position_mech_s
     uz_assert(position_mech_si <= 2.0f*UZ_PIf);
     self->input.position_mech_SI=position_mech_si;
     uz_codegen_pos_to_speed_pll_step(self->PtrToModelData);
+
+    const float turn = 2.0f * UZ_PIf;
+    float angle = self->rtDW.Delay1_DSTATE;
+    if ((angle < 0.0f || angle >= turn) && isfinite(angle)) {
+        angle = fmodf(angle, turn);
+        if (angle < 0.0f) {
+            angle += turn;
+        }
+        if (angle >= turn) { // Adding a turn to a tiny negative remainder can round up.
+            angle = 0.0f;
+        }
+        self->rtDW.Delay1_DSTATE = angle;
+        self->rtDW.Memory_PreviousInput[0] = cosf(angle);
+        self->rtDW.Memory_PreviousInput[1] = sinf(angle);
+    }
 }
 
 float uz_pos_to_speed_pll_get_omega_mech_si(uz_pos_to_speed_pll_t* self) {

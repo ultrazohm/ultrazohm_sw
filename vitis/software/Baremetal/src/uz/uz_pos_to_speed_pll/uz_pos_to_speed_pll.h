@@ -77,7 +77,7 @@ void uz_pos_to_speed_pll_reset(uz_pos_to_speed_pll_t* self, float initial_positi
  * @param self Initialized PLL instance.
  * @return The seed immediately after reset. Before a step this is the prediction
  *         for its input sample. After a step it is the prediction for the next sample.
- *         Generated wrap arithmetic can leave this state outside one revolution.
+ *         Finite angle states are in [0, 2*pi).
  */
 float uz_pos_to_speed_pll_get_position_rad(uz_pos_to_speed_pll_t* self);
 

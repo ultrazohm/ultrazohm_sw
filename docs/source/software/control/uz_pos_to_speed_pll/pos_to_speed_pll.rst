@@ -61,10 +61,9 @@ Both speed getters return the seeded speeds immediately. Reset preserves the con
 The first read returns the seed. The second returns the updated prediction for the next sample.
 The speed getters after the step still report the speed from the beginning of that step.
 
-The position getter exposes the stored angle directly. In the generated single-precision wrap calculation,
-a sufficiently small negative advance from zero can round to one full turn and then acquire a second turn.
-For example, with a 100 µs sampling interval, reset to 0 rad and -0.0001 rad/s, then step with a 0 rad input.
-The stored result is 12.566371 rad (two full turns).
+The getter returns the stored angle directly. After each step, a finite angle is in :math:`[0, 2\pi)`.
+If the generated wrap calculation leaves a finite angle outside this interval, the wrapper reduces it
+and updates the stored sine and cosine used by the next step.
 
 Example configuration
 =====================

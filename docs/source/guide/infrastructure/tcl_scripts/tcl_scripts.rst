@@ -77,6 +77,8 @@ A Tcl script can be added to the Vivado icons to automate the process of exporti
 vitis\_
 *******
 
+.. _vitis_update_platform_tcl:
+
 vitis_update_platform.tcl
 -------------------------
 
@@ -118,6 +120,27 @@ Usage:
 ::
 
    source {../../tcl_scripts/vitis_generate_UltraZohm_workspace.tcl}
+
+.. _vitis_patch_freertos_bsp_tcl:
+
+vitis_patch_UltraZohm_freertos_bsp.tcl
+--------------------------------------
+
+The FreeRTOS port of Vitis 2022.2 for the A53 lacks ``portMEMORY_BARRIER``, and without it the A53 can freeze under network load.
+This script adds the define to the FreeRTOS BSP and checks that the compiled kernel has it.
+You do not run it yourself: ``vitis_generate_UltraZohm_workspace.tcl``, ``vitis_update_platform.tcl`` and ``vitis_headless.tcl`` use it.
+
+Vitis removes the define when it regenerates the BSP, e.g. after you change the BSP settings in the Vitis GUI.
+You then get one of these errors:
+
+- The FreeRTOS application does not compile: ``FreeRTOS BSP without portMEMORY_BARRIER``.
+- The launch (``vitis_debug_run_UltraZohm.tcl``) stops before it programs the UltraZohm, because ``FreeRTOS.elf`` is built without the define.
+
+A workspace generated with an older version of the scripts stops the launch in the same way.
+To fix the workspace, run :ref:`vitis_update_platform.tcl <vitis_update_platform_tcl>`.
+``build``, ``build-clean`` and ``flash`` of ``ultrazohm-cli`` and ``vitis_headless.tcl`` fix the workspace themselves.
+
+If another process blocks a build step, the scripts repeat the step after 30 s, with at most 4 attempts per step.
 
 
 Command-line workspace operations
@@ -163,6 +186,8 @@ From the repository root in Command Prompt:
 The first creates/builds an empty workspace and opens Vitis (``generate-open``).
 The second opens an existing workspace.
 The third incrementally builds, then programs and runs over JTAG (``flash``), defaulting to ``Run_UltraZohm``; this profile can also be passed explicitly.
+``build``, ``build-clean`` and ``flash`` repeat a build step that another process blocks, see :ref:`vitis_patch_freertos_bsp_tcl`.
+Before programming, ``flash`` checks ``FreeRTOS.elf`` for the ``portMEMORY_BARRIER`` patch like the launch configurations of Vitis.
 Close Vitis before building/flashing.
 The wrappers locate the Tcl script relative to themselves, forward its exit status, and require ``xsct.bat`` on ``PATH``.
 Set the ``XSCT`` environment variable to an alternative launcher path if needed.

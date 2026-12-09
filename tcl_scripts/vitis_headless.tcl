@@ -90,25 +90,40 @@ if {[catch {
             } else {
                 puts "changes found, building"
             }
+            source [file join $script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
+            # The active platform is needed by the platform commands below and by
+            # a platform build after a failed application build.
+            platform active UltraZohm
+            # A failed BSP build leaves no exported platform, and every "app"
+            # command then stops with an error. A workspace of older scripts has
+            # a kernel without portMEMORY_BARRIER; a clean build replaces it below.
+            set exported [file isfile [file join $workspace UltraZohm export UltraZohm UltraZohm.xpfm]]
+            if {!$exported || ($action ne "build-clean" && [catch {uz_vitis_verify_freertos_bsp $workspace}])} {
+                puts "platform not exported or built without portMEMORY_BARRIER, building the platform"
+                uz_vitis_generate_platform $workspace
+            }
             # Launch scripts load Debug/*.elf even in RUN mode.
+            # XSCT 2022.2 on Windows reports "debug", so the comparison ignores case.
             foreach application {Baremetal FreeRTOS} {
-                if {[app config -name $application build-config] ne "Debug"} {
+                if {![string equal -nocase [app config -name $application build-config] Debug]} {
                     app config -name $application build-config Debug
                 }
             }
             if {$action eq "build-clean"} {
-                platform active UltraZohm
+                # "app clean" also cleans the BSPs and removes the exported
+                # platform, so the platform is built after it. "app build" would
+                # build it without the portMEMORY_BARRIER patch and its check.
                 foreach application {Baremetal FreeRTOS} {
                     app clean -name $application
                 }
                 platform clean
+                uz_vitis_generate_platform $workspace
             }
             # Named application builds let Vitis check platform dependencies. The
             # -all workspace build also packages system projects; JTAG needs only
             # the ELFs and bitstream, not BOOT.BIN. Do not force platform generation.
-            foreach application {Baremetal FreeRTOS} {
-                app build -name $application
-            }
+            # "app build" alone leaves the old ELFs in place if the BSP build fails.
+            uz_vitis_build_apps $workspace {Baremetal FreeRTOS}
         }
         foreach application {Baremetal FreeRTOS} {
             set elf [file join $workspace $application Debug ${application}.elf]

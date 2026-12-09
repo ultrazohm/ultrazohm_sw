@@ -5,6 +5,9 @@
 # --- config ---
 set BIT_DIR "UltraZohm/hw"          ;# adjust as needed
 set XSA_DIR "UltraZohm/hw"          ;# adjust as needed
+set FREERTOS_ELF "FreeRTOS/Debug/FreeRTOS.elf"
+
+set ::uz_vitis_script_dir [file dirname [file normalize [info script]]]
 
 set VITIS_PATH $::env(XILINX_VITIS)
 set VITIS_UTIL_PATH [file join $VITIS_PATH scripts/vitis/util]
@@ -32,6 +35,10 @@ puts "INFO: UZ_PROGRAMMING_MODE = $UZ_PROGRAMMING_MODE"
 puts "=====================================================\n\n"
 #####################################################
 cd [getws]
+# Before the board is touched: a kernel without portMEMORY_BARRIER can freeze the A53.
+source [file join $::uz_vitis_script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
+uz_vitis_check_freertos_elf [file join [getws] $FREERTOS_ELF]
+#####################################################
 connect -url tcp:127.0.0.1:3121
 puts "INFO: Connected to target on host '127.0.0.1' and port '3121'."
 #####################################################
@@ -147,9 +154,9 @@ puts "INFO: Context for processor 'psu_cortexa53_0' is selected."
 rst -processor -clear-registers
 puts "INFO: Processor reset is completed for 'psu_cortexa53_0'."
 #####################################################
-dow FreeRTOS/Debug/FreeRTOS.elf
+dow $FREERTOS_ELF
 con
-puts "INFO: The application 'workspace/FreeRTOS/Debug/FreeRTOS.elf' is downloaded to processor 'psu_cortexa53_0' and started running."
+puts "INFO: The application 'workspace/$FREERTOS_ELF' is downloaded to processor 'psu_cortexa53_0' and started running."
 #####################################################
 targets -set -nocase -filter {name =~ "*R5*#0"}
 puts "INFO: Context for processor 'psu_cortexr5_0' is selected."

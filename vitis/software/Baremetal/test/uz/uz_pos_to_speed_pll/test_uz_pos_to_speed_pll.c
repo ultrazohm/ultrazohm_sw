@@ -1,6 +1,7 @@
 #ifdef TEST
 
 #include "unity.h"
+#include "uz_math_constants.h"
 
 #include "uz_pos_to_speed_pll.h"
 #include "uz_codegen_pos_to_speed_pll_ert_rtw/uz_codegen_pos_to_speed_pll.h"
@@ -26,6 +27,18 @@ void tearDown(void)
 void test_uz_pos_to_speed_pll_initialize(void)
 {
     uz_pos_to_speed_pll_init(config);
+}
+
+void test_uz_pos_to_speed_pll_first_position_updates_next_speed(void)
+{
+    uz_pos_to_speed_pll_t* pll = uz_pos_to_speed_pll_init(config);
+    const float position_rad = 0.5f * UZ_PIf;
+    const float expected_speed = config.ki_pll * config.sampling_time_in_seconds;
+
+    uz_pos_to_speed_pll_step(pll, position_rad);
+    TEST_ASSERT_FLOAT_WITHIN(FLOAT_TOLERANCE, 0.0f, uz_pos_to_speed_pll_get_omega_mech_si(pll));
+    uz_pos_to_speed_pll_step(pll, position_rad);
+    TEST_ASSERT_FLOAT_WITHIN(FLOAT_TOLERANCE, expected_speed, uz_pos_to_speed_pll_get_omega_mech_si(pll));
 }
 
 void test_uz_pos_to_speed_pll_set_config_assertions(void)

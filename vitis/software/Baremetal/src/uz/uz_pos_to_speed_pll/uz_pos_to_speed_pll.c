@@ -56,6 +56,7 @@ uz_pos_to_speed_pll_t* uz_pos_to_speed_pll_init(struct uz_pos_to_speed_pll_confi
     self->PtrToModelData->inputs=&self->input;
     self->PtrToModelData->outputs=&self->output;
     uz_pos_to_speed_pll_set_config(self, config);
+    uz_codegen_pos_to_speed_pll_initialize(self->PtrToModelData);
     return(self);
 }
 

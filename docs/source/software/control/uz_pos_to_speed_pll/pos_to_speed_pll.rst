@@ -41,6 +41,9 @@ Table :ref:`pos_to_speed_pll_interface_table` lists all input and output variabl
 It is important to note that the input signal for the position, ``position_mech_SI``, must be in **rad** and must be in the range :math:`0...2\pi`. 
 Furthermore, the ``pole_pairs`` and ``sampling_time_seconds`` must not be :math:`0`.
 
+The PLL starts at zero estimated angle and speed. Each step reports the speed estimate from the beginning of that step.
+The speed output is therefore zero on the first step, and the phase error from the first position sample affects the speed reported on the second step.
+
 Example configuration
 =====================
 

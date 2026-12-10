@@ -207,16 +207,35 @@ The ``Control`` tab is the main interface for state-machine control, user inputs
    a. In addition to the ``send_field`` values, eight user buttons are available.
       In ``ipc_ARM.c``, you can define what happens when the buttons are pressed.
 
-   b. Each button has a status indicator below it.
-      This indicator can also be set in ``ipc_ARM.c`` to provide feedback for button actions.
-      See ``/* Bit 4 - My_Button_1 */`` in the right picture below for an example.
+   b. Each button has a status indicator below it. Set it with ``uz_javascope_set_status_bit()`` at the end of ``ipc_Control_func`` in ``ipc_ARM.c`` to provide feedback for button actions.
 
    .. _javascope_mybuttons:
 
-   .. figure:: ./images_javascope_legacy/buttons.png
-      :align: center
+   .. code-block:: c
+      :caption: ``ipc_Control_func``: button actions
 
-      left: further use of the buttons; right: control of the button status indicators
+      case (My_Button_1):
+
+         break;
+
+      case (My_Button_2):
+
+         break;
+      // ...
+      case (My_Button_8):
+
+         break;
+
+   .. code-block:: c
+      :caption: ``ipc_Control_func``: button status indicators
+
+      js_status_BareToRTOS = uz_javascope_set_status_bit(
+          js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_1, false);
+      js_status_BareToRTOS = uz_javascope_set_status_bit(
+          js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_2, false);
+      // ...
+      js_status_BareToRTOS = uz_javascope_set_status_bit(
+          js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_8, false);
 
 
 #. The ``SlowData`` table lists all parsed ``SlowData`` entries from ``javascope.h`` (see :ref:`javascope_customizing`).

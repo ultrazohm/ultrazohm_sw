@@ -86,7 +86,7 @@ If the accelerator mode is disabled, the R5 still reads the A53 response message
       }
       javascope_data->slowDataID      = js_cnt_slowData;
       javascope_data->slowDataContent = *js_slowDataArray[js_cnt_slowData];
-      javascope_data->status          = js_status_BareToRTOS;
+      javascope_data->status          = uz_javascope_set_platform_state(js_status_BareToRTOS, ultrazohm_state_machine_get_state());
 
       Xil_DCacheFlushRange(MEM_SHARED_START_OCM_BANK_3_JAVASCOPE, JAVASCOPE_DATA_SIZE);
       status = XIpiPsu_TriggerIpi(&IPI_instance, XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK);

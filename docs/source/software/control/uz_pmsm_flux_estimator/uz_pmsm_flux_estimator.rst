@@ -59,8 +59,12 @@ The raw angle is the direction of filtered flux. At or above the minimum speed t
 :math:`\operatorname{sgn}(\omega)\operatorname{atan2}(\omega_c,|\omega|)`. Both reported angles are in :math:`[0,2\pi)`.
 At constant speed the continuous filter attenuates flux by :math:`|\omega|/\sqrt{\omega^2+\omega_c^2}`.
 Voltage offset and parameter mismatch can bias an estimate that passes the internal checks.
-The stable realization avoids storing an unbounded pure integral. A constant stationary voltage bias still produces a
-stationary flux bias :math:`\Delta u/\omega_c`. Filtered voltage integration and parameter sensitivity are discussed
+The stable realization avoids storing an unbounded pure integral. In the continuous model, a constant stationary
+voltage bias produces a steady flux bias :math:`\Delta u/\omega_c`. At extremely small normalized cutoff
+:math:`\omega_c T_s`, the discrete pole approaches one. Quantizing the coefficients and rounding each float32
+state update can substantially change the effective DC gain. Passing configuration validation establishes numerical
+admissibility; verify the required accuracy at the intended cutoff and sample interval.
+Filtered voltage integration and parameter sensitivity are discussed
 in [#integrator]_ and [#parameters]_. Choose the cutoff by balancing this bias against attenuation and phase sensitivity
 at the lowest intended speed. Set the flux threshold above the expected disturbance floor.
 
@@ -145,7 +149,7 @@ speed error was 12.98 rad/s. An independent rotor reference is required to asses
 In a one-hour, 20 kHz host test with a 100 mV stationary voltage offset, the stable float32 realization differed from
 the binary64 filtered reference by 0.129 µVs vector RMS over the final second. A float32 pure integrator followed
 by a high-pass filter differed by 471.9 µVs. Both figures measure numerical error on the same sampled inputs.
-The offset itself introduces a much larger physical flux bias of 3.183 mVs at the 5 Hz cutoff.
+The continuous-model flux bias from the offset itself is 3.183 mVs at the 5 Hz cutoff.
 
 In the Vitis 2022.2 Cortex-R5 reference workspace, enabling one estimator and one PLL slot added 5376 bytes
 to linked text and 160 bytes to BSS. This includes the additional math-library code pulled into that firmware.

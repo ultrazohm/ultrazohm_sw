@@ -161,6 +161,54 @@ The equivalent empty interval had a 1.47 µs median. Over 7500 calls including a
 increased the mean instrumented ISR duration from 24.68 to 28.07 µs. These observations apply to this firmware
 and stimulus; the largest measured time is not a worst-case execution-time bound.
 
+Physical validation on a surface PMSM
+-------------------------------------
+
+A passive observer ran at 10 kHz on a four-pole-pair Beckhoff AM8142 surface PMSM coupled to an AM8141 load machine.
+It used measured stator currents and the final limited voltage command supplied to PWM.
+This application averaged the stationary-frame voltage commands from samples :math:`k-2` and :math:`k-1`
+to approximate the voltage associated with current sample :math:`k` on this deskbench.
+The estimator used 0.20 Ω phase resistance, 0.66 mH q-axis inductance, a 5 Hz filter and a critically damped PLL with a 50 Hz natural frequency.
+The acquisition settings were 62.832 electrical rad/s, 0.010 Vs minimum flux, 5 electrical degrees maximum phase error and 20 ms dwell.
+
+With the load machine commanded to zero current, validity was intermittent near the configured 150 rpm threshold.
+It remained asserted throughout the 5.2 s settled windows at both +160 and −160 rpm.
+During unloaded reversals between +750 and −750 rpm, validity cleared before zero speed and returned 181–186 ms after crossing zero.
+This interval includes acceleration through the configured minimum-speed region and subsequent acquisition dynamics.
+It therefore cannot be used as a standalone PLL settling time.
+
+.. figure:: unloaded_reversal.svg
+   :align: center
+   :alt: Encoder and observer speeds reverse together. Validity clears around standstill while electrical-angle error grows.
+
+   One unloaded +750 to −750 rpm reversal at 10 kHz. Zero time marks the command change.
+   The dotted line marks the first encoder-speed zero crossing. Angle error uses the original same-ISR programmable-logic (PL) encoder angle.
+   That channel has a known wrapping defect at three exact encoder counts. This recording predates the separate FOC reference capture.
+
+Loaded tests covered both torque signs at ±200, ±400 and ±750 rpm, with 48 selected operating points and 56 recorded plateaus.
+Maximum absolute **mean** shaft torque was 2.040 Nm. The highest instantaneous measured magnitude was 2.069 Nm.
+Each error statistic uses the complete plateau, including settling samples.
+Against the electrical angle used by field-oriented control (FOC) in the same ISR, the worst plateau RMS and peak errors were
+7.325° and 8.853° electrical. Comparing observer sample :math:`k` with FOC sample :math:`k+2` gave 3.747° RMS and 5.238° peak.
+Under the documented SSI trigger-sampling model, the two-sample shift accounts for one transaction interval
+and one additional derived-register publication interval verified on this deskbench.
+The exact encoder sampling aperture was not independently measured. The shift applies only to the offline reference comparison.
+
+.. figure:: loaded_angle_error.svg
+   :align: center
+   :alt: Plateau electrical-angle RMS error against signed shaft torque at six signed speeds, with both encoder timing conventions.
+
+   Loaded plateau RMS errors at 10 kHz with the configuration above. Each marker represents one complete 0.6–1.5 s plateau.
+   The horizontal coordinate is mean measured shaft torque. Both panels use the same physical records and axis scales.
+   Repeated measurements at the same operating point may overlap.
+
+Internal validity was asserted throughout every loaded plateau, including 3.3 ms of aligned angle error above 5°.
+Plateau RMS mechanical-speed disagreement was 0.969–2.177 rpm against an encoder PLL with the same 50 Hz natural frequency
+and critical damping as the observer PLL. It was 1.949–3.736 rpm against the commissioned encoder PLL with a 200 Hz natural frequency.
+Both comparisons used reference index :math:`k+2`.
+These observations characterize short load pulses on one surface PMSM. Rated torque, sustained load, elevated temperature
+and physical IPMSM performance remain outside the measured envelope.
+
 References
 ----------
 

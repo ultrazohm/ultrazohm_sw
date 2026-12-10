@@ -11,13 +11,27 @@ jobs:
     # Use the Python 3.12 interpreter supplied by the development container.
     container:
       image: ultrazohm/ultrazohm_remote_container_new:9750fb1
+    # Pushes to main or develop build both branches for the published site:
+    # main at the site root ("stable"), develop under /dev/ ("dev").
+    # Every other push only builds the pushed commit as a check.
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON((github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && '{"include":[{"ref":"main","version":"stable"},{"ref":"develop","version":"dev"}]}' || '{"include":[{"ref":"","version":"dev"}]}') }}
+    name: build (${{ matrix.ref || github.ref_name }})
+    env:
+      # Selects the current entry of the version dropdown, see docs/source/conf.py.
+      DOCS_VERSION: ${{ matrix.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           lfs: 'true'
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.13.1'
       - name: Install dependencies
         run: |
-          python -m pip install -r docs/requirements.txt
+          uv pip install --system --python /usr/local/bin/python -r docs/requirements.txt
       - name: sphinx build
         run: |
           cd docs
@@ -28,14 +42,17 @@ jobs:
           chmod -c -R +rX "docs/build/html/" | while read line; do
             echo "::warning title=Invalid file permissions automatically fixed::$line"
             done
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - name: Upload HTML
+        if: matrix.ref != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: docs-${{ matrix.version }}
           path: docs/build/html
+          retention-days: 1
 
 # Deploy job
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     # Add a dependency to the build job
     needs: build
 
@@ -57,6 +74,20 @@ jobs:
     # Specify runner + deployment step
     runs-on: ubuntu-latest
     steps:
+      - name: Download main docs (site root)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-stable
+          path: site
+      - name: Download develop docs (/dev/)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-dev
+          path: site/dev
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
       - name: Configure GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Deploy to GitHub Pages

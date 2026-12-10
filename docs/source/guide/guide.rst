@@ -38,7 +38,7 @@ Hard real-time
 Modularity
  The UltraZohm is modular in terms of software and hardware.
  The system can be used with different devices within the UltraScale MPSoC family.
- Adapter cards are used as a flexible interface for analog and digital signals such as ADC's and gate signals for power electronics.
+ Adapter cards are used as a flexible interface for analog and digital signals such as ADCs and gate signals for power electronics.
  Software modularity is achieved by using encapsulated design patterns combined with IP cores on the FPGA.
 
 Usability
@@ -63,7 +63,7 @@ The following requirements are derived from the development goals of the UltraZo
 Overview of the project
 ***********************
 
-The UltraZohm project is hosted on a Bitbucket `repository <https://bitbucket.org/ultrazohm/ultrazohm_sw>`_.
+The UltraZohm project is hosted on a Github `repository <https://github.com/ultrazohm/ultrazohm_sw>`_.
 The repository is structured in the following way, with some important files highlighted.
 The source of this documentation is located in ``ultrazohm_sw/docs/source/``.
 The online version (docs.ultrazohm.com) is always the documentation of the current state of the ``main`` branch.
@@ -75,7 +75,7 @@ The online version (docs.ultrazohm.com) is always the documentation of the curre
     |   ├── source/ 
     |   ├── requirements.txt
     |   └── Makefile
-    ├── ip_core/
+    ├── ip_cores/
     ├── javascope/
     ├── tcl_scripts/
     |   ├── vivado_export_xsa.tcl
@@ -192,6 +192,7 @@ Interfaces of Cabinet
    gui/install
    gui/network
    gui/javascope
-   gui/uz_dataviewer/uz_dataviewer
+   gui/ultrazohm_cli
+   gui/ultrazohm_dataviewer/ultrazohm_dataviewer
    gui/dataviewer/dataviewer
 

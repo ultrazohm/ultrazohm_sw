@@ -34,6 +34,7 @@ float *js_ch_selected[JS_CHANNELS];
 
 static float lifecheck;
 static float dut_Kp_iq_V_per_A;
+static float displayed_dut_torque_Nm;
 static float ISR_execution_time_us;
 static float ISR_period_us;
 static float System_UpTime_seconds;
@@ -106,12 +107,28 @@ int JavaScope_initialize(DS_Data* data)
 	js_ch_observable[JSO_dut_v_b_V] = &data->av.dut_measurements.v_abc_in_V.b;
 	js_ch_observable[JSO_dut_v_c_V] = &data->av.dut_measurements.v_abc_in_V.c;
 	js_ch_observable[JSO_dut_v_dc_V] = &data->av.dut_measurements.v_dc_in_V;
+	js_ch_observable[JSO_torque_dut] = &data->av.dut_shaft_torque_Nm;
 	js_ch_observable[JSO_dut_i_dc_A] = &data->av.dut_measurements.i_dc_in_A;
 	js_ch_observable[JSO_dut_omega_mech_rad_per_sec] = &data->av.dut_measurements.omega_mech_rad_per_sec;
 	js_ch_observable[JSO_dut_theta_mech_rad] = &data->av.dut_measurements.theta_mech;
 
 	js_ch_observable[JSO_dut_backend] = &data->av.dut_backend_code;
 	js_ch_observable[JSO_deskbench_inputs_ready] = &data->av.deskbench_inputs_ready_code;
+
+	js_ch_observable[JSO_i_a_A_pm] = &data->av.prime_mover_measurements.i_abc_in_A.a;
+	js_ch_observable[JSO_i_b_A_pm] = &data->av.prime_mover_measurements.i_abc_in_A.b;
+	js_ch_observable[JSO_i_c_A_pm] = &data->av.prime_mover_measurements.i_abc_in_A.c;
+	js_ch_observable[JSO_id_pm] = &data->av.prime_mover_actual.i_dq_in_A.d;
+	js_ch_observable[JSO_id_ref_pm] = &data->av.prime_mover_ref_i_dq_in_A.d;
+	js_ch_observable[JSO_vd_pm] = &data->av.prime_mover_actual.v_dq_in_V.d;
+	js_ch_observable[JSO_vd_ref_pm] = &data->av.prime_mover_ref_v_dq_in_V.d;
+	js_ch_observable[JSO_iq_pm] = &data->av.prime_mover_actual.i_dq_in_A.q;
+	js_ch_observable[JSO_iq_ref_pm] = &data->av.prime_mover_ref_i_dq_in_A.q;
+	js_ch_observable[JSO_vq_pm] = &data->av.prime_mover_actual.v_dq_in_V.q;
+	js_ch_observable[JSO_vq_ref_pm] = &data->av.prime_mover_ref_v_dq_in_V.q;
+	js_ch_observable[JSO_speed_rpm_pm] = &data->av.prime_mover_actual.speed_in_rpm;
+	js_ch_observable[JSO_theta_mech_rad_pm] = &data->av.prime_mover_measurements.theta_mech;
+	js_ch_observable[JSO_theta_el_rad_pm] = &data->av.prime_mover_actual.theta_el;
 
     experiment_scope_t *experiment = experiment_manager_get_scope();
     js_ch_observable[JSO_experiment_active] = &experiment->experiment_active;
@@ -148,10 +165,18 @@ int JavaScope_initialize(DS_Data* data)
 	js_slowDataArray[JSSD_FLOAT_INVERTER_ADAPTER_D1_OC] = &project_wizard_visualization_data.viz_inverter_adapter_d1_oc;
 	js_slowDataArray[JSSD_FLOAT_INVERTER_ADAPTER_D1_FAULT] = &project_wizard_visualization_data.viz_inverter_adapter_d1_fault;
 /* Project Wizard END: javascope_slowdata_pointers */
+	js_slowDataArray[JSSD_FLOAT_chip_temp_h1_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_chip_temp_h1;
+	js_slowDataArray[JSSD_FLOAT_chip_temp_l1_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_chip_temp_l1;
+	js_slowDataArray[JSSD_FLOAT_chip_temp_h2_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_chip_temp_h2;
+	js_slowDataArray[JSSD_FLOAT_chip_temp_l2_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_chip_temp_l2;
+	js_slowDataArray[JSSD_FLOAT_chip_temp_h3_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_chip_temp_h3;
+	js_slowDataArray[JSSD_FLOAT_chip_temp_l3_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_chip_temp_l3;
+	js_slowDataArray[JSSD_FLOAT_oc_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_oc;
+	js_slowDataArray[JSSD_FLOAT_fault_pm] = &project_wizard_visualization_data.viz_inverter_adapter_d2_fault;
     js_slowDataArray[JSSD_FLOAT_speed_dut] = &data->av.dut_speed_rpm;
     js_slowDataArray[JSSD_FLOAT_id_dut] = &data->av.dut_measured_currents_dq_A.d;
     js_slowDataArray[JSSD_FLOAT_iq_dut] = &data->av.dut_measured_currents_dq_A.q;
-    js_slowDataArray[JSSD_FLOAT_torque_dut] = &data->av.dut_torque_Nm;
+    js_slowDataArray[JSSD_FLOAT_torque_dut] = &displayed_dut_torque_Nm;
     js_slowDataArray[JSSD_FLOAT_Kp_iq_dut] = &dut_Kp_iq_V_per_A;
 	js_slowDataArray[JSSD_FLOAT_dut_violation] = &data->av.dut_violation_code;
 	js_slowDataArray[JSSD_FLOAT_dut_backend] = &data->av.dut_backend_code;
@@ -187,6 +212,9 @@ void JavaScope_update(DS_Data* data){
 	System_UpTime_seconds   = uz_SystemTime_GetUptimeInSec();
 	System_UpTime_ms		= uz_SystemTime_GetUptimeInMs();
     dut_Kp_iq_V_per_A = dut_get_Kp_iq();
+    displayed_dut_torque_Nm = (data->av.dut_backend == DUT_BACKEND_CIL)
+        ? data->av.pmsm_cil_outputs.torque_Nm
+        : data->av.dut_shaft_torque_Nm;
 	data->av.dut_violation_code = (float)data->av.dut_violation;
 	data->av.dut_backend_code = (float)data->av.dut_backend;
 	data->av.deskbench_inputs_ready_code = data->av.deskbench_inputs_ready ? 1.0f : 0.0f;

@@ -17,7 +17,7 @@ static struct uz_adcLtc2311_config_t config_adc_ltc2311_a2 = {
         125.0f, // ch1: phase c current [A]
         125.0f, // ch2: phase b current [A]
         125.0f, // ch3: phase a current [A]
-        125.0f, // ch4: DC-link current [A]
+        -20.0f,  // ch4: shaft torque [Nm], Burster 8656-5010 (+/-10 Nm) via torque box
         120.0f, // ch5: phase c voltage [V]
         120.0f, // ch6: phase b voltage [V]
         120.0f}, // ch7: phase a voltage [V]

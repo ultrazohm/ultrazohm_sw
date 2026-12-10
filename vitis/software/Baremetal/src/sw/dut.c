@@ -40,9 +40,8 @@ uz_pmsm_control_t* initialize_dut(float sample_time_s)
         .motor_type = SMPMSM,
         .enable_field_weakening = false,
         .relative_torque_tolerance = 0.01f,
-        /* Filters, speed PI gains, offsets and angle compensation start at zero.
-         * Zero angle compensation is required by the dq-only CIL adapter.
-         */
+        /* Physical PWM advances the voltage angle by 1.5 samples. */
+        .theta_svm_delay_compensation = 1.5f,
         .default_duty_cycle = {.DutyCycle_A = 0.5f, .DutyCycle_B = 0.5f, .DutyCycle_C = 0.5f}
     };
     uz_pmsm_control_t* dut = uz_pmsm_control_init(config, dut_machine_data);

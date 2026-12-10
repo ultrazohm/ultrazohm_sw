@@ -36,10 +36,14 @@ typedef struct _actualValues_ {
 	struct uz_pmsm_measurement_values dut_measurements;
 	uz_3ph_dq_t dut_measured_currents_dq_A; /* Controller feedback from the active DUT backend. */
 	float dut_speed_rpm;
+	float dut_shaft_torque_Nm; /* Offset-compensated Burster measurement. */
 	float dut_torque_Nm; /* Estimated electromagnetic torque, not a shaft-sensor reading. */
 	uz_3ph_dq_t dut_reference_currents_dq_A;
 	uz_3ph_dq_t dut_reference_voltages_dq_V;
 	float dut_theta_el_rad;
+	struct uz_pmsm_actual_data prime_mover_actual;
+	uz_3ph_dq_t prime_mover_ref_i_dq_in_A;
+	uz_3ph_dq_t prime_mover_ref_v_dq_in_V;
 	struct uz_pmsm_measurement_values prime_mover_measurements;
 	enum dut_backend dut_backend;
 	float dut_backend_code;

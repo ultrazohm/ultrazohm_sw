@@ -49,6 +49,13 @@ static void clear_references(DS_Data* data)
     deskbench_cancel_prime_mover_duty_cycle(data);
 }
 
+static float compensate_shaft_torque_Nm(float measured_torque_Nm)
+{
+    // Mean of unloaded CH20 in Log_2026-11-19_14-04-09.csv.
+    const float zero_load_offset_Nm = 0.001330842f;
+    return measured_torque_Nm - zero_load_offset_Nm;
+}
+
 static bool deskbench_read_measurements(DS_Data* data)
 {
     // Run continuously in every state/backend so STOP does not discard PLL lock.
@@ -62,8 +69,9 @@ static bool deskbench_read_measurements(DS_Data* data)
      * PMSM control needs mechanical rad and rad/s and applies the machine pole-pair count internally.
      * D4 SSI alignment is applied by the encoder driver; retain the prime-mover speed PLL.
      */
+    data->av.dut_shaft_torque_Nm = compensate_shaft_torque_Nm(data->av.adc_ltc2311_a2_ch4);
     data->av.prime_mover_measurements = (struct uz_pmsm_measurement_values){
-        // A2 values are already in A/V; do not apply the inverter gains again.
+        // A2 values are already scaled to physical units.
         .i_abc_in_A = {
             .a = data->av.adc_ltc2311_a2_ch3,
             .b = data->av.adc_ltc2311_a2_ch2,
@@ -75,7 +83,7 @@ static bool deskbench_read_measurements(DS_Data* data)
             .c = data->av.adc_ltc2311_a2_ch5
         },
         .v_dc_in_V = data->av.adc_ltc2311_a2_ch0,
-        .i_dc_in_A = data->av.adc_ltc2311_a2_ch4,
+        .i_dc_in_A = 0.0f, // Torque box replaces the prime-mover DC-current measurement.
         .theta_mech = data->av.ssi_encoder_d4_1_position_mech_si_single_turn,
         .omega_mech_rad_per_sec = uz_pos_to_speed_pll_get_omega_mech_si(data->objects.prime_mover_speed_pll)
     };
@@ -245,6 +253,10 @@ void deskbench_step(DS_Data* data, platform_state_t state)
     // Physical outputs require control_state and healthy feedback for the selected mode.
     // This is output shutdown, not a controlled mechanical deceleration.
     bool closed_loop_enable = !cil && !manual_duty && active && !tripped;
+    data->av.prime_mover_actual = *uz_pmsm_control_get_actual_data(data->objects.prime_mover);
+    const struct uz_pmsm_reference_values *pm_ref = uz_pmsm_control_get_reference_values(data->objects.prime_mover);
+    data->av.prime_mover_ref_i_dq_in_A = closed_loop_enable ? pm_ref->i_dq_in_A : (uz_3ph_dq_t){0};
+    data->av.prime_mover_ref_v_dq_in_V = closed_loop_enable ? pm_ref->v_dq_in_V : (uz_3ph_dq_t){0};
     if (!manual_duty || !active || tripped)
         deskbench_cancel_prime_mover_duty_cycle(data);
     bool manual_enable = manual_duty && active && !tripped && data->av.deskbench_inputs_ready &&

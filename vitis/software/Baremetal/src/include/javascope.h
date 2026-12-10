@@ -75,6 +75,21 @@ enum JS_OberservableData {
 	JSO_iq_sweep_reference,
 	JSO_iq_sweep_phase_rad,
 	JSO_iq_sweep_measurement_active,
+	JSO_torque_dut,
+	JSO_i_a_A_pm,
+	JSO_i_b_A_pm,
+	JSO_i_c_A_pm,
+	JSO_id_pm,
+	JSO_id_ref_pm,
+	JSO_vd_pm,
+	JSO_vd_ref_pm,
+	JSO_iq_pm,
+	JSO_iq_ref_pm,
+	JSO_vq_pm,
+	JSO_vq_ref_pm,
+	JSO_speed_rpm_pm,
+	JSO_theta_mech_rad_pm,
+	JSO_theta_el_rad_pm,
 	JSO_ENDMARKER
 };
 
@@ -105,6 +120,14 @@ enum JS_SlowData {
 	JSSD_FLOAT_iq_dut,
 	JSSD_FLOAT_torque_dut,
 	JSSD_FLOAT_Kp_iq_dut,
+	JSSD_FLOAT_chip_temp_h1_pm,
+	JSSD_FLOAT_chip_temp_l1_pm,
+	JSSD_FLOAT_chip_temp_h2_pm,
+	JSSD_FLOAT_chip_temp_l2_pm,
+	JSSD_FLOAT_chip_temp_h3_pm,
+	JSSD_FLOAT_chip_temp_l3_pm,
+	JSSD_FLOAT_oc_pm,
+	JSSD_FLOAT_fault_pm,
 	JSSD_ENDMARKER
 };
 

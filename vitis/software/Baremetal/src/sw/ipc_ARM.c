@@ -188,14 +188,12 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 
 			break;
 
-		case (Set_Send_Field_1):
+		case (Set_Send_Field_1): /* unused: FOC i_d reference removed for U/f-only testbench */
 			data->av.snd_fld[1] = value;
-			data->objects.setpoint_trajectories[0].target = value;
 			break;
 
-		case (Set_Send_Field_2):
+		case (Set_Send_Field_2): /* unused: FOC i_q reference removed for U/f-only testbench */
 			data->av.snd_fld[2] = value;
-			data->objects.setpoint_trajectories[1].target = value;
 			break;
 
 		case (Set_Send_Field_3):
@@ -203,9 +201,8 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			data->objects.setpoint_trajectories[2].target = value;
 			break;
 
-		case (Set_Send_Field_4):
+		case (Set_Send_Field_4): /* unused: speed reference removed for U/f-only testbench */
 			data->av.snd_fld[4] = value;
-			data->objects.setpoint_trajectories[3].target = value;
 			break;
 
 		case (Set_Send_Field_5):
@@ -218,22 +215,18 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 
 		case (Set_Send_Field_7):
 			data->av.snd_fld[7] = value;
-			if (value >= 0.0f) uz_im_control_current_control_set_Kp_id(data->objects.im_control, value);
 			break;
 
 		case (Set_Send_Field_8):
 			data->av.snd_fld[8] = value;
-			if (value >= 0.0f) uz_im_control_current_control_set_Ki_id(data->objects.im_control, value);
 			break;
 
 		case (Set_Send_Field_9):
 			data->av.snd_fld[9] = value;
-			if (value >= 0.0f) uz_im_control_current_control_set_Kp_iq(data->objects.im_control, value);
 			break;
 
 		case (Set_Send_Field_10):
 			data->av.snd_fld[10] = value;
-			if (value >= 0.0f) uz_im_control_current_control_set_Ki_iq(data->objects.im_control, value);
 			break;
 
 		case (Set_Send_Field_11):
@@ -279,8 +272,8 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 		data->av.snd_fld[20] = value;
 			break;
 
-		case (My_Button_1):
-			data->rasv.im_use_filtered_v_dc = !data->rasv.im_use_filtered_v_dc;
+		case (My_Button_1): /* observer/SOR speed source: encoder IP <-> PLL */
+			data->rasv.im_observer_use_pll_speed = !data->rasv.im_observer_use_pll_speed;
 			break;
 
 		case (My_Button_2):
@@ -293,8 +286,7 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			IM_testbench_toggle_kalman_filter(data);
 			break;
 
-		case (My_Button_4):
-			IM_testbench_toggle_resonant_control(data);
+		case (My_Button_4): /* unused: resonant current control is FOC-only */
 			break;
 
 		case (My_Button_5):
@@ -327,14 +319,6 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 		default:
 			break;		  // Default just breaks since now a lot of unused control worlds are sent from the javascope->a53 which are never handled here.
 			uz_assert(0); // unknown command -> throw error
-		}
-		if ((msgId >= (uint32_t)Set_Send_Field_13) && (msgId <= (uint32_t)Set_Send_Field_17) &&
-			(data->av.snd_fld[13] >= 0.0f) && (data->av.snd_fld[14] >= 0.0f) &&
-			(data->av.snd_fld[15] > 0.0f) && (data->av.snd_fld[16] >= 0.0f) &&
-			(data->av.snd_fld[17] > 0.0f)) {
-			uz_im_control_set_resonant_parameters(data->objects.im_control,
-				data->av.snd_fld[13], data->av.snd_fld[14], data->av.snd_fld[15],
-				data->av.snd_fld[16], data->av.snd_fld[17]);
 		}
 	}
 
@@ -376,14 +360,14 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 		js_status_BareToRTOS &= ~(1 << 3);
 	}
 
-	/* Bit 4 - My_Button_1: filtered VDC used by IM control */
-	if (data->rasv.im_use_filtered_v_dc) {
+	/* Bit 4 - My_Button_1: observer uses PLL speed */
+	if (data->rasv.im_observer_use_pll_speed) {
 		js_status_BareToRTOS |= (1 << 4);
 	} else {
 		js_status_BareToRTOS &= ~(1 << 4);
 	}
 
-	/* Bit 5 - unused button */
+	/* Bit 5 - My_Button_2: U/f observer */
 	if (data->rasv.im_enable_u_f_observer) {
 		js_status_BareToRTOS |= (1 << 5);
 	} else {
@@ -397,12 +381,8 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 		js_status_BareToRTOS &= ~(1 << 6);
 	}
 
-	/* Bit 7 - My_Button_4 */
-	if (data->rasv.im_enable_resonant_control) {
-		js_status_BareToRTOS |= (1 << 7);
-	} else {
-		js_status_BareToRTOS &= ~(1 << 7);
-	}
+	/* Bit 7 - My_Button_4: unused */
+	js_status_BareToRTOS &= ~(1 << 7);
 
 	/* Bit 8 - My_Button_5: setpoint trajectories enabled */
 	if (data->rasv.setpoint_trajectories_enabled) {

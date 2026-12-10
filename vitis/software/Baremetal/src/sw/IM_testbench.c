@@ -20,23 +20,11 @@ void IM_testbench_init(DS_Data *data)
     data->rasv.im_enable_resonant_control = false;
 	data->rasv.im_enable_u_f_observer = false;
 	uz_im_control_enable_u_f_observer(data->objects.im_control, false);
-	data->rasv.im_use_filtered_v_dc = false;
+	data->rasv.im_observer_use_pll_speed = false;
 
-    data->av.snd_fld[1] = data->rasv.im_i_d_reference_A;
-    data->av.snd_fld[2] = data->rasv.im_i_q_reference_A;
     data->av.snd_fld[3] = data->rasv.im_frequency_reference_Hz;
-    data->av.snd_fld[4] = data->rasv.im_speed_reference_rpm;
-    data->av.snd_fld[7] = config.current_controller_d_kp;
-    data->av.snd_fld[8] = config.current_controller_d_ki;
-    data->av.snd_fld[9] = config.current_controller_q_kp;
-    data->av.snd_fld[10] = config.current_controller_q_ki;
     data->av.snd_fld[11] = config.kalman_process_noise_A2_per_s;
     data->av.snd_fld[12] = config.kalman_measurement_noise_A2;
-    data->av.snd_fld[13] = config.resonant_gain_d;
-    data->av.snd_fld[14] = config.resonant_gain_q;
-    data->av.snd_fld[15] = config.resonant_harmonic_order;
-    data->av.snd_fld[16] = config.resonant_antiwindup_gain;
-    data->av.snd_fld[17] = config.resonant_voltage_limit_V;
     data->av.snd_fld[18] = config.minimum_observer_flux_Vs;
 }
 
@@ -118,7 +106,7 @@ void IM_testbench_reset(DS_Data *data)
     data->rasv.im_enable_kalman_filter = false;
     data->rasv.im_enable_resonant_control = false;
 	data->rasv.im_enable_u_f_observer = false;
-	data->rasv.im_use_filtered_v_dc = false;
+	data->rasv.im_observer_use_pll_speed = false;
     uz_im_control_acknowledge_and_reset_error(data->objects.im_control);
 	data->av.im_control_violation = uz_im_control_no_violation;
 	data->av.im_control_violation_code = 0.0f;

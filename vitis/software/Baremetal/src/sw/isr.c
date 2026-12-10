@@ -128,7 +128,6 @@ static void update_setpoint_trajectories(void)
 
 static float update_measurements(void)
 {
-	static bool v_dc_filter_initialized = false;
 	/* Speed/position feedback: incremental encoder at D5_2 (D5_1 and D5_3 are not connected).
 	 * The encoder counts down for positive rotor speed (hence the sign in im_speed_rpm), so the
 	 * position is mirrored to get an angle that increases with positive speed. */
@@ -147,17 +146,6 @@ static float update_measurements(void)
 	Global_Data.av.inverter_temperature_degC = wolfspeed_inverter_temperature_from_duty_ratio(temperature_duty_ratio);
 	update_temperature_user_led(Global_Data.av.inverter_temperature_degC);
 	Global_Data.av.im_v_dc_V = Global_Data.av.adc_ltc2311_a1_ch3 - 2.5f;
-	if (!v_dc_filter_initialized) {
-		/* Prefill the complete window to avoid a zero-valued startup transient. */
-		for (uint32_t sample = 0U; sample < MOTOR_V_DC_MOVING_AVERAGE_LENGTH; sample++) {
-			Global_Data.av.im_v_dc_filtered_V = uz_movingAverageFilter_sample(
-				Global_Data.objects.im_v_dc_moving_average, Global_Data.av.im_v_dc_V);
-		}
-		v_dc_filter_initialized = true;
-	} else {
-		Global_Data.av.im_v_dc_filtered_V = uz_movingAverageFilter_sample(
-			Global_Data.objects.im_v_dc_moving_average, Global_Data.av.im_v_dc_V);
-	}
 	Global_Data.av.im_speed_rpm = -Global_Data.av.incremental_encoder_d5_2_omega_mech
 		* (60.0f / (2.0f * UZ_PIf));
 	/* PLL speed from the encoder position, runs in parallel and is not used by the control yet. */
@@ -226,8 +214,7 @@ static void update_im_current_offset_calibration(platform_state_t current_state)
 
 static float get_im_control_v_dc_V(void)
 {
-	return (!Global_Data.rasv.im_enable_foc && Global_Data.rasv.im_use_filtered_v_dc)
-		? Global_Data.av.im_v_dc_filtered_V : Global_Data.av.im_v_dc_V;
+	return Global_Data.av.im_v_dc_V;
 }
 
 static platform_state_t update_protection(platform_state_t current_state)
@@ -244,7 +231,8 @@ static void update_im_control(float encoder_mechanical_angle_rad)
 	struct uz_im_measurement_values const measurements = {
 		.i_abc_A = {.a = Global_Data.av.im_i_a_A, .b = Global_Data.av.im_i_b_A, .c = Global_Data.av.im_i_c_A},
 		.v_abc_V = {0}, .v_dc_V = control_v_dc_V, .i_dc_A = 0.0f,
-		.rotor_speed_rpm = Global_Data.av.im_speed_rpm,
+		.rotor_speed_rpm = Global_Data.rasv.im_observer_use_pll_speed
+			? Global_Data.av.im_speed_pll_rpm : Global_Data.av.im_speed_rpm,
 		.rotor_mechanical_angle_rad = encoder_mechanical_angle_rad,
 	};
 	uz_im_control_enable(Global_Data.objects.im_control,
@@ -286,6 +274,11 @@ void ISR_Control(void *data)
     update_adapter_d4();
     update_adapter_d5();
 	float const encoder_mechanical_angle_rad = update_measurements();
+	/* Mode flags for logging: 1 U/f observer, 2 Kalman, 4 observer uses PLL speed, 8 FOC */
+	Global_Data.av.im_mode_flags = (Global_Data.rasv.im_enable_u_f_observer ? 1.0f : 0.0f)
+		+ (Global_Data.rasv.im_enable_kalman_filter ? 2.0f : 0.0f)
+		+ (Global_Data.rasv.im_observer_use_pll_speed ? 4.0f : 0.0f)
+		+ (Global_Data.rasv.im_enable_foc ? 8.0f : 0.0f);
 	platform_state_t current_state = ultrazohm_state_machine_get_state();
 	update_im_current_offset_calibration(current_state);
 	current_state = update_protection(current_state);

@@ -18,7 +18,6 @@
 #include "include/d5_adapter_init.h"
 #include "uz/uz_IM_Control/uz_im_control.h"
 #include "uz/uz_Trajectory/uz_Trajectory.h"
-#include "uz/uz_movingAverageFilter/uz_movingAverageFilter.h"
 #include "uz/uz_pos_to_speed_pll/uz_pos_to_speed_pll.h"
 
 #define SETPOINT_TRAJECTORY_COUNT 4U
@@ -39,9 +38,10 @@ typedef struct _actualValues_ {
 	uint32_t slowDataCounter;
 	float d3_input_loopback_uint32;
 	float im_i_a_A, im_i_b_A, im_i_c_A;
-	float im_v_dc_V, im_v_dc_filtered_V, im_speed_rpm;
+	float im_v_dc_V, im_speed_rpm;
 	float im_speed_pll_rpm;                 /* D5_2 position -> uz_pos_to_speed_pll, parallel to im_speed_rpm */
 	float im_rotor_mechanical_angle_rad;    /* D5_2 mechanical angle [0, 2pi), positive rotation = positive speed */
+	float im_mode_flags;                   /* bit sum: 1 U/f observer, 2 Kalman, 4 observer uses PLL speed, 8 FOC */
 	struct uz_im_actual_data im_control_actual;
 	struct uz_im_reference_values im_control_reference;
 	struct uz_im_measurement_values im_control_measurements;
@@ -112,7 +112,7 @@ typedef struct _referenceAndSetValues_ {
 	bool im_enable_kalman_filter;
 	bool im_enable_resonant_control;
 	bool im_enable_u_f_observer;
-	bool im_use_filtered_v_dc;
+	bool im_observer_use_pll_speed;      /* observer/SOR speed: false = encoder IP, true = PLL */
 /* Project Wizard BEGIN: referenceAndSetValues */
 	float pwm_2L_0_halfBridgeDutyCycle_1;
 	float pwm_2L_0_halfBridgeDutyCycle_2;
@@ -130,7 +130,6 @@ typedef struct{
 	uz_mux_axi_t* mux_axi;
 	uz_im_control_t* im_control;
 	uz_PWM_duty_freq_detection_t* inverter_temperature_pwm;
-	uz_movingAverageFilter_t* im_v_dc_moving_average;
 	uz_pos_to_speed_pll_t* im_speed_pll;
 	setpoint_trajectory_state_t setpoint_trajectories[SETPOINT_TRAJECTORY_COUNT];
 	/* Project Wizard BEGIN: objects */

@@ -30,7 +30,7 @@ DS_Data Global_Data = {
 		.im_enable_kalman_filter = false,
 		.im_enable_resonant_control = false,
 		.im_enable_u_f_observer = false,
-		.im_use_filtered_v_dc = false,
+		.im_observer_use_pll_speed = false,
 /* Project Wizard BEGIN: rasv_initializer */
         .pwm_2L_0_halfBridgeDutyCycle_1 = 0.0f,
         .pwm_2L_0_halfBridgeDutyCycle_2 = 0.0f,
@@ -67,7 +67,6 @@ static const struct uz_PWM_duty_freq_detection_config_t inverter_temperature_pwm
     .ip_clk_frequency_Hz = 100000000U,
 };
 
-static float im_v_dc_moving_average_buffer[MOTOR_V_DC_MOVING_AVERAGE_LENGTH] = {0};
 
 static void initialize_setpoint_trajectories(void)
 {
@@ -141,12 +140,6 @@ int main(void)
             break;
         case init_software:
             uz_SystemTime_init();
-			Global_Data.objects.im_v_dc_moving_average = uz_movingAverageFilter_init(
-				(struct uz_movingAverageFilter_config){.filterLength = MOTOR_V_DC_MOVING_AVERAGE_LENGTH},
-				(uz_array_float_t){
-					.length = UZ_ARRAY_SIZE(im_v_dc_moving_average_buffer),
-					.data = im_v_dc_moving_average_buffer,
-				});
 			Global_Data.objects.im_speed_pll = uz_pos_to_speed_pll_init((struct uz_pos_to_speed_pll_config_t){
 				.machine_polepairs = MOTOR_PolePairs,
 				.kp_pll = 2.0f * MOTOR_Speed_PLL_damping * 2.0f * UZ_PIf * MOTOR_Speed_PLL_natural_frequency_Hz,

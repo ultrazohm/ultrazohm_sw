@@ -287,8 +287,8 @@
 /* Resonant (6th harmonic) controller gain as a fraction of the current PI kp */
 #define MOTOR_Resonant_gain_scale 0.3f
 
-/* Default Kalman filter noise matrices (overridable at runtime via JavaScope SF9/SF7/SF8) */
-#define MOTOR_KF_Q_i              1.0e-5f       /* process noise — stator current states */
+/* Default Kalman filter noise matrices (overridable at runtime via JavaScope send field 11 = Q, 12 = R) */
+#define MOTOR_KF_Q_i              72.0f         /* process noise [A^2/s]: with R = 5e-2 -> K = 0.31, fc ~ 500 Hz (50 Hz: -3.9 deg, 99.7 %) */
 #define MOTOR_KF_Q_psi            1.0e-7f       /* process noise — rotor flux states */
 #define MOTOR_KF_R_i              5.0e-2f       /* measurement noise — stator current */
 
@@ -316,8 +316,6 @@
 /* Testbench defaults shared by all available motor configurations. */
 
 #define MOTOR_CURRENT_OFFSET_SAMPLE_COUNT             	1000U
-/** Number of raw DC-link voltage samples used by the moving-average filter. */
-#define MOTOR_V_DC_MOVING_AVERAGE_LENGTH               10U
 /** Maximum accepted standard deviation of each current channel during offset calibration. */
 #define MOTOR_CURRENT_OFFSET_MAX_STDDEV_A              	0.05f
 /** Encoder lines per mechanical turn, set per machine above; used by d5_adapter_init.c. */

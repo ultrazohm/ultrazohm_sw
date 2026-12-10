@@ -41,6 +41,30 @@ Table :ref:`pos_to_speed_pll_interface_table` lists all input and output variabl
 It is important to note that the input signal for the position, ``position_mech_SI``, must be in **rad** and must be in the range :math:`0...2\pi`. 
 Furthermore, the ``pole_pairs`` and ``sampling_time_seconds`` must not be :math:`0`.
 
+The PLL starts at zero estimated angle and speed. Each step reports the speed estimate from the beginning of that step.
+The speed output is therefore zero on the first step, and the phase error from the first position sample affects the speed reported on the second step.
+
+Reset and angle timing
+======================
+
+Call ``uz_pos_to_speed_pll_reset`` on an initialized instance to seed its mechanical angle and signed mechanical speed.
+The angle must be in :math:`[0, 2\pi)`. Both the speed and its product with the configured pole-pair count must be finite.
+Both speed getters return the seeded speeds immediately. Reset preserves the configuration and reuses the allocated instance.
+
+.. code-block:: c
+
+   uz_pos_to_speed_pll_reset(pll, 1.0f, -10.0f);
+   float angle_for_sample_rad = uz_pos_to_speed_pll_get_position_rad(pll);
+   uz_pos_to_speed_pll_step(pll, measured_position_rad);
+   float angle_for_next_sample_rad = uz_pos_to_speed_pll_get_position_rad(pll);
+
+The first read returns the seed. The second returns the updated prediction for the next sample.
+The speed getters after the step still report the speed from the beginning of that step.
+
+The getter returns the stored angle directly. After each step, a finite angle is in :math:`[0, 2\pi)`.
+If the generated wrap calculation leaves a finite angle outside this interval, the wrapper reduces it
+and updates the stored sine and cosine used by the next step.
+
 Example configuration
 =====================
 
@@ -168,6 +192,10 @@ Driver references
 .. doxygenfunction:: uz_pos_to_speed_pll_init
 
 .. doxygenfunction:: uz_pos_to_speed_pll_set_config
+
+.. doxygenfunction:: uz_pos_to_speed_pll_reset
+
+.. doxygenfunction:: uz_pos_to_speed_pll_get_position_rad
 
 .. doxygenfunction:: uz_pos_to_speed_pll_step
 

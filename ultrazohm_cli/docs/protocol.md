@@ -7,7 +7,7 @@ The adapter targets this firmware, without changing Baremetal or FreeRTOS.
 
 Authoritative sources, relative to the repository root:
 
-- `vitis/software/shared/APU_RPU_shared.h`: shared-memory sample and command structs; 20 channels.
+- `vitis/software/shared/APU_RPU_shared.h`: shared-memory sample and command structs; `JS_CHANNELS` streaming channels (40 in this checkout).
 - `vitis/software/Baremetal/src/include/javascope.h`: observable, slow-data and button enums; commented GUI labels.
 - `vitis/software/Baremetal/src/sw/javascope.c`: actual pointer assignments, slow-data rotation, shared memory and IPI.
 - `vitis/software/Baremetal/src/sw/ipc_ARM.c`: command dispatch and status bits.
@@ -28,7 +28,7 @@ Historical branch references were inspected through available local Git refs:
   This implementation handles stream fragmentation and never automatically replays control commands.
 - `origin/feature/javascope_more_channels`, `52f3b97147d9b0323046315123211c4cf67e3ab7`: experimental 1000-channel/80-sample geometry and different firmware structs.
   That layout is incompatible with current firmware.
-  It is not auto-detected or silently enabled by changing a channel count.
+  The channel count here is read from `JS_CHANNELS` of the checkout headers (1..64); the frame layout itself is unchanged.
 
 ## Transport
 
@@ -56,19 +56,19 @@ There is no per-command acknowledgment, rejection response or variable readback.
 TCP success means bytes were accepted by the host socket, not applied by R5.
 Do not blindly retry enable, button or set operations after a timeout.
 
-Device to host: **1324 bytes** with the checked-in 15 samples per frame: `4 + (20 + 2) * 15 * 4`.
+Device to host: `4 + (C + 2) * S * 4` bytes for C = `JS_CHANNELS` and S = `JS_SAMPLES_PER_PACKET`; **2524 bytes** with the checked-in C = 40 and S = 15 (1324 bytes for older 20-channel firmware).
 All arrays are column-major, not interleaved rows.
 
 | Byte offset | Type/count | Meaning |
 |---|---|---|
 | 0 | uint32 | Status of the last sample in the frame |
 | 4 | float32[15] | Slow-data content |
-| 64 | float32[20][15] | CH1 through CH20 |
-| 1264 | float32[15] | Slow-data IDs, numerically encoded integers |
+| 64 | float32[C][15] | CH1 through CH*C* |
+| 64 + 60 C | float32[15] | Slow-data IDs, numerically encoded integers (2464 for C = 40) |
 
 The channel mapping may specify a different samples-per-packet value when that matches `JS_SAMPLES_PER_PACKET` of the deployed firmware.
-It must still have 20 channels.
-There is no reliable automatic geometry negotiation.
+Its channel count must equal `JS_CHANNELS` of the deployed firmware; generate the mapping from the same checkout that was flashed.
+There is no reliable automatic geometry negotiation; a mismatch fails on the slow-ID check.
 Invalid slow IDs cause acquisition to fail rather than attempt speculative resynchronization.
 
 The firmware queues up to 1,000,000 samples.
@@ -91,13 +91,21 @@ No host-only layer can repair this limitation.
 | 26 | My_Button_3 | User LED off |
 | 27..31 | My_Button_4..8 | Empty cases in current firmware |
 | 32 | Error_Reset | Empty case in current firmware |
-| 201..220 | Channel selection | Set CH1..20 pointer using float observable index |
+| 33..200 | Appended Set_Send_Field_21.. / My_Button_9.. | Optional firmware extension, see below |
+| 201..200+C | Channel selection | Set CH1..*C* pointer using float observable index |
 | 65535 | Startup sentinel | Ignored |
 | Other | Unknown | Ignored by current default case |
 
 **Error_Reset is 32, not 33.**
 Its enum index follows eight buttons after the 20 send fields.
 Neither ID performs a reset in the current firmware.
+
+The number of send fields and user buttons is not fixed by the CLI: it counts the `Set_Send_Field_N` and `My_Button_N` entries of `enum gui_button_mapping`.
+They must be numbered consecutively from 1; a gap is an error.
+IDs are the enum positions, so firmware that needs more appends the new entries after `Error_Reset` to keep the IDs above unchanged.
+Every command ID must stay below `JS_SELECT_CHANNEL_FIRST_ID` (201).
+The `SND_FLD_*` section must then list exactly one name per send field, and present `SND_LABELS_*` / `MYBUTTONS_LABELS_*` sections exactly one entry per send field / button.
+Only buttons 1..8 have feedback bits in the status word.
 
 Enable system transitions idle → running; enable control is accepted only when already in running, after its entry action.
 Running state enables power electronics but the running LED indicates **control** state.
@@ -263,7 +271,7 @@ Stopping the device is independent of stopping acquisition or either logger.
 
 ## Channel assignment query
 
-`{"version":4,"id":1,"op":"observables"}` returns `channels`, an ordered array of 20 objects with `channel` (1..20), `name`, `id`, and `state`.
+`{"version":4,"id":1,"op":"observables"}` returns `channels`, an ordered array of one object per streaming channel with `channel` (1..C, C = `JS_CHANNELS` of the firmware), `name`, `id`, and `state`.
 Known entries use the canonical name and ID from the active channel mapping with state `sent_unconfirmed`.
 Untouched channels have null name/ID and state `unknown`.
 The reply includes `source: "service_requested_assignments"` and `device_readback: false`.
@@ -325,8 +333,8 @@ Presentation metadata references those identifiers, not command numbers copied i
 
 | Member | Header source | Representation |
 | --- | --- | --- |
-| `send_fields` | `SND_FLD_*`, `SND_LABELS_*` | 20 ordered objects: `slot` (1–20), `command` (`Set_Send_Field_N`), `label`, `unit` |
-| `buttons` | `MYBUTTONS_LABELS_*` | 8 ordered objects: `slot` (1–8), `command` (`My_Button_N`), `label` |
+| `send_fields` | `SND_FLD_*`, `SND_LABELS_*` | One ordered object per `Set_Send_Field_N` command (20 in the standard firmware): `slot` (1–N), `command` (`Set_Send_Field_N`), `label`, `unit` |
+| `buttons` | `MYBUTTONS_LABELS_*` | One ordered object per `My_Button_N` command (8 in the standard firmware): `slot` (1–N), `command` (`My_Button_N`), `label` |
 | `receive_fields` | `RCV_FLD_*`, `RCV_LABELS_*`, `SLOWDAT_DISPLAY_*` | 20 ordered objects: `slot` (1–20), `label`, `unit`, `signal` (canonical `JSSD_*` identifier) |
 | `unused_slow_data_display` | Historical 21st `SLOWDAT_DISPLAY_*` entry | Optional array retaining the extra signal that JavaScope ignores |
 | `slow_signal_types` | `JSSD_*` identifiers | Map from each identifier to `float32` or `uint32` |

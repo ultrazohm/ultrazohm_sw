@@ -64,9 +64,12 @@
     - *common_defines
     - TEST
     - CMOCK_MEM_DYNAMIC
+    # The unit tests do not depend on songs that were generated for a firmware build.
+    - UZ_MUSIC_SONGS_GENERATED=0U
   :preprocess:
     - *common_defines
     - TEST
+    - UZ_MUSIC_SONGS_GENERATED=0U
 
 :cmock:
   :mock_prefix: mock_

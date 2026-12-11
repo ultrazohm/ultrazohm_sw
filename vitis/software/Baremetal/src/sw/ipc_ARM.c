@@ -17,12 +17,24 @@
 #include "../main.h"
 #include "../include/ipc_ARM.h"
 #include "../include/uz_platform_state_machine.h"
+#include "../include/javascope_status.h"
+#if UZ_PENDULUM == 1U
+#include "../include/pendulum_app.h"
+#endif
 #include <stdbool.h>
 
 extern float *js_ch_observable[JSO_ENDMARKER];
 extern float *js_ch_selected[JS_CHANNELS];
 
 extern uint32_t js_status_BareToRTOS;
+
+#if UZ_PENDULUM == 1U
+#define IPC_SEND_FIELD(field, value) pendulum_app_send_field((field), (value))
+#define IPC_BUTTON(button) pendulum_app_button((button))
+#else
+#define IPC_SEND_FIELD(field, value) ((void)(field), (void)(value))
+#define IPC_BUTTON(button) ((void)(button))
+#endif
 
 void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 {
@@ -35,147 +47,10 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 
 		case (Stop): // Stop
 			ultrazohm_state_machine_set_stop(true);
+#if UZ_PENDULUM == 1U
+			pendulum_app_stop();
+#endif
 			break;
-		case (201): // SELECT_DATA_CH1_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[0] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (202): // SELECT_DATA_CH2_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[1] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (203): // SELECT_DATA_CH3_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[2] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (204): // SELECT_DATA_CH4_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[3] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (205): // SELECT_DATA_CH5_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[4] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (206): // SELECT_DATA_CH6_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[5] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (207): // SELECT_DATA_CH7_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[6] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (208): // SELECT_DATA_CH8_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[7] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (209): // SELECT_DATA_CH9_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[8] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (210): // SELECT_DATA_CH10_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[9] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (211): // SELECT_DATA_CH11_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[10] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (212): // SELECT_DATA_CH12_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[11] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (213): // SELECT_DATA_CH13_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[12] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (214): // SELECT_DATA_CH14_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[13] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (215): // SELECT_DATA_CH15_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[14] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (216): // SELECT_DATA_CH16_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[15] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (217): // SELECT_DATA_CH17_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[16] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (218): // SELECT_DATA_CH18_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[17] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (219): // SELECT_DATA_CH19_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[18] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
-		case (220): // SELECT_DATA_CH20_bits
-			if (value >= 0 && value < JSO_ENDMARKER)
-			{
-				js_ch_selected[19] = js_ch_observable[(uint32_t)value];
-			}
-			break;
-
 		case (Enable_System): // ConverterEnable
 			ultrazohm_state_machine_set_enable_system(true);
 			break;
@@ -186,119 +61,215 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			break;
 
 		case (Set_Send_Field_1):
-		data->av.snd_fld[1] = value;
+			data->av.snd_fld[1] = value;
+			IPC_SEND_FIELD(1U, value);
 			break;
 
 		case (Set_Send_Field_2):
-		data->av.snd_fld[2] = value;
+			data->av.snd_fld[2] = value;
+			IPC_SEND_FIELD(2U, value);
 			break;
 
 		case (Set_Send_Field_3):
-		data->av.snd_fld[3] = value;
+			data->av.snd_fld[3] = value;
+			IPC_SEND_FIELD(3U, value);
 			break;
 
 		case (Set_Send_Field_4):
-		data->av.snd_fld[4] = value;
+			data->av.snd_fld[4] = value;
+			IPC_SEND_FIELD(4U, value);
 			break;
 
 		case (Set_Send_Field_5):
-		data->av.snd_fld[5] = value;
+			data->av.snd_fld[5] = value;
+			IPC_SEND_FIELD(5U, value);
 			break;
 
 		case (Set_Send_Field_6):
-		data->av.snd_fld[6] = value;
+			data->av.snd_fld[6] = value;
+			IPC_SEND_FIELD(6U, value);
 			break;
 
 		case (Set_Send_Field_7):
-		data->av.snd_fld[7] = value;
+			data->av.snd_fld[7] = value;
+			IPC_SEND_FIELD(7U, value);
 			break;
 
 		case (Set_Send_Field_8):
-		data->av.snd_fld[8] = value;
+			data->av.snd_fld[8] = value;
+			IPC_SEND_FIELD(8U, value);
 			break;
 
 		case (Set_Send_Field_9):
-		data->av.snd_fld[9] = value;
+			data->av.snd_fld[9] = value;
+			IPC_SEND_FIELD(9U, value);
 			break;
 
 		case (Set_Send_Field_10):
-		data->av.snd_fld[10] = value;
+			data->av.snd_fld[10] = value;
+			IPC_SEND_FIELD(10U, value);
 			break;
 
 		case (Set_Send_Field_11):
-		data->av.snd_fld[11] = value;
+			data->av.snd_fld[11] = value;
+			IPC_SEND_FIELD(11U, value);
 			break;
 
 		case (Set_Send_Field_12):
-		data->av.snd_fld[12] = value;
+			data->av.snd_fld[12] = value;
+			IPC_SEND_FIELD(12U, value);
 			break;
 
 		case (Set_Send_Field_13):
-		data->av.snd_fld[13] = value;
+			data->av.snd_fld[13] = value;
+			IPC_SEND_FIELD(13U, value);
 			break;
 
 		case (Set_Send_Field_14):
-		data->av.snd_fld[14] = value;
+			data->av.snd_fld[14] = value;
+			IPC_SEND_FIELD(14U, value);
 			break;
 
 		case (Set_Send_Field_15):
-		data->av.snd_fld[15] = value;
+			data->av.snd_fld[15] = value;
+			IPC_SEND_FIELD(15U, value);
 			break;
 
 		case (Set_Send_Field_16):
-		data->av.snd_fld[16] = value;
+			data->av.snd_fld[16] = value;
+			IPC_SEND_FIELD(16U, value);
 			break;
 
 		case (Set_Send_Field_17):
-		data->av.snd_fld[17] = value;
+			data->av.snd_fld[17] = value;
+			IPC_SEND_FIELD(17U, value);
 			break;
 
 		case (Set_Send_Field_18):
-		data->av.snd_fld[18] = value;
+			data->av.snd_fld[18] = value;
+			IPC_SEND_FIELD(18U, value);
 			break;
 
 		case (Set_Send_Field_19):
-		data->av.snd_fld[19] = value;
+			data->av.snd_fld[19] = value;
+			IPC_SEND_FIELD(19U, value);
 			break;
 
 		case (Set_Send_Field_20):
-		data->av.snd_fld[20] = value;
+			data->av.snd_fld[20] = value;
+			IPC_SEND_FIELD(20U, value);
 			break;
 
 		case (My_Button_1):
-			ultrazohm_state_machine_set_error(true);
+			IPC_BUTTON(1U);
 			break;
 
 		case (My_Button_2):
-			ultrazohm_state_machine_set_userLED(true);
+			IPC_BUTTON(2U);
 			break;
 
 		case (My_Button_3):
-			ultrazohm_state_machine_set_userLED(false);
+			IPC_BUTTON(3U);
 			break;
 
 		case (My_Button_4):
-
+			IPC_BUTTON(4U);
 			break;
 
 		case (My_Button_5):
-
+			IPC_BUTTON(5U);
 			break;
 
 		case (My_Button_6):
-
+			IPC_BUTTON(6U);
 			break;
 
 		case (My_Button_7):
-
+			IPC_BUTTON(7U);
 			break;
 
 		case (My_Button_8):
-
+			IPC_BUTTON(8U);
 			break;
 
 		case (Error_Reset):
 
+			break;
+
+		case (Set_Send_Field_21):
+			data->av.snd_fld[21] = value;
+			IPC_SEND_FIELD(21U, value);
+			break;
+
+		case (Set_Send_Field_22):
+			data->av.snd_fld[22] = value;
+			IPC_SEND_FIELD(22U, value);
+			break;
+
+		case (Set_Send_Field_23):
+			data->av.snd_fld[23] = value;
+			IPC_SEND_FIELD(23U, value);
+			break;
+
+		case (Set_Send_Field_24):
+			data->av.snd_fld[24] = value;
+			IPC_SEND_FIELD(24U, value);
+			break;
+
+		case (Set_Send_Field_25):
+			data->av.snd_fld[25] = value;
+			IPC_SEND_FIELD(25U, value);
+			break;
+
+		case (Set_Send_Field_26):
+			data->av.snd_fld[26] = value;
+			IPC_SEND_FIELD(26U, value);
+			break;
+
+		case (Set_Send_Field_27):
+			data->av.snd_fld[27] = value;
+			IPC_SEND_FIELD(27U, value);
+			break;
+
+		case (Set_Send_Field_28):
+			data->av.snd_fld[28] = value;
+			IPC_SEND_FIELD(28U, value);
+			break;
+
+		case (Set_Send_Field_29):
+			data->av.snd_fld[29] = value;
+			IPC_SEND_FIELD(29U, value);
+			break;
+
+		case (Set_Send_Field_30):
+			data->av.snd_fld[30] = value;
+			IPC_SEND_FIELD(30U, value);
+			break;
+
+		case (Set_Send_Field_31):
+			data->av.snd_fld[31] = value;
+			IPC_SEND_FIELD(31U, value);
+			break;
+
+		case (Set_Send_Field_32):
+			data->av.snd_fld[32] = value;
+			IPC_SEND_FIELD(32U, value);
+			break;
+
+		case (My_Button_9):
+			IPC_BUTTON(9U);
+			break;
+
+		case (My_Button_10):
+			IPC_BUTTON(10U);
+			break;
+
+		case (My_Button_11):
+			IPC_BUTTON(11U);
+			break;
+
+		case (My_Button_12):
+			IPC_BUTTON(12U);
 			break;
 
 		case (0xFFFF):
@@ -306,74 +277,24 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			break;
 
 		default:
-			break;		  // Default just breaks since now a lot of unused control worlds are sent from the javascope->a53 which are never handled here.
-			uz_assert(0); // unknown command -> throw error
+			// SELECT_DATA_CH1..JS_CHANNELS: IDs 201..200+JS_CHANNELS select a 1-based streaming channel.
+			if ((msgId >= JS_SELECT_CHANNEL_FIRST_ID) && (msgId < (JS_SELECT_CHANNEL_FIRST_ID + JS_CHANNELS)))
+			{
+				if ((value >= 0.0f) && (value < (float)JSO_ENDMARKER))
+				{
+					js_ch_selected[msgId - JS_SELECT_CHANNEL_FIRST_ID] = js_ch_observable[(uint32_t)value];
+				}
+			}
+			break; // Other unused control words sent from the javascope->a53 are not handled here.
 		}
 	}
 
-	platform_state_t current_state = ultrazohm_state_machine_get_state();
-	// Feedback bits for controlling the status indicators in the GUI
-	/* Bit 0 - Ready LED */
-	if (ultrazohm_state_get_led_ready()) {
-	js_status_BareToRTOS |= 1 << 0;
-	} else {
-		js_status_BareToRTOS &= ~(1 << 0);
-	}
-
-	/* Bit 1 - Running LED */
-	if (ultrazohm_state_get_led_running()) {
-	js_status_BareToRTOS |= 1 << 1;
-	} else {
-		js_status_BareToRTOS &= ~(1 << 1);
-	}
-
-	/* Bit 2 - Error LED */
-	if (ultrazohm_state_get_led_error()) {
-		js_status_BareToRTOS |= 1 << 2;
-		} else {
-			js_status_BareToRTOS &= ~(1 << 2);
-		}
-
-	/* Bit 3 - User LED */
-	if (ultrazohm_state_get_led_user()) {
-		js_status_BareToRTOS |= 1 << 3;
-		} else {
-			js_status_BareToRTOS &= ~(1 << 3);
-		}
-
-	/* Bit 4 - My_Button_1 */
-	// if (your condition == true) {
-	//	js_status_BareToRTOS |= (1 << 4);
-	// } else {
-	//	js_status_BareToRTOS &= ~(1 << 4);
-	// }
-
-	/* Bit 5 - My_Button_2 */
-	// js_status_BareToRTOS &= ~(1 << 5);
-
-	/* Bit 6 - My_Button_3 */
-	// js_status_BareToRTOS &= ~(1 << 6);
-
-	/* Bit 7 - My_Button_4 */
-	// js_status_BareToRTOS &= ~(1 << 7);
-
-	/* Bit 8 - My_Button_5 */
-	// js_status_BareToRTOS &= ~(1 << 8);
-
-	/* Bit 9 - My_Button_6 */
-	// js_status_BareToRTOS &= ~(1 << 9);
-
-	/* Bit 10 - My_Button_7 */
-	// js_status_BareToRTOS &= ~(1 << 10);
-
-	/* Bit 11 - My_Button_8 */
-	// js_status_BareToRTOS &= ~(1 << 11);
-
-	/* Bit 12 - trigger ext. logging */
-	// if (your condition == true) {
-	//	js_status_BareToRTOS |= (1 << 12);
-	// } else {
-	//	js_status_BareToRTOS &= ~(1 << 12);
-	// }
-
+	// Feedback for the GUI indicators, including the current Ready blink level.
+	js_status_BareToRTOS = uz_javascope_set_status_bit(js_status_BareToRTOS, JAVASCOPE_STATUS_LED_READY, ultrazohm_state_get_led_ready());
+	js_status_BareToRTOS = uz_javascope_set_status_bit(js_status_BareToRTOS, JAVASCOPE_STATUS_LED_RUNNING, ultrazohm_state_get_led_running());
+	js_status_BareToRTOS = uz_javascope_set_status_bit(js_status_BareToRTOS, JAVASCOPE_STATUS_LED_ERROR, ultrazohm_state_get_led_error());
+	js_status_BareToRTOS = uz_javascope_set_status_bit(js_status_BareToRTOS, JAVASCOPE_STATUS_LED_USER, ultrazohm_state_get_led_user());
+	// Optional feedback hooks (inactive). The platform state is added in JavaScope_update (bits 31:30).
+	js_status_BareToRTOS = uz_javascope_set_status_bit(js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_1, false);
+	js_status_BareToRTOS = uz_javascope_set_status_bit(js_status_BareToRTOS, JAVASCOPE_STATUS_LOGGING_TRIGGER, false);
 }

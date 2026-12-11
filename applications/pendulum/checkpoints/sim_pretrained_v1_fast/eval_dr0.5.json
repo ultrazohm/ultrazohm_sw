@@ -1,0 +1,11 @@
+{
+  "success_rate": 1.0,
+  "nominal_success": true,
+  "mean_return": 732.6422119140625,
+  "terminated": 0.0,
+  "swingup_time_s": 0.7828515625000001,
+  "max_abs_x": 0.3243737518787384,
+  "plants": 256,
+  "dr_scale": 0.5,
+  "failed_examples": []
+}

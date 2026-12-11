@@ -1,0 +1,11 @@
+# Pendulum swing-up host tools (Python 3.12). Install into the repo-root venv:
+#   uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r applications/pendulum/requirements.txt
+# CPU JAX; for NVIDIA GPUs (A6000 box) additionally install requirements-gpu.txt.
+jax==0.12.1
+jaxlib==0.12.1
+optax==0.2.9
+mujoco==4.0.0
+mujoco-mjx==4.0.0
+numpy==2.5.5
+polars==2.2.0
+pytest

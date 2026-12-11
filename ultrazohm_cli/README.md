@@ -100,7 +100,7 @@ See [DataViewer usage](../ultrazohm_dataviewer/README.md) for settings and worke
 
 ### Control and recording lifecycle
 
-- `enable-system`, `enable-control`, `button 1..8`, `set-variable` and `stop` send firmware commands.
+- `enable-system`, `enable-control`, `button N` (1..8 in the standard firmware; the mapping's `My_Button_N` commands define the range), `set-variable` and `stop` send firmware commands.
   `stop` leaves acquisition running.
 - Fast and slow start/stop logging are independent and do not change device state.
   Stop detaches a stream at a complete frame boundary; queued frames drain in the background.
@@ -406,7 +406,7 @@ ultrazohm-cli native executables and Python wheels embed the firmware Tcl script
 DataViewer uses these ultrazohm-cli-owned resources in both source and frozen mode.
 See [which Tcl scripts run](#which-tcl-scripts-run) for development rebuilds, the explicit runtime override, and the separate Vitis IDE Run/Debug path.
 
-`status.state.user_buttons` contains eight decoded booleans in button order 1–8.
+`status.state.user_buttons` contains eight decoded booleans in button order 1–8; buttons 9 and up, if the firmware defines them, have no status feedback.
 Clients should use them instead of interpreting JavaScope wire-status bit positions.
 
 ### Shared startup preferences and job monitoring

@@ -1,7 +1,8 @@
 //! Read the repository's JavaScope header contract without a C compiler or Vitis.
 use crate::profile::{
     ChannelMapping, JavascopeMetadata, PlatformStateMapping, Profile, ProfileSettings,
-    ReceiveField, Repository, SendField, SlowSignalType, UserButton,
+    ReceiveField, Repository, SEND_FIELD_COMMAND, SendField, SlowSignalType, USER_BUTTON_COMMAND,
+    UserButton, numbered_commands,
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -110,13 +111,17 @@ fn slow_display_name(name: &str) -> String {
         .replace("INT_", "")
 }
 
+/// `labels` is the send-field section including its zero marker; `buttons` is the
+/// number of My_Button_N commands. Unit and button captions must match those counts.
 fn javascope_metadata(
     header: &str,
     labels: &[String],
+    buttons: usize,
     slow_signals: &BTreeMap<String, u32>,
 ) -> Result<JavascopeMetadata> {
-    let send_units = display_section(header, "SND_LABELS", 20..=20, false)?;
-    let button_labels = display_section(header, "MYBUTTONS_LABELS", 8..=8, false)?;
+    let send_fields = labels.len().saturating_sub(1);
+    let send_units = display_section(header, "SND_LABELS", send_fields..=send_fields, false)?;
+    let button_labels = display_section(header, "MYBUTTONS_LABELS", buttons..=buttons, false)?;
     let receive_labels = display_section(header, "RCV_FLD", 20..=20, false)?;
     let receive_units = display_section(header, "RCV_LABELS", 20..=20, false)?;
     let display = display_section(header, "SLOWDAT_DISPLAY", 20..=21, true)?;
@@ -138,15 +143,15 @@ fn javascope_metadata(
             .enumerate()
             .map(|(i, label)| SendField {
                 slot: i as u32 + 1,
-                command: format!("Set_Send_Field_{}", i + 1),
+                command: format!("{SEND_FIELD_COMMAND}{}", i + 1),
                 label: label.replace("=0", ""),
                 unit: at(&send_units, i),
             })
             .collect(),
-        buttons: (0..8)
+        buttons: (0..buttons)
             .map(|i| UserButton {
                 slot: i as u32 + 1,
-                command: format!("My_Button_{}", i + 1),
+                command: format!("{USER_BUTTON_COMMAND}{}", i + 1),
                 label: at(&button_labels, i),
             })
             .collect(),
@@ -259,6 +264,53 @@ fn defines(text: &str) -> Result<BTreeMap<String, String>> {
     Ok(result)
 }
 
+/// The parts of the mapping that come from javascope.h alone.
+struct JavascopeHeader {
+    observables: BTreeMap<String, u32>,
+    slow_signals: BTreeMap<String, u32>,
+    commands: BTreeMap<String, u32>,
+    variables: BTreeMap<String, u32>,
+    javascope: JavascopeMetadata,
+}
+
+fn javascope_header(header: &str) -> Result<JavascopeHeader> {
+    let observables = enum_table(header, "JSO_ZEROVALUE=0", "JSO_ENDMARKER")?;
+    let slow_signals = enum_table(header, "JSSD_ZEROVALUE=0", "JSSD_ENDMARKER")?;
+    let commands = enum_table(header, "GUI_BTN_ZEROVALUE=0", "GUI_BTN_ENDMARKER")?;
+    // gui_button_mapping defines how many send fields and user buttons exist (20 and 8
+    // in the standard firmware); their IDs are the enum positions. The commented
+    // display sections describe exactly those slots.
+    let send_fields = numbered_commands(&commands, SEND_FIELD_COMMAND)?;
+    let buttons = numbered_commands(&commands, USER_BUTTON_COMMAND)?;
+    let labels = section(header, "SND_FLD_ZEROVALUE=0", "SND_FLD_ENDMARKER")?;
+    ensure!(
+        labels.len() == send_fields + 1,
+        "send-field section must contain the zero marker and {send_fields} labels \
+         (one per {SEND_FIELD_COMMAND}N command), found {}",
+        labels.len().saturating_sub(1)
+    );
+    let mut variables = BTreeMap::new();
+    for (index, label) in labels.iter().skip(1).enumerate() {
+        let name = label.replace("=0", ""); // JavaScope COMPACT_TEXT behavior.
+        let command = format!("{SEND_FIELD_COMMAND}{}", index + 1);
+        let id = *commands
+            .get(&command)
+            .with_context(|| format!("missing {command}"))?;
+        ensure!(
+            !name.is_empty() && variables.insert(name.clone(), id).is_none(),
+            "empty or duplicate send-field label {name:?}; variable names must be unique"
+        );
+    }
+    let javascope = javascope_metadata(header, &labels, buttons, &slow_signals)?;
+    Ok(JavascopeHeader {
+        observables,
+        slow_signals,
+        commands,
+        variables,
+        javascope,
+    })
+}
+
 fn git(root: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new("git")
         .arg("-C")
@@ -284,27 +336,13 @@ pub fn generate(root: &Path) -> Result<ChannelMapping> {
         })
         .collect::<Result<Vec<_>>>()?;
     let header = texts[0].as_deref().unwrap();
-    let observables = enum_table(header, "JSO_ZEROVALUE=0", "JSO_ENDMARKER")?;
-    let slow_signals = enum_table(header, "JSSD_ZEROVALUE=0", "JSSD_ENDMARKER")?;
-    let commands = enum_table(header, "GUI_BTN_ZEROVALUE=0", "GUI_BTN_ENDMARKER")?;
-    let labels = section(header, "SND_FLD_ZEROVALUE=0", "SND_FLD_ENDMARKER")?;
-    ensure!(
-        labels.len() == 21,
-        "send-field section must contain the zero marker and 20 labels"
-    );
-    let mut variables = BTreeMap::new();
-    for (index, label) in labels.iter().skip(1).enumerate() {
-        let name = label.replace("=0", ""); // JavaScope COMPACT_TEXT behavior.
-        let command = format!("Set_Send_Field_{}", index + 1);
-        let id = *commands
-            .get(&command)
-            .with_context(|| format!("missing {command}"))?;
-        ensure!(
-            !name.is_empty() && variables.insert(name.clone(), id).is_none(),
-            "empty or duplicate send-field label {name:?}; variable names must be unique"
-        );
-    }
-    let javascope = javascope_metadata(header, &labels, &slow_signals)?;
+    let JavascopeHeader {
+        observables,
+        slow_signals,
+        commands,
+        variables,
+        javascope,
+    } = javascope_header(header)?;
     let platform_state = if let Some(status_header) = &texts[1] {
         let status_defines = defines(status_header)?;
         let mask = number("JAVASCOPE_PLATFORM_STATE_MASK", &status_defines, 0)?;
@@ -403,12 +441,15 @@ pub fn run(repo: Option<&Path>, output: Option<&Path>) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const HEADER: &str = include_str!("../../vitis/software/Baremetal/src/include/javascope.h");
+    // Standard develop header (20 send fields, 8 buttons). Firmware branches may change the live
+    // header (e.g. 32 send fields / 12 buttons), so the unit tests use a fixed copy.
+    const HEADER: &str = include_str!("../tests/fixtures/javascope_standard_20sf_8btn.h");
 
     fn metadata(header: &str) -> Result<JavascopeMetadata> {
         javascope_metadata(
             header,
             &section(header, "SND_FLD_ZEROVALUE=0", "SND_FLD_ENDMARKER")?,
+            8,
             &enum_table(header, "JSSD_ZEROVALUE=0", "JSSD_ENDMARKER")?,
         )
     }
@@ -557,6 +598,221 @@ mod tests {
         bad["javascope"]["receive_fields"][0]["signal"] = "JSSD_missing".into();
         let bad: ChannelMapping = serde_json::from_value(bad).unwrap();
         assert!(Profile::from_mapping(settings, bad).is_err());
+    }
+
+    /// javascope.h of the RL branch (40 channels, 32 send fields, 12 buttons), with
+    /// the additional commands appended after Error_Reset.
+    const EXTENDED_HEADER: &str = include_str!("../tests/fixtures/javascope_rl_40ch_32sf_12btn.h");
+
+    fn command_ids(
+        commands: &BTreeMap<String, u32>,
+        prefix: &str,
+        slots: std::ops::RangeInclusive<u32>,
+    ) -> Vec<u32> {
+        slots
+            .map(|slot| commands[&format!("{prefix}{slot}")])
+            .collect()
+    }
+
+    /// Mapping of a parsed header with fixed geometry, for profile-level checks.
+    fn header_mapping(header: &str, channels: usize) -> ChannelMapping {
+        let parsed = javascope_header(header).unwrap();
+        ChannelMapping {
+            api_version: 1,
+            name: "test".into(),
+            repository: Repository {
+                name: "test".into(),
+                commit: "test".into(),
+            },
+            channels,
+            samples_per_packet: 1,
+            observables: parsed.observables,
+            slow_signals: parsed.slow_signals,
+            variables: parsed.variables,
+            commands: parsed.commands,
+            javascope: parsed.javascope,
+            legacy_javascope_header: true,
+            platform_state: None,
+        }
+    }
+
+    fn header_profile(header: &str, channels: usize) -> Profile {
+        let mut settings = ProfileSettings::load(None).unwrap();
+        settings.initial_channels.clear();
+        Profile::from_mapping(settings, header_mapping(header, channels)).unwrap()
+    }
+
+    #[test]
+    fn standard_header_keeps_twenty_send_fields_and_eight_buttons() {
+        let parsed = javascope_header(HEADER).unwrap();
+        assert_eq!(parsed.javascope.send_fields.len(), 20);
+        assert_eq!(parsed.javascope.buttons.len(), 8);
+        assert_eq!(parsed.javascope.receive_fields.len(), 20);
+        assert_eq!(parsed.variables.len(), 20);
+        assert_eq!(
+            command_ids(&parsed.commands, SEND_FIELD_COMMAND, 1..=20),
+            (4..=23).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            command_ids(&parsed.commands, USER_BUTTON_COMMAND, 1..=8),
+            (24..=31).collect::<Vec<_>>()
+        );
+        assert_eq!(parsed.commands["Error_Reset"], 32);
+        assert_eq!(parsed.variables["send_field_1"], 4);
+        assert_eq!(parsed.variables["send_field_20"], 23);
+        let profile = header_profile(HEADER, 20);
+        assert_eq!(profile.user_button(1).unwrap(), 24);
+        assert_eq!(profile.user_button(8).unwrap(), 31);
+        for number in [0, 9] {
+            let error = profile.user_button(number).unwrap_err();
+            assert_eq!(error.to_string(), "button must be 1..8");
+        }
+    }
+
+    #[test]
+    fn extended_header_derives_send_fields_and_buttons_from_commands() {
+        let parsed = javascope_header(EXTENDED_HEADER).unwrap();
+        let commands = &parsed.commands;
+        assert_eq!(commands["Enable_System"], 1);
+        assert_eq!(commands["Enable_Control"], 2);
+        assert_eq!(commands["Stop"], 3);
+        // Legacy IDs keep their values; new entries follow Error_Reset in enum order.
+        assert_eq!(
+            command_ids(commands, SEND_FIELD_COMMAND, 1..=20),
+            (4..=23).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            command_ids(commands, USER_BUTTON_COMMAND, 1..=8),
+            (24..=31).collect::<Vec<_>>()
+        );
+        assert_eq!(commands["Error_Reset"], 32);
+        let mut expected = (33..=40).collect::<Vec<_>>();
+        expected.extend(45..=48);
+        assert_eq!(command_ids(commands, SEND_FIELD_COMMAND, 21..=32), expected);
+        assert_eq!(
+            command_ids(commands, USER_BUTTON_COMMAND, 9..=12),
+            (41..=44).collect::<Vec<_>>()
+        );
+        assert_eq!(commands.len(), 49); // Zero marker, 3 lifecycle, 32 + 12, Error_Reset.
+        assert!(commands.values().all(|&id| id < 201));
+
+        let data = &parsed.javascope;
+        assert_eq!(data.send_fields.len(), 32);
+        assert_eq!(data.buttons.len(), 12);
+        assert_eq!(data.receive_fields.len(), 20);
+        for (index, field) in data.send_fields.iter().enumerate() {
+            assert_eq!(field.slot, index as u32 + 1);
+            assert_eq!(field.command, format!("Set_Send_Field_{}", index + 1));
+            assert_eq!(parsed.variables[&field.label], commands[&field.command]);
+            assert!(field.unit.is_some());
+        }
+        let labels: Vec<_> = data.send_fields[20..]
+            .iter()
+            .map(|field| field.label.as_str())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "NN-Layer",
+                "NN-Type",
+                "NN-Index",
+                "NN-Value",
+                "NN-Target",
+                "DDPG-Noise",
+                "PMSM-Run",
+                "RL-Seed",
+                "RL-Ref-Limit",
+                "RL-Explore",
+                "RL-Int-Gain",
+                "RL-Song-Time"
+            ]
+        );
+        assert_eq!(parsed.variables.len(), 32);
+        assert_eq!(parsed.variables["DDPG-Noise"], 38);
+        assert_eq!(parsed.variables["RL-Seed"], 40);
+        assert_eq!(parsed.variables["RL-Song-Time"], 48);
+        for (index, button) in data.buttons.iter().enumerate() {
+            assert_eq!(button.slot, index as u32 + 1);
+            assert_eq!(button.command, format!("My_Button_{}", index + 1));
+            assert!(button.label.is_some());
+        }
+        assert_eq!(data.buttons[8].label.as_deref(), Some("rl_real"));
+        assert_eq!(data.buttons[11].label.as_deref(), Some("nn_finish"));
+
+        // The extended mapping validates as a profile and addresses the new slots.
+        let mapping = header_mapping(EXTENDED_HEADER, 40);
+        let json = serde_json::to_value(&mapping).unwrap();
+        let mapping: ChannelMapping = serde_json::from_value(json).unwrap();
+        let mut settings = ProfileSettings::load(None).unwrap();
+        settings.initial_channels.clear();
+        let profile = Profile::from_mapping(settings, mapping).unwrap();
+        assert_eq!(profile.variable("RL-Seed").unwrap(), 40);
+        assert_eq!(profile.variable("RL-Song-Time").unwrap(), 48);
+        assert_eq!(profile.user_button(8).unwrap(), 31);
+        assert_eq!(profile.user_button(9).unwrap(), 41);
+        assert_eq!(profile.user_button(12).unwrap(), 44);
+        for number in [0, 13] {
+            let error = profile.user_button(number).unwrap_err();
+            assert_eq!(error.to_string(), "button must be 1..12");
+        }
+        assert_eq!(profile.observable("JSO_ZEROVALUE", 40).unwrap().0, 240);
+    }
+
+    /// Remove the first `entry` that follows `marker`.
+    fn without_entry_after(header: &str, marker: &str, entry: &str) -> String {
+        let start = header.find(marker).unwrap() + marker.len();
+        let at = header[start..].find(entry).unwrap() + start;
+        format!("{}{}", &header[..at], &header[at + entry.len()..])
+    }
+
+    #[test]
+    fn display_sections_must_match_the_command_counts() {
+        let rejected = |header: String, expected: &str| {
+            let error = match javascope_header(&header) {
+                Ok(_) => panic!("accepted a header that must fail with {expected:?}"),
+                Err(error) => error.to_string(),
+            };
+            assert!(error.contains(expected), "{error:?} lacks {expected:?}");
+        };
+        for (from, to, expected) in [
+            // One label fewer or more than Set_Send_Field_N commands.
+            ("RL-Seed,", "", "32 labels"),
+            ("RL-Seed,", "RL-Seed,\nextra_field,", "32 labels"),
+            ("Set_Send_Field_32,", "", "31 labels"),
+            // One caption fewer or more than My_Button_N commands.
+            ("nn_finish,", "", "MYBUTTONS_LABELS expected 12..=12"),
+            (
+                "nn_finish,",
+                "nn_finish,\nextra_button,",
+                "MYBUTTONS_LABELS expected 12..=12",
+            ),
+            ("My_Button_12,", "", "MYBUTTONS_LABELS expected 11..=11"),
+            // One unit more than send fields.
+            (
+                "SND_LABELS_ENDMARKER",
+                "-,\nSND_LABELS_ENDMARKER",
+                "SND_LABELS expected 32..=32",
+            ),
+            // Slots are addressed by number; a gap is not a shorter list.
+            ("Set_Send_Field_25,", "", "Set_Send_Field_25 is missing"),
+            ("My_Button_10,", "", "My_Button_10 is missing"),
+        ] {
+            assert_eq!(EXTENDED_HEADER.matches(from).count(), 1, "{from}");
+            rejected(EXTENDED_HEADER.replace(from, to), expected);
+        }
+        rejected(
+            without_entry_after(EXTENDED_HEADER, "SND_LABELS_ZEROVALUE=0,", "-,"),
+            "SND_LABELS expected 32..=32",
+        );
+        // The standard layout is checked the same way, against its own counts.
+        rejected(
+            HEADER.replace("send_field_20,", ""),
+            "20 labels (one per Set_Send_Field_N command), found 19",
+        );
+        rejected(
+            HEADER.replace("My_Button_8,", ""),
+            "MYBUTTONS_LABELS expected 7..=7",
+        );
     }
 
     #[test]

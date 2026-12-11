@@ -1,0 +1,122 @@
+{
+  "_comment": "Single source of truth for the pendulum-on-cart bench (feature/pendulum26). Mirrored in vitis/software/Baremetal/src/uz/uz_pendulum/uz_pendulum_params.h (checked by applications/pendulum/tests/test_params_sync.py). Sources: Rosner PA2/MA repos (2022_03_rosner_project2, 2022_11_rosner_schindler_ma), old branches feature/pendulum_with_learning, Branch_iemdc_d1.",
+
+  "mechanics": {
+    "pulley_diameter_m": 0.02483,
+    "feed_m_per_rev": 0.078,
+    "stroke_m": 0.85,
+    "cart_mass_kg": 0.414,
+    "cart_mass_comment": "carriage 96.71 g + U-profile 317.31 g (weighed, Projektarbeit2.m)",
+    "reflected_drive_mass_kg": 0.096,
+    "reflected_drive_mass_comment": "motor rotor J=1.48e-5 kg m^2 * (2/d)^2; belt/pulley inertia unknown -> randomised additively",
+    "pendulum_mass_kg": 0.09583,
+    "pendulum_com_m": 0.1958,
+    "pendulum_length_m": 0.4,
+    "pendulum_inertia_pivot_kgm2": 0.0051,
+    "pendulum_damping_Nms_per_rad": 0.0015,
+    "pendulum_damping_comment": "Rosner Simscape used 0.0086, which drains the swing-up energy in < 1 s (no controller can swing up with 6 A); the old firmware waited 15 s for the hanging pendulum to settle and needed active cart damping -> decay time several seconds -> ~0.0015. Identify on the bench (CHECK_PENDULUM free swing).",
+    "pendulum_coulomb_Nm": 0.002,
+    "cart_viscous_Ns_per_m": 3.0,
+    "cart_coulomb_N": 3.0,
+    "cart_friction_comment": "Coulomb from Rosner PA2: breakaway at 0.5 A after the mechanical fix -> 0.5 A * 0.076 Nm/A * 2/d = 3.1 N; viscous unknown (randomised 1..15 Ns/m)",
+    "gravity_m_per_s2": 9.81
+  },
+
+  "motor": {
+    "name": "Heidrive HMD06",
+    "pole_pairs": 3,
+    "R_ohm": 0.543,
+    "Ld_H": 0.00113,
+    "Lq_H": 0.00142,
+    "psi_pm_Vs": 0.0169,
+    "J_kgm2": 1.48e-5,
+    "kt_Nm_per_A": 0.076,
+    "kt_comment": "1.5*p*psi = 0.076 Nm/A (Rosner Simulink used 0.13); randomised +-40% in simulation",
+    "I_max_A": 10.0,
+    "current_loop_tau_s": 0.001,
+    "encoder_lines": 256
+  },
+
+  "encoders": {
+    "slot": "D4",
+    "adapter_revision": "rev04",
+    "motor_channel": 1,
+    "cart_channel": 2,
+    "pendulum_channel": 3,
+    "cart_lines_per_period": 500,
+    "cart_period_m": 0.005,
+    "cart_counts_per_period": 2000,
+    "cart_index_every_m": 0.005,
+    "pendulum_lines": 5000,
+    "pendulum_counts_per_rev": 20000
+  },
+
+  "timing": {
+    "isr_hz": 10000,
+    "agent_hz": 100,
+    "isr_per_agent_step": 100,
+    "physics_dt_s": 0.001,
+    "physics_substeps": 10
+  },
+
+  "limits": {
+    "x_soft_m": 0.35,
+    "x_hard_m": 0.43,
+    "theta_dot_max_rad_s": 20.0,
+    "x_dot_max_m_s": 1.5,
+    "brake_decel_m_s2": 15.0,
+    "speed_limit_comment": "episode ends (terminal, penalty) when |x_dot| > x_dot_max or when the cart moving outwards cannot stop before x_soft at brake_decel: |x| + x_dot^2/(2 brake_decel) > x_soft. Keeps the swing-up gentle and leaves the catch controller (4 A ~ 20..34 m/s^2) room before x_hard. Checked at agent steps (100 Hz) in sim, fake and firmware.",
+    "iq_rl_max_A": 6.0,
+    "iq_rl_max_comment": "4 A cannot swing up the nominal plant within +-0.35 m (kt 0.076 Nm/A -> 24 N); 6 A -> 37 N, motor Imax 10.8 A, trip 10 A",
+    "iq_catch_max_A": 4.0,
+    "home_current_A": 1.0,
+    "phase_current_trip_A": 10.0,
+    "dc_link_trip_V": 60.0
+  },
+
+  "reward": {
+    "speed_weight": 0.05,
+    "action_rate_weight": 0.05,
+    "comment": "extra reward terms (reward.py): - speed_weight (x_dot/x_dot_max)^2 - action_rate_weight (a - a_prev)^2"
+  },
+
+  "episode": {
+    "steps": 800,
+    "seconds": 8.0,
+    "start": "x=0, pendulum hanging at rest (theta=pi)",
+    "goal": "x=0, pendulum upright (theta=0)",
+    "terminal_penalty": -100.0
+  },
+
+  "observation": {
+    "names": ["sin_theta", "cos_theta", "x_norm", "x_dot_norm", "theta_dot_norm", "prev_action"],
+    "x_scale_m": 0.35,
+    "x_dot_scale_m_per_s": 3.0,
+    "theta_dot_scale_rad_s": 15.0,
+    "theta_convention": "theta=0 upright, theta=pi hanging, wrapped to (-pi, pi]; bob position = (x + l*sin(theta), l*cos(theta)); +x = right (positive iq pushes the cart to +x)"
+  },
+
+  "action": {
+    "dim": 1,
+    "meaning": "iq_ref = a * iq_rl_max_A, a in [-1, 1]; id_ref = 0"
+  },
+
+  "network": {
+    "actor_layers": [6, 64, 64, 1],
+    "actor_hidden_activation": "relu",
+    "actor_output_activation": "tanh",
+    "critic_layers": [7, 256, 256, 1]
+  },
+
+  "exploration": {
+    "modes": {"gaussian": 0, "song_baked_first": 4, "song_loaded": 1000},
+    "song_sample_rate_hz": 10000,
+    "song_decimation": 100,
+    "song_comment": "as on feature/uz_m4inverter_4machines_rl: the song replaces the gaussian noise; the song player advances once per ISR (10 kHz) and the agent uses the current frame every 100th ISR; noise = sigma * frame.direct"
+  },
+
+  "block_transfer": {
+    "actor_target": 4,
+    "song_target": 16
+  }
+}

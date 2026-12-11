@@ -1,0 +1,28 @@
+{
+  "success_rate": 0.99609375,
+  "nominal_success": true,
+  "mean_return": 688.229248046875,
+  "terminated": 0.00390625,
+  "swingup_time_s": 1.4348627450980391,
+  "max_abs_x": 0.26288625597953796,
+  "max_abs_x_dot": 1.512784481048584,
+  "plants": 256,
+  "dr_scale": 0.5,
+  "failed_examples": [
+    {
+      "index": 112,
+      "cart_mass": 0.3786,
+      "extra_mass": 0.121,
+      "cart_viscous": 2.022,
+      "cart_coulomb": 2.1701,
+      "pend_mass": 0.0965,
+      "pend_com": 0.1911,
+      "pend_inertia_com": 0.0014,
+      "pend_damping": 0.0026,
+      "pend_coulomb": 0.001,
+      "kt": 0.0888,
+      "tau_i": 0.0012,
+      "delay_substeps": 2
+    }
+  ]
+}

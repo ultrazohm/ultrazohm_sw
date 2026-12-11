@@ -1,0 +1,40 @@
+{
+  "format": "pendulum-ddpg-v1",
+  "hyper": {
+    "actor_lr": 0.0001,
+    "critic_lr": 0.001,
+    "gamma": 0.99,
+    "tau": 0.005,
+    "batch_size": 256,
+    "actor_layers": [
+      6,
+      64,
+      64,
+      1
+    ],
+    "critic_layers": [
+      7,
+      256,
+      256,
+      1
+    ],
+    "grad_clip": 10.0,
+    "actor_final_scale": 0.1,
+    "twin": false,
+    "target_noise": 0.0,
+    "noise_clip": 0.5,
+    "policy_delay": 1
+  },
+  "params_hash": "ebf2e3a5c1136a8f",
+  "updates": 389000,
+  "total_env_steps": 1321149,
+  "eval": {
+    "success_rate": 0.984375,
+    "nominal_success": true,
+    "mean_return": 722.6878662109375,
+    "terminated": 0.0,
+    "swingup_time_s": 0.98875,
+    "max_abs_x": 0.3349060118198395
+  },
+  "iteration": 30
+}

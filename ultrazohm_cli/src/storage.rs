@@ -520,6 +520,14 @@ fn export_csv(parquet: &Path, target: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Profile for the standard firmware headers. The live checkout may carry a different
+    /// firmware layout (e.g. 40 channels on RL branches), so tests use a fixed fixture.
+    fn standard_profile() -> Result<Profile> {
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/standard_repo");
+        Profile::load_repository(None, None, Some(&fixture))
+    }
     struct Run(PathBuf);
     impl Run {
         fn new() -> Self {
@@ -558,7 +566,7 @@ mod tests {
     #[test]
     fn default_segment_limit_preserves_full_frames_and_final_tail() -> Result<()> {
         let run = Run::new();
-        let profile = Profile::load(None)?;
+        let profile = standard_profile()?;
         let mut log = LogWriter::new(
             run.0.clone(),
             profile.clone(),
@@ -605,19 +613,19 @@ mod tests {
             let run = Run::new();
             let mut log = LogWriter::new(
                 run.0.clone(),
-                Profile::load(None)?,
+                standard_profile()?,
                 format,
                 "data".into(),
                 false,
-                &Profile::load(None)?.initial_channels,
+                &standard_profile()?.initial_channels,
             )?;
             let mut slow_log = LogWriter::new(
                 run.0.clone(),
-                Profile::load(None)?,
+                standard_profile()?,
                 format,
                 "data_slow_data".into(),
                 true,
-                &Profile::load(None)?.initial_channels,
+                &standard_profile()?.initial_channels,
             )?;
             log.segment_rows = 4096;
             slow_log.segment_rows = 4096;
@@ -711,7 +719,7 @@ mod tests {
     #[test]
     fn paused_recording_preserves_time_gaps_and_resets_slow_fill() -> Result<()> {
         let run = Run::new();
-        let mut profile = Profile::load(None)?;
+        let mut profile = standard_profile()?;
         profile.slow_signals = [("a".into(), 0), ("b".into(), 1)].into();
         for slow in [false, true] {
             let stem = if slow { "slow" } else { "fast" };
@@ -758,7 +766,7 @@ mod tests {
     #[test]
     fn slow_forward_fill_crosses_segments_and_resets_for_each_recording() -> Result<()> {
         let run = Run::new();
-        let mut profile = Profile::load(None)?;
+        let mut profile = standard_profile()?;
         profile.slow_signals = [
             ("zero".into(), 0),
             ("voltage".into(), 1),
@@ -858,20 +866,20 @@ mod tests {
         let run = Run::new();
         LogWriter::new(
             run.0.clone(),
-            Profile::load(None)?,
+            standard_profile()?,
             Format::Csv,
             "data".into(),
             false,
-            &Profile::load(None)?.initial_channels,
+            &standard_profile()?.initial_channels,
         )?
         .finish()?;
         LogWriter::new(
             run.0.clone(),
-            Profile::load(None)?,
+            standard_profile()?,
             Format::Csv,
             "data_slow_data".into(),
             true,
-            &Profile::load(None)?.initial_channels,
+            &standard_profile()?.initial_channels,
         )?
         .finish()?;
         let df = read(run.0.join("data.parquet"))?;
@@ -904,11 +912,11 @@ mod tests {
             let stem = if slow { "data_slow_data" } else { "data" };
             let mut log = LogWriter::new(
                 run.0.clone(),
-                Profile::load(None)?,
+                standard_profile()?,
                 Format::Csv,
                 stem.into(),
                 slow,
-                &Profile::load(None)?.initial_channels,
+                &standard_profile()?.initial_channels,
             )?;
             log.push(150, frame(0, 15))?;
             log.flush()?;
@@ -936,7 +944,7 @@ mod tests {
         for slow in [false, true] {
             let run = Run::new();
             let stem = if slow { "data_slow_data" } else { "data" };
-            let profile = Profile::load(None)?;
+            let profile = standard_profile()?;
             let mut log = LogWriter::new(
                 run.0.clone(),
                 profile.clone(),
@@ -993,11 +1001,11 @@ mod tests {
         let run = Run::new();
         let mut log = LogWriter::new(
             run.0.clone(),
-            Profile::load(None)?,
+            standard_profile()?,
             Format::Csv,
             "data".into(),
             false,
-            &Profile::load(None)?.initial_channels,
+            &standard_profile()?.initial_channels,
         )?;
         log.push(0, frame(0, 15))?;
         log.flush()?;
@@ -1060,7 +1068,7 @@ mod tests {
     #[test]
     fn alternate_backend_uses_same_recording_and_export_pipeline() -> Result<()> {
         let run = Run::new();
-        let profile = Profile::load(None)?;
+        let profile = standard_profile()?;
         let mut log = LogWriter::new_with_factory(
             run.0.clone(),
             profile.clone(),

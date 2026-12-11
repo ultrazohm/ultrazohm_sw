@@ -517,7 +517,7 @@ class IntegrationTest(unittest.TestCase):
         mapping = generated_mapping()
         for field in ("observables", "slow_signals", "variables", "commands"):
             self.assertEqual(catalog["profile"][field], mapping[field])
-        self.assertEqual(catalog["profile"]["channels"], 20)
+        self.assertEqual(catalog["profile"]["channels"], server_module.DEFAULT_CHANNELS)
 
     def test_fragmented_control_request(self):
         self.spawn(
@@ -1674,8 +1674,15 @@ kernel.FreeConsole()
     def test_default_initial_channels_and_exports(self):
         self.start(logging=False)
         channels = self.cli("observables")["channels"]
-        self.assertEqual([row["id"] for row in channels], list(range(1, 21)))
-        self.assertTrue(all(row["state"] == "sent_unconfirmed" for row in channels))
+        # The standard profile selects slots 1..20; further firmware slots stay unassigned.
+        extra = server_module.DEFAULT_CHANNELS - 20
+        self.assertEqual(
+            [row["id"] for row in channels], list(range(1, 21)) + [None] * extra
+        )
+        self.assertTrue(
+            all(row["state"] == "sent_unconfirmed" for row in channels[:20])
+        )
+        self.assertTrue(all(row["state"] == "unknown" for row in channels[20:]))
         self.assertEqual(channels[2]["name"], "JSO_lifecheck")
         self.assertEqual(self.cli("status")["state"]["commands_sent"], 20)
         self.assertEqual(self.cli("status")["logging"]["fast"]["phase"], "idle")
@@ -1751,7 +1758,7 @@ kernel.FreeConsole()
             listener.settimeout(0.1)
             for initial in [
                 {"0": "lifecheck"},
-                {"21": "lifecheck"},
+                {str(server_module.DEFAULT_CHANNELS + 1): "lifecheck"},
                 {"1": "DOES_NOT_EXIST"},
             ]:
                 path = self.config_file("invalid.json", self.runtime_profile(initial))
@@ -1781,7 +1788,8 @@ kernel.FreeConsole()
         initial = self.cli("observables")
         self.assertFalse(initial["device_readback"])
         self.assertEqual(
-            [row["channel"] for row in initial["channels"]], list(range(1, 21))
+            [row["channel"] for row in initial["channels"]],
+            list(range(1, server_module.DEFAULT_CHANNELS + 1)),
         )
         self.assertTrue(
             all(
@@ -2161,7 +2169,9 @@ kernel.FreeConsole()
                     remaining -= len(chunk)
                 m = server_module.UltraZohmModel(1000, 50, 1, 17)
                 m.selected_observables[0] = 3
-                frame = server_module.generate_packet(m, 15, 20)
+                frame = server_module.generate_packet(
+                    m, 15, server_module.DEFAULT_CHANNELS
+                )
                 conn.sendall(frame[:1])
                 time.sleep(0.06)  # Cross read timeout with a partial frame.
                 conn.sendall(frame[1:123])

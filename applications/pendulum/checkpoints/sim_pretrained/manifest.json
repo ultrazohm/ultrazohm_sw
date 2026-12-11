@@ -1,0 +1,23 @@
+{
+  "network": "pendulum_actor",
+  "layers": [
+    {
+      "inputs": 6,
+      "neurons": 64,
+      "activation": "relu"
+    },
+    {
+      "inputs": 64,
+      "neurons": 64,
+      "activation": "relu"
+    },
+    {
+      "inputs": 64,
+      "neurons": 1,
+      "activation": "tanh"
+    }
+  ],
+  "weights_layout": "W[in, out] row-major (uz_nn: x @ W + b)",
+  "block_transfer_target": 4,
+  "payload_floats": 4673
+}

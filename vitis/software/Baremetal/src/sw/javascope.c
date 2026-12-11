@@ -16,8 +16,14 @@
 #include "../main.h"
 #include "../defines.h"
 #include "../include/javascope.h"
+#include "../include/project_wizard_visualization.h"
 #include "../include/ipc_ARM.h"
 #include "xil_cache.h"
+#include "../include/javascope_status.h"
+#if UZ_PENDULUM == 1U
+#include "../include/pendulum_app.h"
+#include "../uz/uz_exported_actor/examples/uz_actor_pt1_replay.h"
+#endif
 
 // maximum number of while loops in the polling function for the acknowledge flag
 #define POLL_FOR_ACK_TIMEOUT_COUNT	1000
@@ -49,6 +55,68 @@ uint32_t js_status_BareToRTOS=0;				// Contains (among other things?) the status
 extern XIpiPsu IPI_instance;  	//Interrupt handler -> only instance one -> responsible for ALL interrupts of the IPI!
 
 
+#if UZ_PENDULUM == 1U
+// Pendulum signals (applications/pendulum/CONTRACT.md section 6) and the default channel layout 1..40.
+static void JavaScope_initialize_pendulum(void) {
+	struct uz_pendulum_rl_signals *rl = &pendulum_app.rl.signals;
+	struct uz_pendulum_signals *pd = &pendulum_app.signals;
+	struct pendulum_app_signals *hw = &pendulum_app_signals;
+	js_ch_observable[JSO_pd_sample] = &rl->sample;
+	js_ch_observable[JSO_pd_episode] = &rl->episode;
+	js_ch_observable[JSO_pd_obs0] = &rl->obs[0];
+	js_ch_observable[JSO_pd_obs1] = &rl->obs[1];
+	js_ch_observable[JSO_pd_obs2] = &rl->obs[2];
+	js_ch_observable[JSO_pd_obs3] = &rl->obs[3];
+	js_ch_observable[JSO_pd_obs4] = &rl->obs[4];
+	js_ch_observable[JSO_pd_obs5] = &rl->obs[5];
+	js_ch_observable[JSO_pd_action] = &rl->action;
+	js_ch_observable[JSO_pd_actor] = &rl->actor;
+	js_ch_observable[JSO_pd_noise] = &rl->noise;
+	js_ch_observable[JSO_pd_sigma] = &rl->sigma;
+	js_ch_observable[JSO_pd_seq] = &rl->seq;
+	js_ch_observable[JSO_pd_term] = &rl->term;
+	js_ch_observable[JSO_pd_isr] = &hw->isr;
+	js_ch_observable[JSO_pd_mode] = &pd->mode;
+	js_ch_observable[JSO_pd_x] = &pd->x;
+	js_ch_observable[JSO_pd_x_dot] = &pd->x_dot;
+	js_ch_observable[JSO_pd_theta] = &pd->theta;
+	js_ch_observable[JSO_pd_theta_dot] = &pd->theta_dot;
+	js_ch_observable[JSO_pd_x_motor] = &pd->x_motor;
+	js_ch_observable[JSO_pd_n_motor] = &pd->n_motor;
+	js_ch_observable[JSO_pd_iq_ref] = &pd->iq_ref;
+	js_ch_observable[JSO_pd_iq] = &hw->iq;
+	js_ch_observable[JSO_pd_id] = &hw->id;
+	js_ch_observable[JSO_pd_ud] = &hw->ud;
+	js_ch_observable[JSO_pd_uq] = &hw->uq;
+	js_ch_observable[JSO_pd_vdc] = &hw->vdc;
+	js_ch_observable[JSO_pd_ia] = &hw->ia;
+	js_ch_observable[JSO_pd_ib] = &hw->ib;
+	js_ch_observable[JSO_pd_ic] = &hw->ic;
+	js_ch_observable[JSO_pd_theta_el] = &hw->theta_el;
+	js_ch_observable[JSO_pd_theta_offset] = &hw->theta_offset;
+	js_ch_observable[JSO_pd_n_ref] = &pd->n_ref;
+	js_ch_observable[JSO_pd_x_ref] = &pd->x_ref;
+	js_ch_observable[JSO_nn_update_active] = &uz_actor_pt1_update_status.active;
+	js_ch_observable[JSO_nn_update_received] = &uz_actor_pt1_update_status.received;
+	js_ch_observable[JSO_nn_update_error] = &uz_actor_pt1_update_status.error;
+	js_ch_observable[JSO_nn_update_target] = &uz_actor_pt1_update_status.target;
+	js_ch_observable[JSO_nn_update_expected] = &uz_actor_pt1_update_status.expected;
+	js_ch_observable[JSO_pd_idc] = &hw->idc;
+	js_ch_observable[JSO_pd_index_flags] = &pd->index_flags;
+	js_ch_observable[JSO_pd_stop] = &pd->stop;
+	js_ch_observable[JSO_pd_glitches] = &pd->glitches;
+	js_ch_observable[JSO_pd_offset_id_state] = &hw->offset_id_state;
+	js_ch_observable[JSO_pd_offset_id_progress] = &hw->offset_id_progress;
+	js_ch_observable[JSO_pd_calibrated] = &hw->calibrated;
+	js_ch_observable[JSO_pd_home_state] = &pd->home_state;
+	// Default channels: JSO_pd_sample .. JSO_nn_update_expected in contract order on channels 1..40.
+	_Static_assert((JSO_nn_update_expected - JSO_pd_sample + 1) == JS_CHANNELS, "pendulum channel layout needs JS_CHANNELS 40");
+	for (int j = 0; j < JS_CHANNELS; j++) {
+		js_ch_selected[j] = js_ch_observable[JSO_pd_sample + j];
+	}
+}
+#endif
+
 int JavaScope_initialize(DS_Data* data)
 {
 	int Status = 0;
@@ -69,38 +137,25 @@ int JavaScope_initialize(DS_Data* data)
 	// With the JavaScope, signals can be displayed simultaneously
 	// Changing between the observable signals is possible at runtime in the JavaScope.
 	// the addresses in Global_Data do not change during runtime, this can be done in the init
-	js_ch_observable[JSO_Speed_rpm]				= &data->av.mechanicalRotorSpeed;
-	js_ch_observable[JSO_el_Speed_rpm]			= &data->av.electricalRotorSpeed;
-	js_ch_observable[JSO_ia] 					= &data->av.I_U;
-	js_ch_observable[JSO_ib] 					= &data->av.I_V;
-	js_ch_observable[JSO_ic] 					= &data->av.I_W;
-	js_ch_observable[JSO_ua] 					= &data->av.U_U;
-	js_ch_observable[JSO_ub] 					= &data->av.U_V;
-	js_ch_observable[JSO_uc] 					= &data->av.U_W;
-	js_ch_observable[JSO_iq] 					= &data->av.I_q;
-	js_ch_observable[JSO_id] 					= &data->av.I_d;
-	js_ch_observable[JSO_Theta_el] 				= &data->av.theta_elec;
-	js_ch_observable[JSO_theta_mech] 			= &data->av.theta_mech;
-	js_ch_observable[JSO_ud]					= &data->av.U_d;
-	js_ch_observable[JSO_uq]					= &data->av.U_q;
 	js_ch_observable[JSO_ISR_ExecTime_us] 		= &ISR_execution_time_us;
 	js_ch_observable[JSO_lifecheck]   			= &lifecheck;
 	js_ch_observable[JSO_ISR_Period_us]			= &ISR_period_us;
+/* Project Wizard BEGIN: javascope_observable_pointers */
+/* Project Wizard END: javascope_observable_pointers */
+#if UZ_PENDULUM == 1U
+	JavaScope_initialize_pendulum();
+#endif
 
 	// Store slow / not-time-critical signals into the SlowData-Array.
 	// Will be transferred one after another
 	// The array may grow arbitrarily long, the refresh rate of the individual values decreases.
 	// Only float is allowed!
-	js_slowDataArray[JSSD_FLOAT_u_d] 			        = &(data->av.U_d);
-	js_slowDataArray[JSSD_FLOAT_u_q] 			        = &(data->av.U_q);
-	js_slowDataArray[JSSD_FLOAT_i_d] 			        = &(data->av.I_d);
-	js_slowDataArray[JSSD_FLOAT_i_q] 			        = &(data->av.I_q);
-	js_slowDataArray[JSSD_FLOAT_speed] 		         	= &(data->av.mechanicalRotorSpeed);
-	js_slowDataArray[JSSD_FLOAT_torque] 		        = &(data->av.mechanicalTorqueObserved);
 	js_slowDataArray[JSSD_FLOAT_SecondsSinceSystemStart]= &System_UpTime_seconds;
 	js_slowDataArray[JSSD_FLOAT_ISR_ExecTime_us] 		= &ISR_execution_time_us;
 	js_slowDataArray[JSSD_FLOAT_ISR_Period_us] 			= &ISR_period_us;
 	js_slowDataArray[JSSD_FLOAT_Milliseconds]			= &System_UpTime_ms;
+/* Project Wizard BEGIN: javascope_slowdata_pointers */
+/* Project Wizard END: javascope_slowdata_pointers */
 
 	return Status;
 }
@@ -138,7 +193,8 @@ void JavaScope_update(DS_Data* data){
 	}
 	javascope_data->slowDataID 		= js_cnt_slowData;
 	javascope_data->slowDataContent = *js_slowDataArray[js_cnt_slowData];
-	javascope_data->status 			= js_status_BareToRTOS;
+	// The platform state goes into bits 31:30 of the status word (ultrazohm_cli: status()['state']['platform_state']).
+	javascope_data->status = uz_javascope_set_platform_state(js_status_BareToRTOS, ultrazohm_state_machine_get_state());
 
 	// flush data cache of shared memory region to make sure shared memory is updated
 	Xil_DCacheFlushRange(MEM_SHARED_START_OCM_BANK_3_JAVASCOPE, JAVASCOPE_DATA_SIZE);

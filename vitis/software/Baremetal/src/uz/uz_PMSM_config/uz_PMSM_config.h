@@ -35,6 +35,15 @@ typedef struct uz_PMSM_flux_fitting_parameter_config_t{
     }uz_PMSM_flux_fitting_parameter_config_t;
 
 /**
+ * @brief Asserts the physical machine-model parameters (R_ph_Ohm, Ld_Henry, Lq_Henry,
+ * Psi_PM_Vs, polePairs, J_kg_m_squared, I_max_Ampere). Used by the PMSM software model.
+ * On this branch uz_PMSM_t has only these parameters, so uz_PMSM_config_assert checks the same.
+ *
+ * @param config uz_PMSM_t config struct
+ */
+void uz_PMSM_config_assert_model(uz_PMSM_t config);
+
+/**
  * @brief Asserts all input values
  *
  * @param config uz_PMSM_t config struct

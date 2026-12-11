@@ -1,0 +1,4 @@
+# GPU JAX for the training workstation (e.g. RTX A6000). Needs an NVIDIA driver >= 525 (CUDA 12).
+# The development PC has driver 470 / CUDA 11.4 -> JAX falls back to CPU there (code is device agnostic).
+#   uv pip install --python .venv/bin/python -r applications/pendulum/requirements.txt -r applications/pendulum/requirements-gpu.txt
+jax[cuda12]==0.12.1

@@ -21,6 +21,7 @@ extern "C" {
 // ========== Include Files =========================================================================
 #include "lwip/sockets.h"
 #include "defines.h"
+#include "APU_RPU_shared.h"						// JS_CHANNELS for NetworkSendStruct
 
 #include "xparameters.h"								//SW: Include for the implemented IP-Blocks from the PL
 #include "xstatus.h"
@@ -39,6 +40,13 @@ extern "C" {
 #define THREAD_PRIO_MAIN                    THREAD_PRIO_DEFAULT
 #define THREAD_PRIO_NETWORK_BRINGUP         THREAD_PRIO_DEFAULT
 #define THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER THREAD_PRIO_DEFAULT
+// The JavaScope stream task does not block while a client is connected and it has little to send: it
+// loops and yields. A yield only lets tasks of the same priority run, so a task below it gets the CPU
+// just in the moments in which the send buffer of the stream is full. The block transfer and the lwIP
+// thread that handles its packets therefore run at the priority of the stream and take turns with it.
+// Measured before this: 0.33 MB/s with a JavaScope client connected, 4.25 MB/s without one.
+#define THREAD_PRIO_BLOCK_TRANSFER          THREAD_PRIO_JAVASCOPE_STREAM
+#define THREAD_PRIO_LWIP_WITH_BLOCK_TRANSFER THREAD_PRIO_JAVASCOPE_STREAM
 #define THREAD_PRIO_JAVASCOPE_STREAM         3U
 #define THREAD_PRIO_XEMACIF_INPUT           3U
 
@@ -55,7 +63,8 @@ extern "C" {
 // IP address, netmask, and gateway are configured in main.c.
 
 // ========== JavaScope-Queue =========================================================================
-#define JS_QUEUE_SIZE_ELEMENTS  	1000000
+// 50 s at 10 kHz; with 40 channels one element is 172 bytes (86 MB of the 200 MB FreeRTOS heap).
+#define JS_QUEUE_SIZE_ELEMENTS  	500000
 #define JS_QUEUE_RECEIVE_TICKS2WAIT 0U  // Non-blocking: the JavaScope stream task polls queue depth before dequeuing, so a timeout is not needed
 #define JS_CONTROL_QUEUE_SIZE_ELEMENTS 256U
 
@@ -73,31 +82,12 @@ extern "C" {
 
 // ========== Structures =========================================================================
 
-typedef struct		// One JavaScope TCP frame: status plus batched slow-data and 20 sampled channels.
+typedef struct		// One JavaScope TCP frame: status, batched slow data, JS_CHANNELS sampled channels, slow-data IDs.
 {
 	uint32_t status;
 	float slowDataContent[NETWORK_SEND_FIELD_SIZE];
-	float val_01[NETWORK_SEND_FIELD_SIZE];
-    float val_02[NETWORK_SEND_FIELD_SIZE];
-    float val_03[NETWORK_SEND_FIELD_SIZE];
-    float val_04[NETWORK_SEND_FIELD_SIZE];
-    float val_05[NETWORK_SEND_FIELD_SIZE];
-    float val_06[NETWORK_SEND_FIELD_SIZE];
-    float val_07[NETWORK_SEND_FIELD_SIZE];
-    float val_08[NETWORK_SEND_FIELD_SIZE];
-    float val_09[NETWORK_SEND_FIELD_SIZE];
-    float val_10[NETWORK_SEND_FIELD_SIZE];
-    float val_11[NETWORK_SEND_FIELD_SIZE];
-    float val_12[NETWORK_SEND_FIELD_SIZE];
-    float val_13[NETWORK_SEND_FIELD_SIZE];
-    float val_14[NETWORK_SEND_FIELD_SIZE];
-    float val_15[NETWORK_SEND_FIELD_SIZE];
-    float val_16[NETWORK_SEND_FIELD_SIZE];
-    float val_17[NETWORK_SEND_FIELD_SIZE];
-    float val_18[NETWORK_SEND_FIELD_SIZE];
-    float val_19[NETWORK_SEND_FIELD_SIZE];
-    float val_20[NETWORK_SEND_FIELD_SIZE];
-    float slowDataID[NETWORK_SEND_FIELD_SIZE];
+	float val[JS_CHANNELS][NETWORK_SEND_FIELD_SIZE]; // channel-major: CH1 samples, CH2 samples, ...
+	float slowDataID[NETWORK_SEND_FIELD_SIZE];
 } NetworkSendStruct;
 
 
@@ -105,6 +95,7 @@ typedef struct		// One JavaScope TCP frame: status plus batched slow-data and 20
 int main_thread();
 void print_javascope_app_header(ip_addr_t *ip);
 void javascope_socket_manager_thread(void *p);
+void block_transfer_thread(void *p);
 void lwip_init();
 
 

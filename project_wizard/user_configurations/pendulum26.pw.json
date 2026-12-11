@@ -1,0 +1,153 @@
+{
+  "schema_version": 2,
+  "platform": {
+    "id": "ultrazohm",
+    "revision": "Rev06",
+    "cpld": {
+      "rev04_cpld_type": "la4128v"
+    }
+  },
+  "toolchain": {
+    "vivado_executable": "/tools/Xilinx/Vivado/2022.2/bin/vivado",
+    "vitis_executable": "/tools/Xilinx/Vitis/2022.2/bin/vitis"
+  },
+  "hardware": {
+    "vivado_project_file": "vivado/project/ultrazohm.xpr",
+    "block_design_name": "zusys",
+    "tcl_workflow_local": "true",
+    "tcl_workflow_remote": "false",
+    "validate_block_design": "true",
+    "save_block_design": "true",
+    "open_vivado_gui": "false",
+    "disable_bd_synth_checkpoints": "false",
+    "generate_bitstream": "true",
+    "export_xsa_after_build": "true",
+    "pwm_2l_instances": "1",
+    "pwm_2l_idle_error_behavior": "tristate_with_duty_cycle",
+    "pwm_2l_idle_error_duty_hb1": "0.5f",
+    "pwm_2l_idle_error_duty_hb2": "0.5f",
+    "pwm_2l_idle_error_duty_hb3": "0.5f",
+    "pwm_3l_instances": "0",
+    "pwm_enable_source": "uz_system/Enable_Gate",
+    "interrupt_isr_source": "1U",
+    "interrupt_isr_trigger_on_adc_data_ready": "1U",
+    "interrupt_adc_to_isr_ratio": "1U",
+    "adc_trigger_delay_us": "0.01f",
+    "pwm_frequency": "10.0e3f",
+    "pwm_deadtime_us": "1.0f",
+    "pwm_min_pulse_width_us": "0.5f"
+  },
+  "slots": {
+    "A1": {
+      "card": "analog_ltc2311_16",
+      "options": {},
+      "cpld": "none"
+    },
+    "A2": {
+      "card": "no_adapter_board",
+      "options": {},
+      "cpld": "none"
+    },
+    "A3": {
+      "card": "no_adapter_board",
+      "options": {},
+      "cpld": "none"
+    },
+    "D1": {
+      "card": "uz_d_inverter_adapter",
+      "options": {
+        "gates_source": "uz_pwm/Gate_Signals_2L_0",
+        "pwm_enable_source": "uz_system/Enable_Inverter"
+      },
+      "cpld": "uz_d_3ph_inverter"
+    },
+    "D2": {
+      "card": "empty",
+      "options": {},
+      "cpld": "none"
+    },
+    "D3": {
+      "card": "empty",
+      "options": {},
+      "cpld": "none"
+    },
+    "D4": {
+      "card": "uz_d_incremental_encoder",
+      "options": {
+        "adapter_revision": "rev04",
+        "channel_1": "incremental_encoder",
+        "channel_2": "incremental_encoder",
+        "channel_3": "incremental_encoder",
+        "period_end_source": "uz_system/trigger_conversions"
+      },
+      "cpld": "rx30"
+    },
+    "D5": {
+      "card": "empty",
+      "options": {},
+      "cpld": "none"
+    }
+  },
+  "cpld_programmer": {},
+  "axi": {
+    "d_upstream_smartconnect": "uz_system/smartconnect_0",
+    "d_clock_pin": "uz_system/peripheral_clk",
+    "d_resetn_pin": "uz_system/peripheral_aresetn",
+    "d_address_space": "/zynq_ultra_ps_e_0/Data",
+    "a_upstream_smartconnect": "uz_system/smartconnect_0",
+    "a_clock_pin": "uz_system/peripheral_clk",
+    "a_resetn_pin": "uz_system/peripheral_aresetn",
+    "a_address_space": "/zynq_ultra_ps_e_0/Data",
+    "analog_axi2tcm_trigger_source": "uz_analog_adapter/A1_RAW_Valid",
+    "analog_axi2tcm_trigger_target": "uz_system/Trigger_AXI2TCM",
+    "analog_conversion_trigger_sources": "uz_system/trigger_conversions",
+    "analog_conversion_trigger_target": "uz_analog_adapter/TRIGGER_CNV",
+    "local_smartconnect_vlnv": "xilinx.com:ip:smartconnect",
+    "local_smartconnect_name": "axi_smartconnect"
+  },
+  "software": {
+    "source_dir": "vitis/software/Baremetal/src",
+    "modes": {
+      "A1": "follow_hardware",
+      "A2": "follow_hardware",
+      "A3": "follow_hardware",
+      "D1": "follow_hardware",
+      "D2": "follow_hardware",
+      "D3": "follow_hardware",
+      "D4": "follow_hardware",
+      "D5": "follow_hardware"
+    },
+    "presets": {
+      "A1": "default",
+      "A2": "default",
+      "A3": "default",
+      "D1": "default",
+      "D2": "default",
+      "D3": "default",
+      "D4": "default",
+      "D5": "default"
+    },
+    "visualization_routes": {},
+    "driver_config": {
+      "d4_incremental_encoder_1": {
+        "mode": "custom",
+        "line_number_per_turn_mech": "256U",
+        "drive_pole_pair": "1U",
+        "OmegaPerOverSample_in_rpm": "500.0f"
+      },
+      "d4_incremental_encoder_2": {
+        "mode": "custom",
+        "line_number_per_turn_mech": "500U",
+        "drive_pole_pair": "1U",
+        "OmegaPerOverSample_in_rpm": "500.0f"
+      },
+      "d4_incremental_encoder_3": {
+        "mode": "custom",
+        "line_number_per_turn_mech": "5000U",
+        "drive_pole_pair": "1U",
+        "OmegaPerOverSample_in_rpm": "50.0f"
+      }
+    },
+    "extra": {}
+  }
+}

@@ -1,0 +1,67 @@
+<!--
+  Pendulum on a cart (Festo EGC-70 toothed-belt axis, Heidrive HMD06, Rosner bench).
+  Nominal values from applications/pendulum/pendulum_params.json; pendulum.sim randomises
+  masses, friction, armature and kt per episode (domain randomisation) via model fields.
+
+  Coordinates: x right, z up. Joint "cart" = cart position x [m]; joint "pole" = theta [rad],
+  theta = 0 upright, theta = pi hanging (rotation about +y maps (0,0,l) to (l sin theta, 0, l cos theta)).
+  Actuator "drive" applies the belt force F [N] on the cart; the environment converts iq -> F
+  (F = kt * iq * 2 / d) including the current-loop lag.
+-->
+<mujoco model="pendulum_cart">
+  <compiler angle="radian" autolimits="true"/>
+  <!-- iterations/ls_iterations 20: 8 is not enough for the friction constraints in the stick regime (C MuJoCo
+       and MJX then differ by mm, test_plant_equivalence); 20 equals 100 to 1e-7 and keeps MJX fast. -->
+  <option timestep="0.001" integrator="implicitfast" gravity="0 0 -9.81" iterations="20" ls_iterations="20">
+    <flag contact="disable"/>
+  </option>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <headlight ambient="0.4 0.4 0.4" diffuse="0.6 0.6 0.6"/>
+  </visual>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.2 0.3 0.4" rgb2="0.15 0.2 0.25" width="300" height="300"/>
+    <material name="grid" texture="grid" texrepeat="8 8" reflectance="0.1"/>
+    <material name="rail" rgba="0.75 0.75 0.78 1"/>
+    <material name="cart" rgba="0.15 0.45 0.8 1"/>
+    <material name="pole" rgba="0.9 0.55 0.1 1"/>
+    <material name="stop" rgba="0.8 0.1 0.1 1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 -1 2" dir="0 0.5 -1"/>
+    <geom name="floor" type="plane" size="1.5 1.5 0.01" pos="0 0 -0.6" material="grid"/>
+    <!-- EGC-70 profile, 0.85 m stroke; red marks at the soft limits +-0.35 m and the hard stops +-0.425 m -->
+    <geom name="rail" type="box" size="0.5 0.035 0.02" pos="0 0.05 -0.03" material="rail"/>
+    <geom name="soft_l" type="box" size="0.002 0.036 0.021" pos="-0.35 0.05 -0.03" material="stop"/>
+    <geom name="soft_r" type="box" size="0.002 0.036 0.021" pos="0.35 0.05 -0.03" material="stop"/>
+    <geom name="stop_l" type="box" size="0.01 0.04 0.03" pos="-0.465 0.05 -0.03" material="stop"/>
+    <geom name="stop_r" type="box" size="0.01 0.04 0.03" pos="0.465 0.05 -0.03" material="stop"/>
+    <site name="center" type="box" size="0.002 0.04 0.025" pos="0 0.05 -0.03" rgba="0 1 0 1"/>
+
+    <body name="cart" pos="0 0 0">
+      <!-- damping = viscous belt/guide friction, frictionloss = Coulomb, armature = reflected drive mass -->
+      <joint name="cart" type="slide" axis="1 0 0" range="-0.425 0.425" limited="true"
+             damping="10.0" frictionloss="4.0" armature="0.096"/>
+      <geom name="cart" type="box" size="0.05 0.04 0.02" material="cart" mass="0.414"/>
+      <body name="pole" pos="0 -0.05 0">
+        <joint name="pole" type="hinge" axis="0 1 0" damping="0.0086" frictionloss="0.002"/>
+        <!-- m = 95.83 g, COM 195.8 mm from pivot, J_pivot = 5.1e-3 kg m^2 -> J_com = J_pivot - m c^2 -->
+        <inertial pos="0 0 0.1958" mass="0.09583" diaginertia="0.001427 0.001427 0.00001"/>
+        <geom name="pole" type="capsule" fromto="0 0 0 0 0 0.4" size="0.008" material="pole" mass="0"/>
+        <site name="tip" pos="0 0 0.4" size="0.012" rgba="1 1 1 1"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor name="drive" joint="cart" gear="1" ctrllimited="true" ctrlrange="-60 60"/>
+  </actuator>
+
+  <keyframe>
+    <key name="hanging" qpos="0 3.14159265358979"/>
+    <key name="upright" qpos="0 0"/>
+  </keyframe>
+</mujoco>

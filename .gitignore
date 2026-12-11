@@ -48,3 +48,26 @@ ultrazohm_dataviewer/build/native/
 
 # Shared build output locks
 /.uz-build-locks/
+
+#ignore python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Vivado/Vitis scratch data and build output of the unit tests and Python packages.
+/.Xil/
+/vitis/software/Baremetal/build/
+/ultrazohm_dataviewer/build/
+
+# Logs
+*.log
+
+# Songs of the music player: audio sources, their manifest and the generated PCM data.
+/applications/pt1/music/audio/
+/applications/pendulum/music/audio/
+/audio/
+/applications/pt1/music/songs.json
+/vitis/software/Baremetal/src/uz/uz_music_player/uz_music_song_data*
+
+# Pendulum training runs, checkpoints and MuJoCo/JAX caches.
+/applications/pendulum/runs/

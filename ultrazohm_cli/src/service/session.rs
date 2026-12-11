@@ -507,10 +507,7 @@ impl Session {
                 );
                 Some(profile.observable(name, *channel)?)
             }
-            Operation::Button { number } => {
-                ensure!((1..=8).contains(number), "button must be 1..8");
-                Some((profile.command(&format!("My_Button_{number}"))?, 0.0))
-            }
+            Operation::Button { number } => Some((profile.user_button(*number)?, 0.0)),
             Operation::Stop => Some((profile.command("Stop")?, 0.0)),
             Operation::EnableSystem => Some((profile.command("Enable_System")?, 0.0)),
             Operation::EnableControl => Some((profile.command("Enable_Control")?, 0.0)),

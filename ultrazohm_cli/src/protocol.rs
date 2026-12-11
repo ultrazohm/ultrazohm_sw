@@ -1,10 +1,13 @@
 //! The unchanged JavaScope little-endian wire adapter. No TCP packet assumptions.
 use anyhow::{Result, ensure};
 
-/// Streaming channels in the firmware's shared-memory struct; not negotiable on the wire.
-pub const CHANNELS: usize = 20;
+/// Upper bound for JS_CHANNELS (vitis/software/shared/APU_RPU_shared.h). The count itself is
+/// not negotiated on the wire; it comes from the channel mapping generated from the firmware
+/// headers, and selection command IDs 201..200+channels must stay clear of other commands.
+pub const MAX_CHANNELS: usize = 64;
 
-/// JavaScope user buttons 1..8 are reported in status bits 4..11.
+/// JavaScope user buttons 1..8 are reported in status bits 4..11. Firmware may define
+/// more buttons (My_Button_9 and up); those have no feedback bit in the status word.
 pub fn user_buttons(status: u32) -> [bool; 8] {
     std::array::from_fn(|index| status & (1 << (index + 4)) != 0)
 }
@@ -32,7 +35,7 @@ pub fn decode_frame(
     slow_count: u32,
 ) -> Result<Frame> {
     ensure!(
-        channels == CHANNELS && (1..=4096).contains(&samples),
+        (1..=MAX_CHANNELS).contains(&channels) && (1..=4096).contains(&samples),
         "unsupported frame geometry"
     );
     ensure!(
@@ -103,5 +106,19 @@ mod tests {
         assert!(decode_frame(&b[..b.len() - 1], 20, 2, 17).is_err());
         b[4 + 43 * 4..].copy_from_slice(&f32::NAN.to_le_bytes());
         assert!(decode_frame(&b, 20, 2, 17).is_err());
+    }
+    #[test]
+    fn forty_channel_frame_geometry() {
+        let mut b = 0u32.to_le_bytes().to_vec();
+        for x in 0..(40 + 2) * 15 {
+            let v = if x >= 41 * 15 { 1.0 } else { x as f32 };
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(b.len(), 2524);
+        let f = decode_frame(&b, 40, 15, 17).unwrap();
+        assert_eq!(f.channels.len(), 40);
+        assert_eq!(f.channels[39][14], (40 * 15 + 14) as f32);
+        assert!(decode_frame(&b, 20, 15, 17).is_err());
+        assert!(decode_frame(&b, 65, 15, 17).is_err());
     }
 }

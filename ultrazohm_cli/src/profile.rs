@@ -205,6 +205,42 @@ impl ChannelMapping {
     }
 }
 
+pub(crate) const SEND_FIELD_COMMAND: &str = "Set_Send_Field_";
+pub(crate) const USER_BUTTON_COMMAND: &str = "My_Button_";
+/// IDs of the standard 20 send fields, the only variable IDs older versions accepted.
+const CLASSIC_SEND_FIELD_IDS: std::ops::RangeInclusive<u32> = 4..=23;
+/// Channel n is selected with command ID 200 + n (JS_SELECT_CHANNEL_FIRST_ID is 201).
+const SELECT_CHANNEL_BASE_ID: u32 = 200;
+
+/// Slot number of a `<prefix>N` command, for canonical decimal N >= 1 only.
+fn numbered_slot(name: &str, prefix: &str) -> Option<u32> {
+    let slot: u32 = name.strip_prefix(prefix)?.parse().ok()?;
+    (slot >= 1 && name.len() == prefix.len() + slot.to_string().len()).then_some(slot)
+}
+
+fn numbered_slots(
+    commands: &BTreeMap<String, u32>,
+    prefix: &str,
+) -> std::collections::BTreeSet<u32> {
+    commands
+        .keys()
+        .filter_map(|name| numbered_slot(name, prefix))
+        .collect()
+}
+
+/// How many send fields or user buttons the firmware command enum defines: its
+/// `<prefix>1..=<prefix>N` entries. Slots are addressed by number, so a gap in
+/// the numbering is an error rather than a shorter list.
+pub(crate) fn numbered_commands(commands: &BTreeMap<String, u32>, prefix: &str) -> Result<usize> {
+    let slots = numbered_slots(commands, prefix);
+    if let Some(missing) = (1..=slots.len() as u32).find(|slot| !slots.contains(slot)) {
+        anyhow::bail!(
+            "{prefix}N commands must be numbered consecutively from 1; {prefix}{missing} is missing"
+        );
+    }
+    Ok(slots.len())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SlowSignalType {
@@ -268,16 +304,25 @@ impl JavascopeMetadata {
         variables: &BTreeMap<String, u32>,
         slow_signals: &BTreeMap<String, u32>,
     ) -> Result<()> {
+        // The command enum defines how many send fields and buttons exist
+        // (20 and 8 in the standard firmware); receive fields are always 20.
+        let send_fields = numbered_commands(commands, SEND_FIELD_COMMAND)?;
+        let buttons = numbered_commands(commands, USER_BUTTON_COMMAND)?;
         ensure!(
-            self.send_fields.len() == 20
+            self.send_fields.len() == send_fields
                 && self.receive_fields.len() == 20
-                && self.buttons.len() == 8,
-            "javascope requires 20 send/receive fields and 8 buttons"
+                && self.buttons.len() == buttons,
+            "javascope requires {send_fields} send fields and {buttons} buttons (one per \
+             {SEND_FIELD_COMMAND}N/{USER_BUTTON_COMMAND}N command) and 20 receive fields; \
+             found {}, {} and {}",
+            self.send_fields.len(),
+            self.buttons.len(),
+            self.receive_fields.len()
         );
         for (i, field) in self.send_fields.iter().enumerate() {
             ensure!(
                 field.slot == i as u32 + 1
-                    && field.command == format!("Set_Send_Field_{}", field.slot),
+                    && field.command == format!("{SEND_FIELD_COMMAND}{}", field.slot),
                 "invalid javascope send-field slot/command"
             );
             ensure!(
@@ -290,7 +335,7 @@ impl JavascopeMetadata {
         for (i, button) in self.buttons.iter().enumerate() {
             ensure!(
                 button.slot == i as u32 + 1
-                    && button.command == format!("My_Button_{}", button.slot)
+                    && button.command == format!("{USER_BUTTON_COMMAND}{}", button.slot)
                     && commands.contains_key(&button.command),
                 "invalid javascope button slot/command"
             );
@@ -408,8 +453,9 @@ impl Profile {
         self.javascope
             .validate(&self.commands, &self.variables, &self.slow_signals)?;
         ensure!(
-            self.api_version == 1 && self.channels == crate::protocol::CHANNELS,
-            "requires v1 profile and 20-channel firmware"
+            self.api_version == 1 && (1..=crate::protocol::MAX_CHANNELS).contains(&self.channels),
+            "requires v1 profile and 1..{} firmware channels",
+            crate::protocol::MAX_CHANNELS
         );
         ensure!(
             (1..=4096).contains(&self.samples_per_packet),
@@ -429,9 +475,33 @@ impl Profile {
             ids == (0..ids.len() as u32).collect::<Vec<_>>(),
             "slow IDs must be contiguous from zero"
         );
+        // Writable variables are send fields: the classic IDs 4..23, plus any
+        // further Set_Send_Field_N command this firmware defines.
+        let send_field_ids: std::collections::BTreeSet<u32> = self
+            .commands
+            .iter()
+            .filter(|(name, _)| numbered_slot(name, SEND_FIELD_COMMAND).is_some())
+            .map(|(_, &id)| id)
+            .collect();
         ensure!(
-            self.variables.values().all(|id| (4..=23).contains(id)),
-            "variable IDs must be send fields 4..23"
+            self.variables
+                .values()
+                .all(|id| CLASSIC_SEND_FIELD_IDS.contains(id) || send_field_ids.contains(id)),
+            "variable IDs must be send fields: 4..23 or the ID of a {SEND_FIELD_COMMAND}N command"
+        );
+        // IDs from JS_SELECT_CHANNEL_FIRST_ID (201) on select observables; firmware
+        // commands, including appended send fields and buttons, must stay below.
+        let aliasing: Vec<_> = self
+            .commands
+            .iter()
+            .filter(|(_, id)| **id > SELECT_CHANNEL_BASE_ID)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        ensure!(
+            aliasing.is_empty(),
+            "command IDs must stay below JS_SELECT_CHANNEL_FIRST_ID ({}); offending: {}",
+            SELECT_CHANNEL_BASE_ID + 1,
+            aliasing.join(", ")
         );
         ensure!(
             self.observables.values().all(|&id| id < 16777216),
@@ -497,16 +567,28 @@ impl Profile {
     }
     pub fn observable(&self, name: &str, channel: u32) -> Result<(u32, f32)> {
         ensure!(
-            (1..=crate::protocol::CHANNELS as u32).contains(&channel),
+            (1..=self.channels as u32).contains(&channel),
             "channel must be 1..{}",
-            crate::protocol::CHANNELS
+            self.channels
         );
         let id = self
             .observables
             .get(name)
             .or_else(|| self.observables.get(&format!("JSO_{name}")))
             .with_context(|| format!("unknown observable: {name}"))?;
-        Ok((200 + channel, *id as f32))
+        Ok((SELECT_CHANNEL_BASE_ID + channel, *id as f32))
+    }
+    /// Command ID of user button `number` (1-based). The mapping's My_Button_N
+    /// commands define which buttons exist (1..8 in the standard firmware).
+    pub fn user_button(&self, number: u32) -> Result<u32> {
+        let Some(last) = numbered_slots(&self.commands, USER_BUTTON_COMMAND)
+            .last()
+            .copied()
+        else {
+            anyhow::bail!("this firmware mapping defines no user buttons");
+        };
+        ensure!((1..=last).contains(&number), "button must be 1..{last}");
+        self.command(&format!("{USER_BUTTON_COMMAND}{number}"))
     }
 }
 
@@ -565,6 +647,92 @@ mod tests {
         let (updated, removed) = settings.remap(&mapping).unwrap();
         assert_eq!(updated.initial_channels, [(1, name)].into());
         assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn numbered_commands_count_slots_from_one_and_reject_gaps() {
+        let commands = |names: &[&str]| -> BTreeMap<String, u32> {
+            names
+                .iter()
+                .enumerate()
+                .map(|(id, name)| (name.to_string(), id as u32))
+                .collect()
+        };
+        let none = commands(&["Stop", "Set_Send_Field_1"]);
+        assert_eq!(numbered_commands(&none, USER_BUTTON_COMMAND).unwrap(), 0);
+        // Only canonical slot numbers name a button; order in the enum is irrelevant.
+        let three = commands(&[
+            "My_Button_2",
+            "My_Button_1",
+            "My_Button_3",
+            "My_Button_",
+            "My_Button_0",
+            "My_Button_01",
+            "My_Button_+4",
+            "My_Button_x",
+        ]);
+        assert_eq!(numbered_commands(&three, USER_BUTTON_COMMAND).unwrap(), 3);
+        let gap = commands(&["My_Button_1", "My_Button_3"]);
+        let error = numbered_commands(&gap, USER_BUTTON_COMMAND).unwrap_err();
+        assert!(error.to_string().contains("My_Button_2 is missing"));
+    }
+
+    #[test]
+    fn send_fields_and_buttons_follow_the_command_enum() {
+        // Standard headers; the live checkout may carry an extended firmware layout.
+        let repo =
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/standard_repo");
+        let mut mapping = ChannelMapping::load_repository(None, Some(repo)).unwrap();
+        let mut settings = ProfileSettings::for_mapping(None, &mapping).unwrap();
+        settings.initial_channels.clear();
+        let rejected = |mapping: &ChannelMapping, expected: &str| {
+            let error = Profile::from_mapping(settings.clone(), mapping.clone()).unwrap_err();
+            assert!(
+                format!("{error:#}").contains(expected),
+                "{error:#} lacks {expected:?}"
+            );
+        };
+        let profile = Profile::from_mapping(settings.clone(), mapping.clone()).unwrap();
+        assert_eq!(profile.user_button(8).unwrap(), 31);
+        assert!(profile.user_button(9).is_err());
+        // A command appended after Error_Reset must be described by the metadata.
+        mapping.commands.insert("My_Button_9".into(), 33);
+        rejected(&mapping, "javascope requires 20 send fields and 9 buttons");
+        mapping.javascope.buttons.push(UserButton {
+            slot: 9,
+            command: "My_Button_9".into(),
+            label: None,
+        });
+        let profile = Profile::from_mapping(settings.clone(), mapping.clone()).unwrap();
+        assert_eq!(profile.user_button(9).unwrap(), 33);
+        assert_eq!(
+            profile.user_button(10).unwrap_err().to_string(),
+            "button must be 1..9"
+        );
+        // Variables must be send fields: an appended Set_Send_Field_N qualifies.
+        let mut send_field = mapping.javascope.send_fields[0].clone();
+        send_field.slot = 21;
+        send_field.command = "Set_Send_Field_21".into();
+        send_field.label = "field_21".into();
+        mapping.javascope.send_fields.push(send_field);
+        mapping.variables.insert("field_21".into(), 34);
+        rejected(&mapping, "found 21, 9 and 20");
+        mapping.commands.insert("Set_Send_Field_21".into(), 34);
+        let profile = Profile::from_mapping(settings.clone(), mapping.clone()).unwrap();
+        assert_eq!(profile.variable("field_21").unwrap(), 34);
+        mapping.variables.insert("not_a_field".into(), 35);
+        rejected(&mapping, "variable IDs must be send fields");
+        mapping.variables.remove("not_a_field");
+        // No command may reach the channel-selection IDs (JS_SELECT_CHANNEL_FIRST_ID).
+        mapping.commands.insert("Set_Send_Field_21".into(), 201);
+        mapping.variables.insert("field_21".into(), 201);
+        rejected(
+            &mapping,
+            "command IDs must stay below JS_SELECT_CHANNEL_FIRST_ID (201)",
+        );
+        mapping.commands.insert("Set_Send_Field_21".into(), 200);
+        mapping.variables.insert("field_21".into(), 200);
+        Profile::from_mapping(settings, mapping).unwrap();
     }
 
     fn state_mapping() -> PlatformStateMapping {

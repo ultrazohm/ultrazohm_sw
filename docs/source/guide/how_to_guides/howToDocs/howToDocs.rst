@@ -10,7 +10,7 @@ These text files use `reStructuredText <https://rest-sphinx-memo.readthedocs.io/
 Sphinx takes the different RST files and builds them into the docs pages.
 The documentation is hosted on a web server, and the build and deployment are handled by the :ref:`build pipeline <ci>`.
 
-.. note:: The online version on docs.ultrazohm.com is always the documentation of the **main** branch.
+.. note:: The online version on ultrazohm.org is always the documentation of the **main** branch.
            If you build the documentation locally, you build the documentation of the specific branch that you have checked out!
            Building the documentation locally is useful for writing the documentation and getting a preview of the changes.
 

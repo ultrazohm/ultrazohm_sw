@@ -1,7 +1,7 @@
 Documentation of the UltraZohm
 ==============================
 
-.. image:: https://docs.ultrazohm.com/_images/front_lowres.png
+.. image:: guide/front_lowres.png
   :width: 500
   :align: center
 
@@ -53,7 +53,7 @@ We welcome researchers from all around the world with an interest in the control
 
 **Documentation**
 
-Comprehensive and ever-growing documentation for the UltraZohm on `docs.ultrazohm.com <https://docs.ultrazohm.com/>`_.
+Comprehensive and ever-growing documentation for the UltraZohm on `ultrazohm.org <https://ultrazohm.org/>`_.
 
 **Repositories**
 
@@ -123,7 +123,7 @@ Literature using the UltraZohm
 #. `Real-Time Implementation of Long-Horizon Direct Model Predictive Control on an Embedded System <https://ieeexplore.ieee.org/document/9640575>`_ 
 #. `Real-Time Inference of Neural Networks on FPGAs for Motor Control Applications <https://ieeexplore.ieee.org/document/9388185>`_
 #. `Modeling of an Interleaved DC-DC Boost Converter for a Direct Model Predictive Control Strategy <https://ieeexplore.ieee.org/document/9907331>`_
-#. `Nonlinear Current Control of Reluctance Synchronous Machines With Analytical Flux Linkage Prototype Functions <https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9896947>`_
+#. `Nonlinear Current Control of Reluctance Synchronous Machines With Analytical Flux Linkage Prototype Functions <https://ieeexplore.ieee.org/document/9896947>`_
 #. `FPGA-Implementation Friendly Long-Horizon Finite Control Set Model Predictive Control for High-Power Electronic Systems <https://ieeexplore.ieee.org/document/9479138>`_
 #. `Implementation of a Long-Horizon Model Predictive Control Algorithm on an Embedded System <https://ieeexplore.ieee.org/document/9570583>`_
 #. `Design Guidelines of Rapid Control Prototyping Systems for Power Electronics and Electrical Drives <https://ieeexplore.ieee.org/document/9680975>`_
@@ -168,5 +168,4 @@ Indices and Tables
 ==================
 
 * :ref:`genindex`
-* :ref:`modindex`
 * :ref:`search`

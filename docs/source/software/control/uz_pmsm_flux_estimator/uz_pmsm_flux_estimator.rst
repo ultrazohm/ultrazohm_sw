@@ -3,21 +3,140 @@
 PMSM active-flux estimator
 ==========================
 
-This native module estimates electrical rotor angle and signed electrical speed from time-aligned stator voltage and current in the stationary alpha-beta frame.
-It is intended for usage at medium and high speed on a surface PMSM or linear interior PMSM.
-Use the actual applied voltage when available. The caller supplies the voltage and accounts for sampling or actuation delay.
-Gamma is ignored on both inputs and is always zero in the reported flux.
+The active-flux estimator calculates the electrical rotor angle and signed electrical speed of a permanent magnet
+synchronous machine (PMSM) from stator voltage and current. It needs no rotor position signal.
+You can run it alongside encoder-based field-oriented control (FOC) to compare the estimates with the measured rotor motion.
 
-Filter and angle
-----------------
+The estimator is designed for medium and high speeds on surface-mounted PMSMs and interior PMSMs with a linear magnetic model.
+At low speed the voltage induced by rotor motion becomes small, so voltage offsets and errors in the stator resistance
+have a greater influence on the estimated angle. Use a separate position source for startup and reversal through standstill.
 
-The active-flux vector is :math:`\psi_a=\psi_s-L_q i`. Its d-axis component :math:`\Psi_\mathrm{PM}+(L_d-L_q)i_d` must be positive for the angle to identify the rotor d-axis.
-A negative component introduces a half-turn ambiguity. Neither PM flux nor pole-pair count is an estimator parameter.
-In rotor coordinates the stator linkage is :math:`(\Psi_\mathrm{PM}+L_d i_d, L_q i_q)`.
-Subtracting :math:`L_q i` cancels the q component. For a surface machine the remaining magnitude is the PM linkage;
-for a salient linear machine it varies with d-axis current. The voltage model supplies stator flux from
-:math:`u-R_s i`, so only phase resistance and q-axis inductance are required. Saturation and cross-coupling can invalidate
-this linear-machine interpretation. The active-flux derivation follows [#active]_ and [#ipmsm]_.
+How the estimator works
+-----------------------
+
+The *active flux* is a magnetic flux vector that points along the rotor d-axis under the conditions described below.
+Each instance keeps its own filter history and a :ref:`position-to-speed phase-locked loop (PLL) <pos_to_speed_pll>`.
+
+#. **Estimate the flux.** A filtered voltage model processes the stationary alpha and beta components independently.
+   Subtracting the current contribution associated with the q-axis inductance gives the filtered active-flux vector.
+#. **Track the rotation.** Once the flux magnitude reaches the configured minimum, the PLL tracks the vector's
+   direction and estimates signed electrical speed.
+#. **Correct the angle.** The filter shifts the direction of the flux vector. The estimator uses the PLL speed
+   to correct this shift in either direction of rotation. The reported angle comes from the current flux sample.
+#. **Check plausibility.** The estimator monitors flux magnitude, speed and the difference between the raw
+   flux angle and the PLL prediction. All three checks must pass for the configured acquisition time.
+
+.. mermaid::
+
+   flowchart TD
+      U["Time-aligned voltage and current"] --> F["Filtered voltage model on alpha and beta"]
+      F --> A["Subtract Lq times current"]
+      A --> M["Flux magnitude and raw angle"]
+      M --> P["PLL on raw angle"]
+      P --> C["Signed phase correction using electrical speed"]
+      M --> C
+      M --> V["Flux, speed and phase checks with consecutive-sample dwell"]
+      P --> V
+
+Configuration and use
+---------------------
+
+**Before building**, set ``UZ_PMSM_FLUX_ESTIMATOR_MAX_INSTANCES`` in ``uz_global_configuration.h`` and reserve one
+``UZ_POS_TO_SPEED_PLL_MAX_INSTANCES`` slot per estimator in addition to other PLL users. Both defaults are zero.
+
+**At startup**, call ``uz_pmsm_flux_estimator_init`` once per instance. The only machine parameters are the stator phase resistance
+and q-axis inductance. Set ``sampling_time_seconds`` to the interval between calls.
+
+**At each sample**, pass the applied stator voltage in volts and the measured stator current in amperes to
+``uz_pmsm_flux_estimator_step``. Both inputs use ``uz_3ph_alphabeta_t`` and must represent the same instant in
+the same stationary frame. If you use the voltage command, account for voltage limiting and the delay between
+command and application at the motor.
+
+In ``uz_3ph_alphabeta_t``, ``gamma`` is the zero-sequence component, equal to the average of the three phase values.
+The estimator uses only ``alpha`` and ``beta`` from both inputs and always returns zero for ``flux_alphabeta_Vs.gamma``.
+
+.. code-block:: c
+
+   // Once during initialization, here for a 10 kHz sampling rate
+   uz_pmsm_flux_estimator_config_t config = {
+       .R_ph_Ohm = 0.2715f, .Lq_Henry = 240e-6f,
+       .sampling_time_seconds = 100e-6f, .cutoff_frequency_Hz = 5.0f,
+       .pll_kp = 628.3185f, .pll_ki = 98696.044f,
+       .minimum_omega_el_rad_per_sec = 62.832f, .minimum_flux_magnitude_Vs = 0.010f,
+       .maximum_pll_phase_error_rad = 0.087266f, .acquisition_time_seconds = 0.020f
+   };
+   uz_pmsm_flux_estimator_t* estimator = uz_pmsm_flux_estimator_init(config);
+
+   // Once per sampling interval in the control ISR
+   uz_pmsm_flux_estimator_output_t sample = uz_pmsm_flux_estimator_step(estimator, voltage_V, current_A);
+
+Read ``sample.theta_el_rad`` for the rotor angle in electrical radians and ``sample.omega_el_rad_per_sec``
+for signed electrical speed in rad/s. To investigate a loss of tracking, inspect the flux vector and magnitude,
+the raw flux angle and the PLL phase error returned with the same sample.
+
+.. warning::
+
+   ``sample.is_valid`` indicates that the internal plausibility checks have passed. A voltage offset, incorrect
+   motor parameters or a timing error can still bias the angle. Speed can also lag during acquisition.
+   Verify angle and speed against an independent rotor reference before using the estimates for feedback.
+
+**After a missed or stale sample**, call ``uz_pmsm_flux_estimator_reset(estimator)`` before passing the next
+fresh voltage and current pair. Reset clears the filter, PLL and acquisition history and keeps the configuration.
+The estimator cannot detect a dropout from finite zeros or repeated values alone.
+
+Acquisition and recovery
+------------------------
+
+The first call after initialization or reset primes the filter and returns zero diagnostics with ``is_valid`` false.
+When the flux first reaches the threshold, the PLL starts at the raw flux angle with zero speed.
+Validity begins on the Nth consecutive sample that meets all three conditions below.
+
+* Flux magnitude is at least ``minimum_flux_magnitude_Vs``.
+* Absolute electrical speed is at least ``minimum_omega_el_rad_per_sec`` and below the Nyquist limit :math:`\pi/T_s`.
+* Absolute PLL phase error is at most ``maximum_pll_phase_error_rad``.
+
+N is the ceiling of the float32 ratio of ``acquisition_time_seconds`` to ``sampling_time_seconds``.
+At 10 kHz, the example's 20 ms acquisition time requires 200 consecutive qualifying samples.
+With zero acquisition time, the first qualifying sample suffices.
+Any failed check clears validity immediately and restarts the count.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Condition
+     - Output and recovery
+   * - Flux below the minimum
+     - The flux vector and magnitude remain available. Other diagnostics are zero.
+       The PLL restarts at the raw angle and zero speed when flux recovers.
+   * - Speed below the minimum
+     - The PLL keeps tracking. The reported angle equals the raw flux angle.
+   * - Excessive phase error
+     - The PLL keeps tracking and the estimator continues to report diagnostics.
+   * - Speed at or above Nyquist, or a nonfinite PLL result
+     - The estimator keeps the flux and filter history, zeros the angle, speed and phase diagnostics,
+       and restarts the PLL on the next sample with sufficient flux.
+   * - Nonfinite alpha or beta input, or filter overflow
+     - The estimator resets and returns zero diagnostics. The next finite sample initializes the filter.
+
+The speed check applies to the PLL output. A physical speed above Nyquist can alias into the accepted range.
+
+Active-flux model and implementation
+------------------------------------
+
+In rotor coordinates, the stator flux linkage vector is :math:`\psi_s=(\Psi_\mathrm{PM}+L_d i_d, L_q i_q)`.
+Subtracting :math:`L_q i = (L_q i_d, L_q i_q)` gives the active-flux vector [#active]_ [#ipmsm]_.
+The term :math:`L_q i_q` cancels the q-axis component, while :math:`L_q i_d` is subtracted from the d-axis component.
+
+.. math::
+
+   \psi_a = \psi_s - L_q i, \qquad
+   \psi_{a,d} = \Psi_\mathrm{PM} + (L_d-L_q)i_d, \qquad \psi_{a,q}=0.
+
+For a surface machine with equal d- and q-axis inductances, the active flux equals the permanent magnet linkage.
+For an interior machine it varies with d-axis current. **The d-axis component must stay positive.**
+A negative value reverses the vector and introduces a half-turn error. Saturation and cross-coupling can invalidate
+the linear model.
 
 .. tikz:: Flux vectors in rotor coordinates for positive active flux and positive q-axis current.
    :align: center
@@ -28,18 +147,7 @@ this linear-machine interpretation. The active-flux derivation follows [#active]
    \draw[->,thick] (2.1,0) -- (3.4,1.8) node[midway,right] {$L_q i$};
    \draw[->,thick] (0,0) -- (3.4,1.8) node[midway,above] {$\psi_s$};
 
-.. mermaid::
-
-   flowchart TD
-      U["Timely aligned voltage and current"] --> F["Filtered voltage model on alpha and beta"]
-      F --> A["Subtract Lq times current"]
-      A --> M["Flux magnitude and raw angle"]
-      M --> P["PLL on raw angle"]
-      P --> C["Signed phase correction using electrical speed"]
-      M --> C
-      M --> V["Flux, speed and phase checks with consecutive-sample dwell"]
-      P --> V
-
+The voltage model uses :math:`u-R_s i` to track changes in stator flux. A first-order filter limits drift from voltage offsets.
 For cutoff :math:`\omega_c=2\pi f_c`, the continuous state on each stationary axis satisfies
 
 .. math::
@@ -55,159 +163,80 @@ Applying the Tustin discretization with sample interval :math:`T_s` gives
    x_k &= a x_{k-1}+b(v_k+v_{k-1}), \qquad \psi_{f,k}=x_k-L_q i_k.
 
 The first sample sets :math:`x=L_q i` and saves the effective voltage. Integration starts on the second sample.
-The raw angle is the direction of filtered flux. At or above the minimum speed the estimator subtracts the signed phase lead
-:math:`\operatorname{sgn}(\omega)\operatorname{atan2}(\omega_c,|\omega|)`. Both reported angles are in :math:`[0,2\pi)`.
-At constant speed the continuous filter attenuates flux by :math:`|\omega|/\sqrt{\omega^2+\omega_c^2}`.
-Voltage offset and parameter mismatch can bias an estimate that passes the internal checks.
-The stable realization avoids storing an unbounded pure integral. In the continuous model, a constant stationary
-voltage bias produces a steady flux bias :math:`\Delta u/\omega_c`. At extremely small normalized cutoff
-:math:`\omega_c T_s`, the discrete pole approaches one. Quantizing the coefficients and rounding each float32
-state update can substantially change the effective DC gain. Passing configuration validation establishes numerical
-admissibility; verify the required accuracy at the intended cutoff and sample interval.
-Filtered voltage integration and parameter sensitivity are discussed
-in [#integrator]_ and [#parameters]_. Choose the cutoff by balancing this bias against attenuation and phase sensitivity
-at the lowest intended speed. Set the flux threshold above the expected disturbance floor.
+The direction of the filtered flux gives ``theta_raw_el_rad``. At or above the minimum absolute speed the estimator
+subtracts the signed phase lead :math:`\operatorname{sgn}(\omega)\operatorname{atan2}(\omega_c,|\omega|)`.
+Both angles are in :math:`[0,2\pi)`.
 
-Acquisition and recovery
-------------------------
+The PLL uses one pole pair because its input angle is already electrical. The phase error is the raw angle minus
+the PLL prediction **before** the step, wrapped to :math:`[-\pi,\pi)`. The reported speed is the integral speed
+at the beginning of that step. For constant electrical acceleration :math:`\alpha`, the approximate speed bias of the
+locked PLL alone is :math:`-\alpha(K_p/K_i-T_s/2)`. In the complete estimator the filter phase also varies during acceleration.
 
-The owned PLL processes the raw angle with one pole pair. Phase error is raw angle minus the prediction **before** the step,
-wrapped to :math:`[-\pi,\pi)`. Speed is the integral speed exported by that step. It precedes the internal speed update.
-For constant electrical acceleration :math:`\alpha`, the standalone locked PLL has approximate discrete speed bias
-:math:`-\alpha(K_p/K_i-T_s/2)` relative to the instantaneous input speed. The complete estimator also tracks the
-filtered-flux angle, whose phase varies during acceleration.
+Choosing the cutoff and PLL gains
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* The first sample returns zero diagnostics and invalid. Nonfinite alpha/beta input or filter overflow also returns zero and invalid. The next finite sample primes the filter.
-* When flux is below threshold, the estimator retains flux and magnitude and clears other diagnostics and dwell. The next flux-qualified sample seeds the PLL at the raw angle and zero speed.
-* Below the speed threshold, the PLL continues tracking, the corrected angle equals the raw angle and dwell clears.
-* At or above electrical Nyquist, or on a nonfinite PLL result, the estimator retains flux, magnitude and filter history. It resets the PLL, clears dwell and zeros all angle, speed and phase diagnostics. The next flux-qualified sample reseeds the PLL.
-* Excess phase error clears dwell while the PLL continues tracking and reporting finite diagnostics.
+A higher cutoff reduces the effect of a constant voltage offset but increases attenuation and phase lead at low speed.
+In the continuous model, a stationary voltage offset produces a steady flux bias :math:`\Delta u/\omega_c`,
+and the magnitude at constant speed scales by :math:`|\omega|/\sqrt{\omega^2+\omega_c^2}`.
+Choose the cutoff for the lowest intended speed and set the flux threshold above the expected disturbance floor
+[#integrator]_ [#parameters]_.
 
-Validity starts on the Nth consecutive sample meeting all flux, speed and phase thresholds.
-N is the ceiling of the float32 dwell-time/sample-time ratio. Zero dwell declares validity on the first plausible sample.
-The counter saturates and any failed check invalidates immediately. Call reset after a known gap or stale sample.
-Finite zeros cannot identify a dropout. Validity does not establish suitability for feedback or guarantee physical rotor speed below Nyquist.
+Check the full speed range at the intended sample interval. With few samples per electrical period, the discrete
+filter leaves a current-dependent error in the flux estimate. At very small :math:`\omega_c T_s`, the filter pole
+approaches one and float32 rounding can substantially change the DC gain.
 
-.. warning::
-
-   Internal validity indicates plausible flux, speed and PLL phase error over the configured dwell.
-   Verifying rotor-angle and speed accuracy requires independent truth. In a 15 electrical Hz host test,
-   configuring the resistance 40% above its actual value produced a valid mean angle error of +40.61 degrees.
-
-Configuration and use
----------------------
-
-Set ``UZ_PMSM_FLUX_ESTIMATOR_MAX_INSTANCES`` for the intended number of estimators in ``uz_global_configuration.h``
-and reserve one ``UZ_POS_TO_SPEED_PLL_MAX_INSTANCES`` slot per estimator in addition to other PLL users. Both production defaults are zero.
-Set the sample interval to the application's actual value. This example uses a 20 kHz call rate.
 For an initial small-signal PLL design, choose :math:`K_p=2\zeta\omega_n` and :math:`K_i=\omega_n^2`.
-The example uses a natural frequency of 50 Hz (:math:`\omega_n=2\pi\,50\;\mathrm{rad/s}`) and critical damping
-(:math:`\zeta=1`). Check the resulting discrete gains at the actual sample interval.
+The example uses a natural frequency of 50 Hz (:math:`\omega_n=2\pi\,50\;\mathrm{rad/s}`) and critical damping (:math:`\zeta=1`).
+The discrete PLL requires :math:`K_p>K_iT_s` and :math:`4-2K_pT_s+K_iT_s^2>0`.
+Initialization uses conservative float32 bounds and can reject gains close to either stability limit.
+It also checks that the filter coefficients, acquisition count and intermediate PLL calculations are representable.
 
-.. code-block:: c
-
-   uz_pmsm_flux_estimator_config_t config = {
-       .R_ph_Ohm = 0.2715f, .Lq_Henry = 240e-6f,
-       .sampling_time_seconds = 50e-6f, .cutoff_frequency_Hz = 5.0f,
-       .pll_kp = 628.3185f, .pll_ki = 98696.044f,
-       .minimum_omega_el_rad_per_sec = 62.832f, .minimum_flux_magnitude_Vs = 0.010f,
-       .maximum_pll_phase_error_rad = 0.087266f, .acquisition_time_seconds = 0.020f
-   };
-   uz_pmsm_flux_estimator_t* estimator = uz_pmsm_flux_estimator_init(config);
-
-   // Once per sample, with aligned alpha-beta signals:
-   uz_pmsm_flux_estimator_output_t sample = uz_pmsm_flux_estimator_step(estimator, voltage_V, current_A);
-
-Initialization asserts on invalid or unrepresentable configurations before allocating.
-The PLL Jury stability check uses outward-rounded binary32 bounds for both strict inequalities. With
-:math:`B=K_i T_s`, it requires :math:`K_p>B_{hi}` and an upper bound on
-:math:`K_pT_s+(K_p-B_{lo})T_s` strictly below four. A configuration on or too close to
-a stability boundary, or with a proof product outside the normal finite range, is rejected.
-The estimator separately bounds the generated float32 products and sums with a discriminator magnitude of at most two.
-The last accepted exported speed is below Nyquist. One hidden integral increment can already have occurred,
-and another occurs before an out-of-band speed is rejected. The bounds cover both updates, the angle prediction and its wrap.
-Invalid configuration, exhausted allocation pools and null handles invoke the standard UZ assertion handler.
-The estimator assumes that a failed assertion stops execution. Continuing after an assertion, for example
-by releasing the BSP assertion wait in a debugger, is outside the module contract.
-
-Numerical fault handling assumes nontrapping float32 arithmetic. An overflowing operation must be able to
-produce a nonfinite result so that the estimator can detect it and apply the documented recovery policy. Build the estimator and PLL with finite-math-only and fast-math optimizations disabled.
-Electrical Nyquist supervision applies to the exported speed and cannot detect an aliased physical rotor speed.
-
-Numerical operating envelope
-----------------------------
-
-In host tests with ideal SPMSM and linear IPMSM inputs at ±50 and ±300 electrical Hz, sampled at 10 and 20 kHz,
-the largest steady peak angle error was 0.01355 degrees and the largest mean magnitude discrepancy from the
-continuous filtered prediction was 0.334%. These are numerical results for the example gains and cutoff.
-At 4 kHz and ±600 Hz the magnitude discrepancy reached 8.46%. The continuous voltage derivative and the
-frequency response of the discrete current-cancellation path differ at coarse sampling, leaving a current-dependent residual.
-
-An internally valid result can precede accurate speed during acquisition. In ideal ±50 Hz tests the largest such
-speed error was 12.98 rad/s. An independent rotor reference is required to assess accuracy under disturbances.
-
-In a one-hour, 20 kHz host test with a 100 mV stationary voltage offset, the stable float32 realization differed from
-the binary64 filtered reference by 0.129 µVs vector RMS over the final second. A float32 pure integrator followed
-by a high-pass filter differed by 471.9 µVs. Both figures measure numerical error on the same sampled inputs.
-The continuous-model flux bias from the offset itself is 3.183 mVs at the 5 Hz cutoff.
-
-In the Vitis 2022.2 Cortex-R5 reference workspace, enabling one estimator and one PLL slot added 5376 bytes
-to linked text and 160 bytes to BSS. This includes the additional math-library code pulled into that firmware.
-The estimator and native PLL objects contribute zero text, data and BSS with their allocation counts set to zero.
-
-On one isolated UltraZohm running the standard 10 kHz PWM-triggered ISR, 6691 valid +50 Hz synthetic samples
-gave a median estimator timing interval of 4.90 µs and a 99th percentile of 5.12 µs, including timer overhead.
-The equivalent empty interval had a 1.47 µs median. Over 7500 calls including acquisition, adding one estimator
-increased the mean instrumented ISR duration from 24.68 to 28.07 µs. These observations apply to this firmware
-and stimulus; the largest measured time is not a worst-case execution-time bound.
+Invalid configurations, exhausted instance pools and null handles invoke the standard UZ assertion handler.
+The estimator assumes that a failed assertion stops execution. Fault recovery requires nontrapping float32 arithmetic
+that preserves nonfinite results. Build the estimator and PLL with fast-math and finite-math-only optimizations disabled.
 
 Physical validation on a surface PMSM
 -------------------------------------
 
-A passive observer ran at 10 kHz on a four-pole-pair Beckhoff AM8142 surface PMSM coupled to an AM8141 load machine.
-It used measured stator currents and the final limited voltage command supplied to PWM.
-This application averaged the stationary-frame voltage commands from samples :math:`k-2` and :math:`k-1`
-to approximate the voltage associated with current sample :math:`k` on this deskbench.
-The estimator used 0.20 Ω phase resistance, 0.66 mH q-axis inductance, a 5 Hz filter and a critically damped PLL with a 50 Hz natural frequency.
-The acquisition settings were 62.832 electrical rad/s, 0.010 Vs minimum flux, 5 electrical degrees maximum phase error and 20 ms dwell.
+The estimator ran alongside encoder-based FOC at 10 kHz on a four-pole-pair Beckhoff AM8142 surface PMSM
+coupled to an AM8141 load machine. It used measured currents and the limited voltage command, aligned with the
+current samples. The encoder supplied the feedback for control.
 
-With the load machine commanded to zero current, validity was intermittent near the configured 150 rpm threshold.
-It remained asserted throughout the 5.2 s settled windows at both +160 and −160 rpm.
-During unloaded reversals between +750 and −750 rpm, validity cleared before zero speed and returned 181–186 ms after crossing zero.
-This interval includes acceleration through the configured minimum-speed region and subsequent acquisition dynamics.
-It therefore cannot be used as a standalone PLL settling time.
+The test used a phase resistance of 0.20 Ω, a q-axis inductance of 0.66 mH, a 5 Hz filter cutoff and a critically
+damped PLL with a 50 Hz natural frequency. The minimum speed was 62.832 electrical rad/s (150 rpm on this machine),
+the minimum flux was 0.010 Vs and the maximum phase error was 5 electrical degrees. Acquisition required 20 ms.
+
+**Low speed and reversal.** With the load machine commanded to zero current, validity was intermittent near 150 rpm
+and continuous throughout the 5.2 s settled windows at both +160 and −160 rpm. During unloaded reversals between
++750 and −750 rpm, validity cleared before standstill and returned 181–186 ms after crossing zero.
+This includes the time to accelerate through the minimum-speed region and reacquire tracking.
 
 .. figure:: unloaded_reversal.svg
    :align: center
    :alt: Encoder and observer speeds reverse together. Validity clears around standstill while electrical-angle error grows.
 
-   One unloaded +750 to −750 rpm reversal at 10 kHz. Zero time marks the command change.
-   The dotted line marks the first encoder-speed zero crossing. Angle error uses the original same-ISR programmable-logic (PL) encoder angle.
-   That channel has a known wrapping defect at three exact encoder counts. This recording predates the separate FOC reference capture.
+   Unloaded reversal from +750 to −750 rpm. The command changes at zero time and the dotted line marks the
+   encoder-speed zero crossing. The angle trace compares the observer with the encoder angle from programmable logic (PL).
 
-Loaded tests covered both torque signs at ±200, ±400 and ±750 rpm, with 48 selected operating points and 56 recorded plateaus.
-Maximum absolute **mean** shaft torque was 2.040 Nm. The highest instantaneous measured magnitude was 2.069 Nm.
-Each error statistic uses the complete plateau, including settling samples.
-Against the electrical angle used by field-oriented control (FOC) in the same ISR, the worst plateau RMS and peak errors were
-7.325° and 8.853° electrical. Comparing observer sample :math:`k` with FOC sample :math:`k+2` gave 3.747° RMS and 5.238° peak.
-Under the documented SSI trigger-sampling model, the two-sample shift accounts for one transaction interval
-and one additional derived-register publication interval verified on this deskbench.
-The exact encoder sampling aperture was not independently measured. The shift applies only to the offline reference comparison.
+**Operation under load.** Tests covered both torque signs at ±200, ±400 and ±750 rpm.
+Across 56 plateaus at 48 operating points, the largest absolute mean shaft torque was 2.040 Nm.
+The worst plateau RMS electrical-angle error was 7.325° against the encoder angle available to FOC in the same
+control cycle and 3.747° after accounting for the reference delay offline. The corresponding peak errors were
+8.853° and 5.238°. With both PLLs set to 50 Hz natural frequency and critical damping, the RMS mechanical-speed difference
+from the time-aligned encoder reference ranged from 0.969 to 2.177 rpm across plateaus.
 
 .. figure:: loaded_angle_error.svg
    :align: center
-   :alt: Plateau electrical-angle RMS error against signed shaft torque at six signed speeds, with both encoder timing conventions.
+   :alt: RMS electrical-angle error versus mean shaft torque at six signed speeds, before and after reference alignment.
 
-   Loaded plateau RMS errors at 10 kHz with the configuration above. Each marker represents one complete 0.6–1.5 s plateau.
-   The horizontal coordinate is mean measured shaft torque. Both panels use the same physical records and axis scales.
-   Repeated measurements at the same operating point may overlap.
+   Each marker represents a complete 0.6–1.5 s plateau, including settling. Both panels show the same measurements.
+   The left panel uses the angle available to FOC during the control cycle. The right panel compensates for the
+   estimated delay of the reference encoder in this setup.
 
-Internal validity was asserted throughout every loaded plateau, including 3.3 ms of aligned angle error above 5°.
-Plateau RMS mechanical-speed disagreement was 0.969–2.177 rpm against an encoder PLL with the same 50 Hz natural frequency
-and critical damping as the observer PLL. It was 1.949–3.736 rpm against the commissioned encoder PLL with a 200 Hz natural frequency.
-Both comparisons used reference index :math:`k+2`.
-These observations characterize short load pulses on one surface PMSM. Rated torque, sustained load, elevated temperature
-and physical IPMSM performance remain outside the measured envelope.
+Validity stayed high throughout the loaded plateaus, even when the time-aligned angle error exceeded 5°.
+The phase threshold monitors how closely the PLL follows the flux angle. It does not bound the error relative to the rotor.
+The tests covered short load pulses on one surface PMSM. Sustained load, rated torque, elevated temperature
+and operation on an interior PMSM were outside the scope of the measurements.
 
 References
 ----------

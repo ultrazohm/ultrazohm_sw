@@ -4,7 +4,7 @@ PMSM active-flux estimator
 ==========================
 
 This native module estimates electrical rotor angle and signed electrical speed from time-aligned stator voltage and current in the stationary alpha-beta frame.
-It is intended for parallel comparison with an encoder at medium and high speed on a surface PMSM or linear interior PMSM.
+It is intended for usage at medium and high speed on a surface PMSM or linear interior PMSM.
 Use the actual applied voltage when available. The caller supplies the voltage and accounts for sampling or actuation delay.
 Gamma is ignored on both inputs and is always zero in the reported flux.
 
@@ -31,7 +31,7 @@ this linear-machine interpretation. The active-flux derivation follows [#active]
 .. mermaid::
 
    flowchart TD
-      U["Aligned voltage and current"] --> F["Filtered voltage model on alpha and beta"]
+      U["Timely aligned voltage and current"] --> F["Filtered voltage model on alpha and beta"]
       F --> A["Subtract Lq times current"]
       A --> M["Flux magnitude and raw angle"]
       M --> P["PLL on raw angle"]

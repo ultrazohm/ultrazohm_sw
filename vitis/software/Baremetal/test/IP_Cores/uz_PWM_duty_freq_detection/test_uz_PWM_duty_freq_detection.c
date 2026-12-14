@@ -4,7 +4,6 @@
 #include "test_assert_with_exception.h"
 #include "uz_PWM_duty_freq_detection.h"
 #include "mock_uz_PWM_duty_freq_detection_hw.h"
-#include "uz_PWM_duty_freq_detection_hwAddresses.h"
 
 #define BASE_ADDRESS 0x0000000FU
 #define IP_FRQ 100000000U
@@ -66,6 +65,13 @@ void test_uz_PWM_duty_freq_detection_get_frequency_in_Hz(void) {
     TEST_ASSERT_EQUAL_FLOAT(expected_freq, output);
 }
 
+void test_uz_PWM_duty_freq_detection_get_frequency_in_Hz_asserts_without_signal(void) {
+    uz_PWM_duty_freq_detection_t *test_instance = successful_init(config);
+    uz_PWM_duty_freq_detection_hw_trigger_output_strobe_Expect(BASE_ADDRESS);
+    uz_PWM_duty_freq_detection_hw_get_PWM_period_ticks_ExpectAndReturn(BASE_ADDRESS, 0U);
+    TEST_ASSERT_FAIL_ASSERT(uz_PWM_duty_freq_detection_get_frequency_in_Hz(test_instance));
+}
+
 void test_uz_PWM_duty_freq_detection_get_duty_cycle_normalized_assert(void) {
     TEST_ASSERT_FAIL_ASSERT(uz_PWM_duty_freq_detection_get_duty_cycle_normalized(NULL));
 }
@@ -78,6 +84,13 @@ void test_uz_PWM_duty_freq_detection_get_duty_cycle_normalized(void) {
     uz_PWM_duty_freq_detection_hw_get_PWM_hightime_ticks_ExpectAndReturn(BASE_ADDRESS, 7430U);
     float output = uz_PWM_duty_freq_detection_get_duty_cycle_normalized(test_instance);
     TEST_ASSERT_EQUAL_FLOAT(expected_duty_cycle,output);
+}
+
+void test_uz_PWM_duty_freq_detection_get_duty_cycle_normalized_asserts_without_signal(void) {
+    uz_PWM_duty_freq_detection_t *test_instance = successful_init(config);
+    uz_PWM_duty_freq_detection_hw_trigger_output_strobe_Expect(BASE_ADDRESS);
+    uz_PWM_duty_freq_detection_hw_get_PWM_period_ticks_ExpectAndReturn(BASE_ADDRESS, 0U);
+    TEST_ASSERT_FAIL_ASSERT(uz_PWM_duty_freq_detection_get_duty_cycle_normalized(test_instance));
 }
 
 void test_uz_PWM_duty_freq_detection_get_duty_cycle_in_percent_assert(void) {

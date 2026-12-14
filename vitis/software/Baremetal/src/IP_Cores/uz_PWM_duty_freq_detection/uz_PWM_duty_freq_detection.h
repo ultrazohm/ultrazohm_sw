@@ -13,8 +13,8 @@ typedef struct uz_PWM_duty_freq_detection_t uz_PWM_duty_freq_detection_t;
  * @brief Struct for linear interpolation parameters
  * using a function of the form y=ax+b
  *
- * @param a Gradient
- * @param b Offset
+ * @param a Gradient in degree Celsius per unit of normalized duty cycle
+ * @param b Offset in degree Celsius
  */
 typedef struct linear_interpolation_parameters_t{
     float a;
@@ -41,15 +41,19 @@ uz_PWM_duty_freq_detection_t* uz_PWM_duty_freq_detection_init(struct uz_PWM_duty
 
 /**
  * @brief Returns the detected frequency of the PWM signal.
- * 
+ *
+ * Asserts while no rising edge has been detected since reset, i.e. when no PWM signal is present.
+ *
  * @param self pointer to initialized instance
- * @return Frequency in Hz
+ * @return Frequency in Hz, at least 20 Hz
  */
 float uz_PWM_duty_freq_detection_get_frequency_in_Hz(uz_PWM_duty_freq_detection_t *self);
 
 /**
  * @brief Returns the normalized duty cycle of the PWM signal.
- * 
+ *
+ * Asserts while no rising edge has been detected since reset, i.e. when no PWM signal is present.
+ *
  * @param self pointer to initialized instance
  * @return Duty cycle normalized to the range 0.0 to 1.0
  */

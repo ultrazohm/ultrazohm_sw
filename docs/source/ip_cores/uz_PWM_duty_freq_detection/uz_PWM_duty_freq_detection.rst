@@ -37,7 +37,7 @@ Vivado
 First, the IP-core has to be added to the block design in Vivado:
 
 #. Open the already existing ``uz_user`` hierarchy in the block design.
-#. Inside this hierarchy, click on the plus (``+``) button to add a new IP-Core and select the ``uz_pwmdutyfreqdetect`` IP-Core.
+#. Inside this hierarchy, click on the plus (``+``) button to add a new IP-Core and select the ``uz_pwmdutyfreqdetection`` IP-Core.
 #. Connect the ``IPCORE_CLK``, ``AXI4_Lite_ACLK``, ``IPCORE_RESETN``, and ``AXI4_LITE_ARESETN`` ports as shown in the image below. The IP-Core is designed for 100 MHz.
 
    .. figure:: Vivado_1.png
@@ -76,9 +76,9 @@ Vitis
 #. In the ``main.h`` file include the header file of the IP-Core driver:
 
    .. code-block:: c
-    :caption: Code for ``main.h`` file
+      :caption: Code for ``main.h`` file
 
-    #include "IP_Cores/uz_PWM_duty_freq_detection/uz_PWM_duty_freq_detection.h"
+      #include "IP_Cores/uz_PWM_duty_freq_detection/uz_PWM_duty_freq_detection.h"
 
 #. In the ``main.c`` file, add the following code
 
@@ -86,7 +86,7 @@ Vitis
       :caption: Code for ``main.c`` file
 
        struct uz_PWM_duty_freq_detection_config_t config = {
-        .base_address = XPAR_UZ_USER_UZ_PWMDUTYFREQDETECT_0_BASEADDR,
+        .base_address = XPAR_UZ_USER_UZ_PWMDUTYFREQDETECTION_0_BASEADDR,
         .ip_clk_frequency_Hz = 100000000U,
        };
        struct linear_interpolation_parameters_t lin_inter_param= {
@@ -127,6 +127,15 @@ Vitis
    the percentage value is required. Calling both getters consecutively performs two separate
    hardware snapshots; derive the percentage from one normalized measurement when both values must
    represent the same PWM period.
+
+Limits
+------
+
+* The IP core runs at 100 MHz; one tick is 10 ns.
+* Each high phase and each low phase must last at most 25 ms (2 500 000 ticks). A longer phase wraps the counter and gives a phase that is too short, without an error flag. The lowest measurable frequency is 20 Hz at 50 % duty cycle and 40 Hz at any duty cycle. The LTC6992 can be configured below 40 Hz; use a faster setting.
+* The three values update together at every rising edge and hold the last measurement when the signal stops.
+* After reset, the period register is 0 until the first rising edge. ``uz_PWM_duty_freq_detection_get_frequency_in_Hz`` and ``uz_PWM_duty_freq_detection_get_duty_cycle_normalized`` then fail with ``uz_assert``, so a missing PWM signal stops the processor.
+* Between the first and the second rising edge after reset, the period is the time since reset and the high time is 0. The values are correct from the second rising edge on.
 
 Driver reference
 ----------------

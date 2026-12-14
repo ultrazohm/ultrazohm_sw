@@ -15,7 +15,7 @@ Changes from Rev03
 * The LED issue present in Rev03 has been fixed.
 * An EEPROM has been added.
 * The ``Power_Load_LEDs10mA.SchDoc`` circuit adds a permanent 10 mA minimum load
-  to the ``VIN`` rail. This makes ``RailnFAULT_1V8_DSLOT`` a valid supply-status
+  to the ``VIN`` rail. This makes ``VIN_FLT_1V8_DSLOT`` a valid supply-status
   signal; without the load, the monitoring circuit behaves similarly to an
   empty slot. See :ref:`VIN minimum load and rail-fault monitoring <dslot_vin_rail_fault>`
   for the load requirement and :ref:`A-slot and D-slot VIN supervision <carrier_board_rev05_s3c_dslot_vin>`

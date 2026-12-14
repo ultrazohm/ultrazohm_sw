@@ -29,20 +29,21 @@ VIN minimum load and rail-fault monitoring
 ------------------------------------------
 
 The high-side switch of each D-slot monitors the adapter card's ``VIN`` supply
-and provides the active-low ``RailnFAULT_1V8_DSLOT`` signal to the corresponding
+and provides the active-low ``VIN_FLT_1V8_DSLOT`` signal to the corresponding
 D-slot CPLD. For reliable rail monitoring, the adapter card must draw the
 required minimum current from ``VIN``.
 
 Many adapter cards do not use the ``VIN`` rail and therefore draw no current
 from it. From the perspective of the rail-monitoring circuit, such a card is
 indistinguishable from an empty D-slot. Consequently,
-``RailnFAULT_1V8_DSLOT`` cannot provide a valid indication of the card's supply
+``VIN_FLT_1V8_DSLOT`` cannot provide a valid indication of the card's supply
 condition unless the adapter card applies a defined minimum load to ``VIN``.
+The same switch behavior causes :ref:`carrier_known_issues_rev05a` on the A-slots.
 
 For example, the :ref:`Digital IncrEncoder Rev04 <dig_incEncoderRev04>`
 implements a permanent 10 mA LED load in the ``Power_Load_LEDs10mA.SchDoc``
 schematic block. This additional load makes the inserted card detectable by the
-rail-monitoring circuit and allows ``RailnFAULT_1V8_DSLOT`` to provide a valid,
+rail-monitoring circuit and allows ``VIN_FLT_1V8_DSLOT`` to provide a valid,
 reliably distinguishable status.
 
 The D-slot CPLD reports the resulting slot status to the S3C, which performs the

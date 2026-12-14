@@ -22,8 +22,8 @@ Source
 Functionality
 -------------
 
-* Connects 1-3 incremental encoder to the FPGA
-* Provides an isolated 5V supply for every channel
+* Connects one to three incremental encoders to the FPGA
+* Provides a separate isolated 5 V supply for every channel
 * Reads differential signals from encoder
 
 Connector Male D-Sub 9

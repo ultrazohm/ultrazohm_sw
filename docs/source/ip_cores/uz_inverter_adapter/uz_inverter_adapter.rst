@@ -8,7 +8,8 @@ This IP core provides a well defined and highly sophisticated interface for inve
 It provides many useful features:
 
    - 6 gate signal outputs
-   - 1 gate enable signal output
+   - 1 gate enable signal output. 
+     The output gate enable is only high, when **both** the ``software enable`` **and** the ``UZ-PWM-Enable`` are high.
    - 6 over current (OC) input signals
    - 6 fault (FAULT) input signals
    - 6  pwm input signals for measuring e.g. chip temperatures.
@@ -78,11 +79,27 @@ After those steps the block design looks like this:
    Block design after steps above
 
 
+PWM Enable
+----------
+
+Second, the PWM-Enable of the UZ has to be connected to the IP core.
+
+1. In the top hierarchy (``Diagram``) expand the ``uz_user`` and ``uz_inverter_adapter`` hierarchy with the (``+``) in the top left corner.
+2. Connect the ``PWM_UZ_Enable`` Port with the ``D1_OUT_29`` Port of the uz_system hierarchy. This is the PWM-Enable port of the UZ.
+
+.. _block_design_PWM_picture:
+
+.. figure:: img/blockdesign_PWM_enable.png
+   :width: 600
+   :align: center
+
+   Block design after steps above
+
 
 Vivado Interface
 ----------------
 
-Second, the interface between the IP cores and the physical pins has to be implemented:
+Third, the interface between the IP cores and the physical pins has to be implemented:
 
 1. Inside the top level block design ``right click -> Create Interface Pin...``
 2. Name the interface according to the digital slot where you plan to use the inverter adapter board (e.g. ``D1``)
@@ -115,7 +132,7 @@ Due to our interface using all 30 pins of one digital slot, make sure no other p
 
 Constraints
 -----------
-Third, the interface definition we connected in the step before uses specific names for the signals and pins. Those have to match the names of the respective constraint file of the respective digital slot. 
+Fourth, the interface definition we connected in the step before uses specific names for the signals and pins. Those have to match the names of the respective constraint file of the respective digital slot. 
 In the subfolder ``constraint_files`` inside the IP core sources (see :numref:`folder_structure_picture`) ready to use constraint files are prepared for this purpose:
 
 1. Open the respective constraint file (in our example the one for D1: ``Digital_D1_packed.xdc``)
@@ -289,7 +306,7 @@ way you can get the states of the status signals of the driver e.g. for assignin
 In order to enable the gates of the power electronics use the function ``uz_inverter_adapter_set_PWM_EN``. After power up, the gates are disabled by default.
 
 .. code-block:: c
-   :caption: Example usage of uz_inverter_adapter_PWM_EN function
+   :caption: Example usage of uz_inverter_adapter_set_PWM_EN function
 
     uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_d1, true);
 

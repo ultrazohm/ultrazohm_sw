@@ -6,7 +6,7 @@
       "name": "zusys",
       "rev_ctrl_bd_flag": "RevCtrlBdOff",
       "synth_flow_mode": "Hierarchical",
-      "tool_version": "2022.2.2",
+      "tool_version": "2022.2",
       "validated": "true"
     },
     "design_tree": {
@@ -45,6 +45,7 @@
             "PWM_and_SS_control_V_1": "",
             "PWM_and_SS_control_V_2": "",
             "PWM_and_SS_control_V_3": "",
+            "ila_0": "",
             "util_vector_logic_0": "",
             "uz_interlockDeadtime_0": "",
             "uz_interlockDeadtime_1": "",
@@ -85,7 +86,6 @@
         },
         "Interrupt": {
           "Concat_interrupts": "",
-          "adc_delay": "",
           "delay_trigger_0": "",
           "mux_axi_ip_1": "",
           "system_ila_0": "",
@@ -480,14 +480,14 @@
                 "left": "127",
                 "right": "0"
               },
-              "clk": {
-                "type": "clk",
-                "direction": "I"
-              },
-              "probe5": {
+              "TRIGGER_CNV": {
                 "direction": "I",
                 "left": "0",
                 "right": "0"
+              },
+              "clk": {
+                "type": "clk",
+                "direction": "I"
               },
               "s00_axi_aresetn": {
                 "type": "rst",
@@ -498,7 +498,7 @@
               "A1_ADC_LTC2311": {
                 "vlnv": "UltraZohm:user:ADC_LTC2311:3.0",
                 "xci_name": "zusys_A1_ADC_LTC2311_0",
-                "xci_path": "ip\\zusys_A1_ADC_LTC2311_0\\zusys_A1_ADC_LTC2311_0.xci",
+                "xci_path": "ip/zusys_A1_ADC_LTC2311_0/zusys_A1_ADC_LTC2311_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A1_adapter/A1_ADC_LTC2311",
                 "parameters": {
                   "DIFFERENTIAL": {
@@ -518,7 +518,7 @@
               "A1_inv_input": {
                 "vlnv": "xilinx.com:ip:xlconstant:1.1",
                 "xci_name": "zusys_A1_inv_input_0",
-                "xci_path": "ip\\zusys_A1_inv_input_0\\zusys_A1_inv_input_0.xci",
+                "xci_path": "ip/zusys_A1_inv_input_0/zusys_A1_inv_input_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A1_adapter/A1_inv_input",
                 "parameters": {
                   "CONST_VAL": {
@@ -532,7 +532,7 @@
               "A1_iobufds_inst": {
                 "vlnv": "xilinx.com:module_ref:iobufds_inst:1.0",
                 "xci_name": "zusys_A1_iobufds_inst_0",
-                "xci_path": "ip\\zusys_A1_iobufds_inst_0\\zusys_A1_iobufds_inst_0.xci",
+                "xci_path": "ip/zusys_A1_iobufds_inst_0/zusys_A1_iobufds_inst_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A1_adapter/A1_iobufds_inst",
                 "reference_info": {
                   "ref_type": "hdl",
@@ -608,7 +608,7 @@
                   "system_ila_0": {
                     "vlnv": "xilinx.com:ip:system_ila:1.1",
                     "xci_name": "zusys_system_ila_0_0",
-                    "xci_path": "ip\\zusys_system_ila_0_0\\zusys_system_ila_0_0.xci",
+                    "xci_path": "ip/zusys_system_ila_0_0/zusys_system_ila_0_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/system_ila_0",
                     "parameters": {
                       "C_DATA_DEPTH": {
@@ -625,7 +625,7 @@
                   "xlslice_2": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_2_0",
-                    "xci_path": "ip\\zusys_xlslice_2_0\\zusys_xlslice_2_0.xci",
+                    "xci_path": "ip/zusys_xlslice_2_0/zusys_xlslice_2_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_2",
                     "parameters": {
                       "DIN_FROM": {
@@ -642,7 +642,7 @@
                   "xlslice_3": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_3_0",
-                    "xci_path": "ip\\zusys_xlslice_3_0\\zusys_xlslice_3_0.xci",
+                    "xci_path": "ip/zusys_xlslice_3_0/zusys_xlslice_3_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_3",
                     "parameters": {
                       "DIN_FROM": {
@@ -662,7 +662,7 @@
                   "xlslice_4": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_4_0",
-                    "xci_path": "ip\\zusys_xlslice_4_0\\zusys_xlslice_4_0.xci",
+                    "xci_path": "ip/zusys_xlslice_4_0/zusys_xlslice_4_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_4",
                     "parameters": {
                       "DIN_FROM": {
@@ -682,7 +682,7 @@
                   "xlslice_5": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_5_0",
-                    "xci_path": "ip\\zusys_xlslice_5_0\\zusys_xlslice_5_0.xci",
+                    "xci_path": "ip/zusys_xlslice_5_0/zusys_xlslice_5_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_5",
                     "parameters": {
                       "DIN_FROM": {
@@ -702,7 +702,7 @@
                   "xlslice_6": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_6_0",
-                    "xci_path": "ip\\zusys_xlslice_6_0\\zusys_xlslice_6_0.xci",
+                    "xci_path": "ip/zusys_xlslice_6_0/zusys_xlslice_6_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_6",
                     "parameters": {
                       "DIN_FROM": {
@@ -722,7 +722,7 @@
                   "xlslice_7": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_7_0",
-                    "xci_path": "ip\\zusys_xlslice_7_0\\zusys_xlslice_7_0.xci",
+                    "xci_path": "ip/zusys_xlslice_7_0/zusys_xlslice_7_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_7",
                     "parameters": {
                       "DIN_FROM": {
@@ -739,7 +739,7 @@
                   "xlslice_8": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_8_0",
-                    "xci_path": "ip\\zusys_xlslice_8_0\\zusys_xlslice_8_0.xci",
+                    "xci_path": "ip/zusys_xlslice_8_0/zusys_xlslice_8_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_8",
                     "parameters": {
                       "DIN_FROM": {
@@ -759,7 +759,7 @@
                   "xlslice_9": {
                     "vlnv": "xilinx.com:ip:xlslice:1.0",
                     "xci_name": "zusys_xlslice_9_0",
-                    "xci_path": "ip\\zusys_xlslice_9_0\\zusys_xlslice_9_0.xci",
+                    "xci_path": "ip/zusys_xlslice_9_0/zusys_xlslice_9_0.xci",
                     "inst_hier_path": "uz_analog_adapter/A1_adapter/adc_debug/xlslice_9",
                     "parameters": {
                       "DIN_FROM": {
@@ -931,7 +931,7 @@
               },
               "Interrupt_muxed": {
                 "ports": [
-                  "probe5",
+                  "TRIGGER_CNV",
                   "A1_ADC_LTC2311/TRIGGER_CNV",
                   "adc_debug/probe5"
                 ]
@@ -1023,7 +1023,7 @@
               "A2_ADC_LTC2311": {
                 "vlnv": "UltraZohm:user:ADC_LTC2311:3.0",
                 "xci_name": "zusys_A2_ADC_LTC2311_0",
-                "xci_path": "ip\\zusys_A2_ADC_LTC2311_0\\zusys_A2_ADC_LTC2311_0.xci",
+                "xci_path": "ip/zusys_A2_ADC_LTC2311_0/zusys_A2_ADC_LTC2311_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A2_adapter/A2_ADC_LTC2311",
                 "parameters": {
                   "DIFFERENTIAL": {
@@ -1040,7 +1040,7 @@
               "A2_inv_input": {
                 "vlnv": "xilinx.com:ip:xlconstant:1.1",
                 "xci_name": "zusys_A2_inv_input_0",
-                "xci_path": "ip\\zusys_A2_inv_input_0\\zusys_A2_inv_input_0.xci",
+                "xci_path": "ip/zusys_A2_inv_input_0/zusys_A2_inv_input_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A2_adapter/A2_inv_input",
                 "parameters": {
                   "CONST_VAL": {
@@ -1054,7 +1054,7 @@
               "A2_iobufds_inst": {
                 "vlnv": "xilinx.com:module_ref:iobufds_inst:1.0",
                 "xci_name": "zusys_A2_iobufds_inst_0",
-                "xci_path": "ip\\zusys_A2_iobufds_inst_0\\zusys_A2_iobufds_inst_0.xci",
+                "xci_path": "ip/zusys_A2_iobufds_inst_0/zusys_A2_iobufds_inst_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A2_adapter/A2_iobufds_inst",
                 "reference_info": {
                   "ref_type": "hdl",
@@ -1208,7 +1208,7 @@
               "A3_ADC_LTC2311": {
                 "vlnv": "UltraZohm:user:ADC_LTC2311:3.0",
                 "xci_name": "zusys_A3_ADC_LTC2311_0",
-                "xci_path": "ip\\zusys_A3_ADC_LTC2311_0\\zusys_A3_ADC_LTC2311_0.xci",
+                "xci_path": "ip/zusys_A3_ADC_LTC2311_0/zusys_A3_ADC_LTC2311_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A3_adapter/A3_ADC_LTC2311",
                 "parameters": {
                   "DIFFERENTIAL": {
@@ -1225,7 +1225,7 @@
               "A3_inv_input": {
                 "vlnv": "xilinx.com:ip:xlconstant:1.1",
                 "xci_name": "zusys_A3_inv_input_0",
-                "xci_path": "ip\\zusys_A3_inv_input_0\\zusys_A3_inv_input_0.xci",
+                "xci_path": "ip/zusys_A3_inv_input_0/zusys_A3_inv_input_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A3_adapter/A3_inv_input",
                 "parameters": {
                   "CONST_VAL": {
@@ -1239,7 +1239,7 @@
               "iobufds_inst_2": {
                 "vlnv": "xilinx.com:module_ref:iobufds_inst:1.0",
                 "xci_name": "zusys_iobufds_inst_2_0",
-                "xci_path": "ip\\zusys_iobufds_inst_2_0\\zusys_iobufds_inst_2_0.xci",
+                "xci_path": "ip/zusys_iobufds_inst_2_0/zusys_iobufds_inst_2_0.xci",
                 "inst_hier_path": "uz_analog_adapter/A3_adapter/iobufds_inst_2",
                 "reference_info": {
                   "ref_type": "hdl",
@@ -1431,7 +1431,7 @@
           "Interrupt_muxed": {
             "ports": [
               "TRIGGER_CNV",
-              "A1_adapter/probe5",
+              "A1_adapter/TRIGGER_CNV",
               "A2_adapter/TRIGGER_CNV",
               "A3_adapter/TRIGGER_CNV"
             ]
@@ -1541,6 +1541,11 @@
             "left": "0",
             "right": "0"
           },
+          "Enable_Gate": {
+            "direction": "I",
+            "left": "0",
+            "right": "0"
+          },
           "Gate_Signals_2L": {
             "direction": "O",
             "left": "23",
@@ -1549,16 +1554,6 @@
           "Gate_Signals_3L": {
             "direction": "O",
             "left": "11",
-            "right": "0"
-          },
-          "VIO_D3": {
-            "direction": "O",
-            "left": "25",
-            "right": "0"
-          },
-          "Enable_Gate": {
-            "direction": "I",
-            "left": "0",
             "right": "0"
           },
           "Incr_Encoder_A": {
@@ -1586,11 +1581,18 @@
             "right": "0"
           },
           "PeriodEnd": {
-            "direction": "I"
+            "direction": "I",
+            "left": "0",
+            "right": "0"
           },
           "RESETN": {
             "type": "rst",
             "direction": "I"
+          },
+          "VIO_D3": {
+            "direction": "O",
+            "left": "25",
+            "right": "0"
           },
           "clk": {
             "type": "clk",
@@ -1642,6 +1644,11 @@
               }
             },
             "ports": {
+              "ADC_TriggerConversion": {
+                "direction": "I",
+                "left": "0",
+                "right": "0"
+              },
               "CLK": {
                 "type": "clk",
                 "direction": "I"
@@ -1716,6 +1723,11 @@
                   }
                 },
                 "ports": {
+                  "ADC_TriggerConversion": {
+                    "direction": "I",
+                    "left": "0",
+                    "right": "0"
+                  },
                   "CLK": {
                     "type": "clk",
                     "direction": "I"
@@ -1747,33 +1759,50 @@
                 },
                 "components": {
                   "PWM_and_SS_control_V_0": {
-                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.3",
+                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.4",
                     "xci_name": "zusys_PWM_and_SS_control_V_0_0",
-                    "xci_path": "ip\\zusys_PWM_and_SS_control_V_0_0\\zusys_PWM_and_SS_control_V_0_0.xci",
+                    "xci_path": "ip/zusys_PWM_and_SS_control_V_0_0/zusys_PWM_and_SS_control_V_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/PWM_and_SS_control_V_0"
                   },
                   "PWM_and_SS_control_V_1": {
-                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.3",
+                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.4",
                     "xci_name": "zusys_PWM_and_SS_control_V_1_0",
-                    "xci_path": "ip\\zusys_PWM_and_SS_control_V_1_0\\zusys_PWM_and_SS_control_V_1_0.xci",
+                    "xci_path": "ip/zusys_PWM_and_SS_control_V_1_0/zusys_PWM_and_SS_control_V_1_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/PWM_and_SS_control_V_1"
                   },
                   "PWM_and_SS_control_V_2": {
-                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.3",
+                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.4",
                     "xci_name": "zusys_PWM_and_SS_control_V_2_0",
-                    "xci_path": "ip\\zusys_PWM_and_SS_control_V_2_0\\zusys_PWM_and_SS_control_V_2_0.xci",
+                    "xci_path": "ip/zusys_PWM_and_SS_control_V_2_0/zusys_PWM_and_SS_control_V_2_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/PWM_and_SS_control_V_2"
                   },
                   "PWM_and_SS_control_V_3": {
-                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.3",
+                    "vlnv": "xilinx.com:ip:PWM_and_SS_control_V4_ip:4.4",
                     "xci_name": "zusys_PWM_and_SS_control_V_3_0",
-                    "xci_path": "ip\\zusys_PWM_and_SS_control_V_3_0\\zusys_PWM_and_SS_control_V_3_0.xci",
+                    "xci_path": "ip/zusys_PWM_and_SS_control_V_3_0/zusys_PWM_and_SS_control_V_3_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/PWM_and_SS_control_V_3"
+                  },
+                  "ila_0": {
+                    "vlnv": "xilinx.com:ip:ila:6.2",
+                    "xci_name": "zusys_ila_0_0",
+                    "xci_path": "ip/zusys_ila_0_0/zusys_ila_0_0.xci",
+                    "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/ila_0",
+                    "parameters": {
+                      "C_DATA_DEPTH": {
+                        "value": "16384"
+                      },
+                      "C_MONITOR_TYPE": {
+                        "value": "Native"
+                      },
+                      "C_NUM_OF_PROBES": {
+                        "value": "20"
+                      }
+                    }
                   },
                   "util_vector_logic_0": {
                     "vlnv": "xilinx.com:ip:util_vector_logic:2.0",
                     "xci_name": "zusys_util_vector_logic_0_0",
-                    "xci_path": "ip\\zusys_util_vector_logic_0_0\\zusys_util_vector_logic_0_0.xci",
+                    "xci_path": "ip/zusys_util_vector_logic_0_0/zusys_util_vector_logic_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/util_vector_logic_0",
                     "parameters": {
                       "C_OPERATION": {
@@ -1787,31 +1816,31 @@
                   "uz_interlockDeadtime_0": {
                     "vlnv": "user.org:ip:uz_interlockDeadtime2L:1.0",
                     "xci_name": "zusys_uz_interlockDeadtime_0_0",
-                    "xci_path": "ip\\zusys_uz_interlockDeadtime_0_0\\zusys_uz_interlockDeadtime_0_0.xci",
+                    "xci_path": "ip/zusys_uz_interlockDeadtime_0_0/zusys_uz_interlockDeadtime_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/uz_interlockDeadtime_0"
                   },
                   "uz_interlockDeadtime_1": {
                     "vlnv": "user.org:ip:uz_interlockDeadtime2L:1.0",
                     "xci_name": "zusys_uz_interlockDeadtime_1_0",
-                    "xci_path": "ip\\zusys_uz_interlockDeadtime_1_0\\zusys_uz_interlockDeadtime_1_0.xci",
+                    "xci_path": "ip/zusys_uz_interlockDeadtime_1_0/zusys_uz_interlockDeadtime_1_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/uz_interlockDeadtime_1"
                   },
                   "uz_interlockDeadtime_2": {
                     "vlnv": "user.org:ip:uz_interlockDeadtime2L:1.0",
                     "xci_name": "zusys_uz_interlockDeadtime_2_0",
-                    "xci_path": "ip\\zusys_uz_interlockDeadtime_2_0\\zusys_uz_interlockDeadtime_2_0.xci",
+                    "xci_path": "ip/zusys_uz_interlockDeadtime_2_0/zusys_uz_interlockDeadtime_2_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/uz_interlockDeadtime_2"
                   },
                   "uz_interlockDeadtime_3": {
                     "vlnv": "user.org:ip:uz_interlockDeadtime2L:1.0",
                     "xci_name": "zusys_uz_interlockDeadtime_3_0",
-                    "xci_path": "ip\\zusys_uz_interlockDeadtime_3_0\\zusys_uz_interlockDeadtime_3_0.xci",
+                    "xci_path": "ip/zusys_uz_interlockDeadtime_3_0/zusys_uz_interlockDeadtime_3_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/uz_interlockDeadtime_3"
                   },
                   "vio_Gates_2L": {
                     "vlnv": "xilinx.com:ip:vio:3.0",
                     "xci_name": "zusys_vio_Gates_2L_0",
-                    "xci_path": "ip\\zusys_vio_Gates_2L_0\\zusys_vio_Gates_2L_0.xci",
+                    "xci_path": "ip/zusys_vio_Gates_2L_0/zusys_vio_Gates_2L_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/vio_Gates_2L",
                     "parameters": {
                       "C_NUM_PROBE_IN": {
@@ -1825,7 +1854,7 @@
                   "xlconcat_0": {
                     "vlnv": "xilinx.com:ip:xlconcat:2.1",
                     "xci_name": "zusys_xlconcat_0_0",
-                    "xci_path": "ip\\zusys_xlconcat_0_0\\zusys_xlconcat_0_0.xci",
+                    "xci_path": "ip/zusys_xlconcat_0_0/zusys_xlconcat_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/xlconcat_0",
                     "parameters": {
                       "NUM_PORTS": {
@@ -1836,21 +1865,21 @@
                   "xlconstant_0": {
                     "vlnv": "xilinx.com:ip:xlconstant:1.1",
                     "xci_name": "zusys_xlconstant_0_0",
-                    "xci_path": "ip\\zusys_xlconstant_0_0\\zusys_xlconstant_0_0.xci",
+                    "xci_path": "ip/zusys_xlconstant_0_0/zusys_xlconstant_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/xlconstant_0",
                     "parameters": {
                       "CONST_VAL": {
-                        "value": "2048"
+                        "value": "0"
                       },
                       "CONST_WIDTH": {
-                        "value": "14"
+                        "value": "18"
                       }
                     }
                   },
                   "xlconstant_1": {
                     "vlnv": "xilinx.com:ip:xlconstant:1.1",
                     "xci_name": "zusys_xlconstant_1_0",
-                    "xci_path": "ip\\zusys_xlconstant_1_0\\zusys_xlconstant_1_0.xci",
+                    "xci_path": "ip/zusys_xlconstant_1_0/zusys_xlconstant_1_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D1_adapter/Gates/xlconstant_1",
                     "parameters": {
                       "CONST_VAL": {
@@ -1910,6 +1939,12 @@
                   }
                 },
                 "nets": {
+                  "ADC_TriggerConversion_1": {
+                    "ports": [
+                      "ADC_TriggerConversion",
+                      "ila_0/probe19"
+                    ]
+                  },
                   "AXI4_Lite_ARESETN_1": {
                     "ports": [
                       "RESETN",
@@ -1934,72 +1969,90 @@
                   "InterLock_Module_0_S0_OUT": {
                     "ports": [
                       "uz_interlockDeadtime_0/s0_out",
+                      "ila_0/probe12",
                       "xlconcat_0/In0"
                     ]
                   },
                   "InterLock_Module_0_S1_OUT": {
                     "ports": [
                       "uz_interlockDeadtime_0/s1_out",
+                      "ila_0/probe13",
                       "xlconcat_0/In1"
                     ]
                   },
                   "InterLock_Module_0_S2_OUT": {
                     "ports": [
                       "uz_interlockDeadtime_0/s2_out",
+                      "ila_0/probe14",
                       "xlconcat_0/In2"
                     ]
                   },
                   "InterLock_Module_0_S3_OUT": {
                     "ports": [
                       "uz_interlockDeadtime_0/s3_out",
+                      "ila_0/probe15",
                       "xlconcat_0/In3"
                     ]
                   },
                   "InterLock_Module_0_S4_OUT": {
                     "ports": [
                       "uz_interlockDeadtime_0/s4_out",
+                      "ila_0/probe16",
                       "xlconcat_0/In4"
                     ]
                   },
                   "InterLock_Module_0_S5_OUT": {
                     "ports": [
                       "uz_interlockDeadtime_0/s5_out",
+                      "ila_0/probe17",
                       "xlconcat_0/In5"
+                    ]
+                  },
+                  "PWM_and_SS_control_V_0_PWM_enb_out": {
+                    "ports": [
+                      "PWM_and_SS_control_V_0/PWM_enb_out",
+                      "ila_0/probe6"
                     ]
                   },
                   "PWM_and_SS_control_V_0_SS0_OUT": {
                     "ports": [
                       "PWM_and_SS_control_V_0/SS0_OUT",
+                      "ila_0/probe0",
                       "uz_interlockDeadtime_0/S0"
                     ]
                   },
                   "PWM_and_SS_control_V_0_SS1_OUT": {
                     "ports": [
                       "PWM_and_SS_control_V_0/SS1_OUT",
+                      "ila_0/probe1",
                       "uz_interlockDeadtime_0/S1"
                     ]
                   },
                   "PWM_and_SS_control_V_0_SS2_OUT": {
                     "ports": [
                       "PWM_and_SS_control_V_0/SS2_OUT",
+                      "ila_0/probe2",
                       "uz_interlockDeadtime_0/S2"
                     ]
                   },
                   "PWM_and_SS_control_V_0_SS3_OUT": {
                     "ports": [
                       "PWM_and_SS_control_V_0/SS3_OUT",
+                      "ila_0/probe3",
                       "uz_interlockDeadtime_0/S3"
                     ]
                   },
                   "PWM_and_SS_control_V_0_SS4_OUT": {
                     "ports": [
                       "PWM_and_SS_control_V_0/SS4_OUT",
+                      "ila_0/probe4",
                       "uz_interlockDeadtime_0/S4"
                     ]
                   },
                   "PWM_and_SS_control_V_0_SS5_OUT": {
                     "ports": [
                       "PWM_and_SS_control_V_0/SS5_OUT",
+                      "ila_0/probe5",
                       "uz_interlockDeadtime_0/S5"
                     ]
                   },
@@ -2007,6 +2060,7 @@
                     "ports": [
                       "PWM_and_SS_control_V_0/Triangular_Max",
                       "Carrier_triangular_max",
+                      "ila_0/probe7",
                       "util_vector_logic_0/Op1"
                     ]
                   },
@@ -2014,7 +2068,20 @@
                     "ports": [
                       "PWM_and_SS_control_V_0/Triangular_Min",
                       "Carrier_triangular_min",
+                      "ila_0/probe8",
                       "util_vector_logic_0/Op2"
+                    ]
+                  },
+                  "PWM_and_SS_control_V_0_applied_new_reference_value": {
+                    "ports": [
+                      "PWM_and_SS_control_V_0/applied_new_reference_value",
+                      "ila_0/probe11"
+                    ]
+                  },
+                  "PWM_and_SS_control_V_0_dir_out": {
+                    "ports": [
+                      "PWM_and_SS_control_V_0/dir_out",
+                      "ila_0/probe10"
                     ]
                   },
                   "PWM_and_SS_control_V_0_triangle_out": {
@@ -2023,7 +2090,8 @@
                       "PWM_and_SS_control_V_0/triangle_in",
                       "PWM_and_SS_control_V_1/triangle_in",
                       "PWM_and_SS_control_V_2/triangle_in",
-                      "PWM_and_SS_control_V_3/triangle_in"
+                      "PWM_and_SS_control_V_3/triangle_in",
+                      "ila_0/probe9"
                     ]
                   },
                   "PWM_and_SS_control_V_1_SS0_OUT": {
@@ -2138,6 +2206,12 @@
                     "ports": [
                       "util_vector_logic_0/Res",
                       "Carrier_triangular_max_min"
+                    ]
+                  },
+                  "uz_interlockDeadtime_0_enableFB": {
+                    "ports": [
+                      "uz_interlockDeadtime_0/enableFB",
+                      "ila_0/probe18"
                     ]
                   },
                   "uz_interlockDeadtime_1_s0_out": {
@@ -2345,6 +2419,7 @@
                       "PWM_and_SS_control_V_2/IPCORE_CLK",
                       "PWM_and_SS_control_V_3/AXI4_Lite_ACLK",
                       "PWM_and_SS_control_V_3/IPCORE_CLK",
+                      "ila_0/clk",
                       "uz_interlockDeadtime_0/AXI4_ACLK",
                       "uz_interlockDeadtime_0/IPCORE_CLK",
                       "uz_interlockDeadtime_1/AXI4_ACLK",
@@ -2434,6 +2509,12 @@
                   "Gate_Signals_2L"
                 ]
               },
+              "TriggerConversion_1": {
+                "ports": [
+                  "ADC_TriggerConversion",
+                  "Gates/ADC_TriggerConversion"
+                ]
+              },
               "proc_sys_reset_1_peripheral_aresetn": {
                 "ports": [
                   "RESETN",
@@ -2465,14 +2546,14 @@
                 "type": "rst",
                 "direction": "I"
               },
+              "Enable_Gates": {
+                "type": "rst",
+                "direction": "I"
+              },
               "Gate_Signals_3L": {
                 "direction": "O",
                 "left": "11",
                 "right": "0"
-              },
-              "Enable_Gates": {
-                "type": "rst",
-                "direction": "I"
               },
               "Interrupt_Center": {
                 "direction": "O",
@@ -2537,7 +2618,7 @@
                   "Gates_Vector": {
                     "vlnv": "xilinx.com:ip:xlconcat:2.1",
                     "xci_name": "zusys_Gates_Vector_0",
-                    "xci_path": "ip\\zusys_Gates_Vector_0\\zusys_Gates_Vector_0.xci",
+                    "xci_path": "ip/zusys_Gates_Vector_0/zusys_Gates_Vector_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/Gates_Vector",
                     "parameters": {
                       "NUM_PORTS": {
@@ -2548,7 +2629,7 @@
                   "Interrupt_Start_Center": {
                     "vlnv": "xilinx.com:ip:util_vector_logic:2.0",
                     "xci_name": "zusys_Interrupt_Start_Center_0",
-                    "xci_path": "ip\\zusys_Interrupt_Start_Center_0\\zusys_Interrupt_Start_Center_0.xci",
+                    "xci_path": "ip/zusys_Interrupt_Start_Center_0/zusys_Interrupt_Start_Center_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/Interrupt_Start_Center",
                     "parameters": {
                       "C_OPERATION": {
@@ -2562,13 +2643,13 @@
                   "PWM_SS_3L_ip_0": {
                     "vlnv": "mwn.de:ip:PWM_SS_3L_ip:1.4",
                     "xci_name": "zusys_PWM_SS_3L_ip_0_0",
-                    "xci_path": "ip\\zusys_PWM_SS_3L_ip_0_0\\zusys_PWM_SS_3L_ip_0_0.xci",
+                    "xci_path": "ip/zusys_PWM_SS_3L_ip_0_0/zusys_PWM_SS_3L_ip_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/PWM_SS_3L_ip_0"
                   },
                   "Set_Deadtime_3L": {
                     "vlnv": "xilinx.com:ip:vio:3.0",
                     "xci_name": "zusys_Set_Deadtime_3L_0",
-                    "xci_path": "ip\\zusys_Set_Deadtime_3L_0\\zusys_Set_Deadtime_3L_0.xci",
+                    "xci_path": "ip/zusys_Set_Deadtime_3L_0/zusys_Set_Deadtime_3L_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/Set_Deadtime_3L",
                     "parameters": {
                       "C_NUM_PROBE_IN": {
@@ -2585,7 +2666,7 @@
                   "system_ila_0": {
                     "vlnv": "xilinx.com:ip:system_ila:1.1",
                     "xci_name": "zusys_system_ila_0_1",
-                    "xci_path": "ip\\zusys_system_ila_0_1\\zusys_system_ila_0_1.xci",
+                    "xci_path": "ip/zusys_system_ila_0_1/zusys_system_ila_0_1.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/system_ila_0",
                     "parameters": {
                       "C_DATA_DEPTH": {
@@ -2602,7 +2683,7 @@
                   "top_npc_state_machine_0": {
                     "vlnv": "xilinx.com:module_ref:top_npc_state_machine:1.0",
                     "xci_name": "zusys_top_npc_state_machine_0_0",
-                    "xci_path": "ip\\zusys_top_npc_state_machine_0_0\\zusys_top_npc_state_machine_0_0.xci",
+                    "xci_path": "ip/zusys_top_npc_state_machine_0_0/zusys_top_npc_state_machine_0_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/top_npc_state_machine_0",
                     "reference_info": {
                       "ref_type": "hdl",
@@ -2693,7 +2774,7 @@
                   "vio_Gates_3L": {
                     "vlnv": "xilinx.com:ip:vio:3.0",
                     "xci_name": "zusys_vio_Gates_3L_0",
-                    "xci_path": "ip\\zusys_vio_Gates_3L_0\\zusys_vio_Gates_3L_0.xci",
+                    "xci_path": "ip/zusys_vio_Gates_3L_0/zusys_vio_Gates_3L_0.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/vio_Gates_3L",
                     "parameters": {
                       "C_NUM_PROBE_IN": {
@@ -2725,7 +2806,7 @@
                   "xlconcat_0": {
                     "vlnv": "xilinx.com:ip:xlconcat:2.1",
                     "xci_name": "zusys_xlconcat_0_1",
-                    "xci_path": "ip\\zusys_xlconcat_0_1\\zusys_xlconcat_0_1.xci",
+                    "xci_path": "ip/zusys_xlconcat_0_1/zusys_xlconcat_0_1.xci",
                     "inst_hier_path": "uz_digital_adapter/D2_adapter/Gates_3L/xlconcat_0",
                     "parameters": {
                       "NUM_PORTS": {
@@ -3062,7 +3143,7 @@
               "vio_D3_test": {
                 "vlnv": "xilinx.com:ip:vio:3.0",
                 "xci_name": "zusys_vio_D3_test_0",
-                "xci_path": "ip\\zusys_vio_D3_test_0\\zusys_vio_D3_test_0.xci",
+                "xci_path": "ip/zusys_vio_D3_test_0/zusys_vio_D3_test_0.xci",
                 "inst_hier_path": "uz_digital_adapter/D3_adapter/vio_D3_test",
                 "parameters": {
                   "C_NUM_PROBE_IN": {
@@ -3111,7 +3192,9 @@
                 "direction": "I"
               },
               "PeriodEnd": {
-                "direction": "I"
+                "direction": "I",
+                "left": "0",
+                "right": "0"
               },
               "RESETN": {
                 "type": "rst",
@@ -3126,13 +3209,13 @@
               "Incremental_Encoder_0": {
                 "vlnv": "xilinx.com:ip:Incremental_Encoder_v26:26.0",
                 "xci_name": "zusys_Incremental_Encoder_0_0",
-                "xci_path": "ip\\zusys_Incremental_Encoder_0_0\\zusys_Incremental_Encoder_0_0.xci",
+                "xci_path": "ip/zusys_Incremental_Encoder_0_0/zusys_Incremental_Encoder_0_0.xci",
                 "inst_hier_path": "uz_digital_adapter/D5_adapter/Incremental_Encoder_0"
               },
               "system_ila_0": {
                 "vlnv": "xilinx.com:ip:system_ila:1.1",
                 "xci_name": "zusys_system_ila_0_2",
-                "xci_path": "ip\\zusys_system_ila_0_2\\zusys_system_ila_0_2.xci",
+                "xci_path": "ip/zusys_system_ila_0_2/zusys_system_ila_0_2.xci",
                 "inst_hier_path": "uz_digital_adapter/D5_adapter/system_ila_0",
                 "parameters": {
                   "C_DATA_DEPTH": {
@@ -3358,6 +3441,7 @@
           "PeriodEnd_1": {
             "ports": [
               "PeriodEnd",
+              "D1_adapter/ADC_TriggerConversion",
               "D5_adapter/PeriodEnd"
             ]
           },
@@ -3586,7 +3670,9 @@
             "direction": "O"
           },
           "trigger_conversions": {
-            "direction": "O"
+            "direction": "O",
+            "left": "0",
+            "right": "0"
           },
           "wdt_interrupt": {
             "type": "intr",
@@ -3646,7 +3732,7 @@
               "AXI2TCM_0": {
                 "vlnv": "TUM:user:AXI2TCM:1.1",
                 "xci_name": "zusys_AXI2TCM_0_0",
-                "xci_path": "ip\\zusys_AXI2TCM_0_0\\zusys_AXI2TCM_0_0.xci",
+                "xci_path": "ip/zusys_AXI2TCM_0_0/zusys_AXI2TCM_0_0.xci",
                 "inst_hier_path": "uz_system/DataMover/AXI2TCM_0",
                 "parameters": {
                   "C_M00_NUMBER_of_ADCs": {
@@ -3677,7 +3763,7 @@
               "system_ila_0": {
                 "vlnv": "xilinx.com:ip:system_ila:1.1",
                 "xci_name": "zusys_system_ila_0_3",
-                "xci_path": "ip\\zusys_system_ila_0_3\\zusys_system_ila_0_3.xci",
+                "xci_path": "ip/zusys_system_ila_0_3/zusys_system_ila_0_3.xci",
                 "inst_hier_path": "uz_system/DataMover/system_ila_0",
                 "parameters": {
                   "C_DATA_DEPTH": {
@@ -3694,7 +3780,7 @@
               "util_vector_logic_0": {
                 "vlnv": "xilinx.com:ip:util_vector_logic:2.0",
                 "xci_name": "zusys_util_vector_logic_0_1",
-                "xci_path": "ip\\zusys_util_vector_logic_0_1\\zusys_util_vector_logic_0_1.xci",
+                "xci_path": "ip/zusys_util_vector_logic_0_1/zusys_util_vector_logic_0_1.xci",
                 "inst_hier_path": "uz_system/DataMover/util_vector_logic_0",
                 "parameters": {
                   "C_SIZE": {
@@ -3705,7 +3791,7 @@
               "xlconcat_0": {
                 "vlnv": "xilinx.com:ip:xlconcat:2.1",
                 "xci_name": "zusys_xlconcat_0_2",
-                "xci_path": "ip\\zusys_xlconcat_0_2\\zusys_xlconcat_0_2.xci",
+                "xci_path": "ip/zusys_xlconcat_0_2/zusys_xlconcat_0_2.xci",
                 "inst_hier_path": "uz_system/DataMover/xlconcat_0",
                 "parameters": {
                   "NUM_PORTS": {
@@ -3855,14 +3941,17 @@
                 "direction": "I"
               },
               "trigger_conversions": {
-                "direction": "O"
+                "type": "intr",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
               }
             },
             "components": {
               "Concat_interrupts": {
                 "vlnv": "xilinx.com:ip:xlconcat:2.1",
                 "xci_name": "zusys_Concat_interrupts_0",
-                "xci_path": "ip\\zusys_Concat_interrupts_0\\zusys_Concat_interrupts_0.xci",
+                "xci_path": "ip/zusys_Concat_interrupts_0/zusys_Concat_interrupts_0.xci",
                 "inst_hier_path": "uz_system/Interrupt/Concat_interrupts",
                 "parameters": {
                   "NUM_PORTS": {
@@ -3870,24 +3959,10 @@
                   }
                 }
               },
-              "adc_delay": {
-                "vlnv": "xilinx.com:ip:vio:3.0",
-                "xci_name": "zusys_adc_delay_0",
-                "xci_path": "ip\\zusys_adc_delay_0\\zusys_adc_delay_0.xci",
-                "inst_hier_path": "uz_system/Interrupt/adc_delay",
-                "parameters": {
-                  "C_NUM_PROBE_IN": {
-                    "value": "0"
-                  },
-                  "C_PROBE_OUT0_WIDTH": {
-                    "value": "11"
-                  }
-                }
-              },
               "delay_trigger_0": {
                 "vlnv": "xilinx.com:module_ref:delay_trigger:1.0",
                 "xci_name": "zusys_delay_trigger_0_0",
-                "xci_path": "ip\\zusys_delay_trigger_0_0\\zusys_delay_trigger_0_0.xci",
+                "xci_path": "ip/zusys_delay_trigger_0_0/zusys_delay_trigger_0_0.xci",
                 "inst_hier_path": "uz_system/Interrupt/delay_trigger_0",
                 "reference_info": {
                   "ref_type": "hdl",
@@ -3899,6 +3974,10 @@
                     "type": "clk",
                     "direction": "I",
                     "parameters": {
+                      "ASSOCIATED_RESET": {
+                        "value": "resetN",
+                        "value_src": "constant"
+                      },
                       "FREQ_HZ": {
                         "value": "100000000",
                         "value_src": "user_prop"
@@ -3909,9 +3988,19 @@
                       }
                     }
                   },
+                  "resetN": {
+                    "type": "rst",
+                    "direction": "I",
+                    "parameters": {
+                      "POLARITY": {
+                        "value": "ACTIVE_LOW",
+                        "value_src": "constant"
+                      }
+                    }
+                  },
                   "delay_cycles": {
                     "direction": "I",
-                    "left": "10",
+                    "left": "9",
                     "right": "0"
                   },
                   "a_in": {
@@ -3919,19 +4008,22 @@
                   },
                   "a_out": {
                     "direction": "O"
+                  },
+                  "pulse_pending": {
+                    "direction": "O"
                   }
                 }
               },
               "mux_axi_ip_1": {
-                "vlnv": "xilinx.com:ip:mux_axi_ip:1.2",
+                "vlnv": "mwn.de:ip:mux_axi_ip:1.3",
                 "xci_name": "zusys_mux_axi_ip_1_0",
-                "xci_path": "ip\\zusys_mux_axi_ip_1_0\\zusys_mux_axi_ip_1_0.xci",
+                "xci_path": "ip/zusys_mux_axi_ip_1_0/zusys_mux_axi_ip_1_0.xci",
                 "inst_hier_path": "uz_system/Interrupt/mux_axi_ip_1"
               },
               "system_ila_0": {
                 "vlnv": "xilinx.com:ip:system_ila:1.1",
                 "xci_name": "zusys_system_ila_0_4",
-                "xci_path": "ip\\zusys_system_ila_0_4\\zusys_system_ila_0_4.xci",
+                "xci_path": "ip/zusys_system_ila_0_4/zusys_system_ila_0_4.xci",
                 "inst_hier_path": "uz_system/Interrupt/system_ila_0",
                 "parameters": {
                   "C_DATA_DEPTH": {
@@ -3941,14 +4033,14 @@
                     "value": "NATIVE"
                   },
                   "C_NUM_OF_PROBES": {
-                    "value": "9"
+                    "value": "13"
                   }
                 }
               },
               "vio_interrupt": {
                 "vlnv": "xilinx.com:ip:vio:3.0",
                 "xci_name": "zusys_vio_interrupt_0",
-                "xci_path": "ip\\zusys_vio_interrupt_0\\zusys_vio_interrupt_0.xci",
+                "xci_path": "ip/zusys_vio_interrupt_0/zusys_vio_interrupt_0.xci",
                 "inst_hier_path": "uz_system/Interrupt/vio_interrupt",
                 "parameters": {
                   "C_NUM_PROBE_IN": {
@@ -4017,13 +4109,8 @@
               "In6_1": {
                 "ports": [
                   "Interrupt6",
-                  "Concat_interrupts/In6"
-                ]
-              },
-              "adc_delay_probe_out0": {
-                "ports": [
-                  "adc_delay/probe_out0",
-                  "delay_trigger_0/delay_cycles"
+                  "Concat_interrupts/In6",
+                  "system_ila_0/probe11"
                 ]
               },
               "delay_trigger_0_a_out": {
@@ -4031,6 +4118,12 @@
                   "delay_trigger_0/a_out",
                   "trigger_conversions",
                   "system_ila_0/probe8"
+                ]
+              },
+              "delay_trigger_0_pulse_pending": {
+                "ports": [
+                  "delay_trigger_0/pulse_pending",
+                  "system_ila_0/probe10"
                 ]
               },
               "mux_axi_ip_1_interrupt_out_adc": {
@@ -4043,10 +4136,18 @@
               "mux_axi_ip_1_interrupt_out_isr": {
                 "ports": [
                   "mux_axi_ip_1/interrupt_out_isr",
-                  "Interrupt_vector"
+                  "Interrupt_vector",
+                  "system_ila_0/probe12"
                 ]
               },
-              "mux_axi_ip_1_select_out": {
+              "mux_axi_ip_2_delay_ADC_trigger_in_clk_cycles_OUT": {
+                "ports": [
+                  "mux_axi_ip_1/delay_ADC_trigger_in_clk_cycles_OUT",
+                  "delay_trigger_0/delay_cycles",
+                  "system_ila_0/probe9"
+                ]
+              },
+              "mux_axi_ip_2_select_out": {
                 "ports": [
                   "mux_axi_ip_1/select_out",
                   "system_ila_0/probe7"
@@ -4055,6 +4156,7 @@
               "proc_sys_reset_1_peripheral_aresetn": {
                 "ports": [
                   "IPCORE_RESETN",
+                  "delay_trigger_0/resetN",
                   "mux_axi_ip_1/AXI4_Lite_ARESETN",
                   "mux_axi_ip_1/IPCORE_RESETN"
                 ]
@@ -4068,7 +4170,6 @@
               "zynq_ultra_ps_e_0_pl_clk1": {
                 "ports": [
                   "clk",
-                  "adc_delay/clk",
                   "delay_trigger_0/clk",
                   "mux_axi_ip_1/AXI4_Lite_ACLK",
                   "mux_axi_ip_1/IPCORE_CLK",
@@ -4081,7 +4182,7 @@
           "axi_timebase_wdt_0": {
             "vlnv": "xilinx.com:ip:axi_timebase_wdt:3.0",
             "xci_name": "zusys_axi_timebase_wdt_0_0",
-            "xci_path": "ip\\zusys_axi_timebase_wdt_0_0\\zusys_axi_timebase_wdt_0_0.xci",
+            "xci_path": "ip/zusys_axi_timebase_wdt_0_0/zusys_axi_timebase_wdt_0_0.xci",
             "inst_hier_path": "uz_system/axi_timebase_wdt_0",
             "parameters": {
               "ENABLE_WINDOW_WDT": {
@@ -4095,7 +4196,7 @@
           "smartconnect_0": {
             "vlnv": "xilinx.com:ip:smartconnect:1.0",
             "xci_name": "zusys_smartconnect_0_0",
-            "xci_path": "ip\\zusys_smartconnect_0_0\\zusys_smartconnect_0_0.xci",
+            "xci_path": "ip/zusys_smartconnect_0_0/zusys_smartconnect_0_0.xci",
             "inst_hier_path": "uz_system/smartconnect_0",
             "parameters": {
               "NUM_CLKS": {
@@ -4577,7 +4678,7 @@
           "smartconnect_1": {
             "vlnv": "xilinx.com:ip:smartconnect:1.0",
             "xci_name": "zusys_smartconnect_1_0",
-            "xci_path": "ip\\zusys_smartconnect_1_0\\zusys_smartconnect_1_0.xci",
+            "xci_path": "ip/zusys_smartconnect_1_0/zusys_smartconnect_1_0.xci",
             "inst_hier_path": "uz_system/smartconnect_1",
             "parameters": {
               "NUM_MI": {
@@ -4768,7 +4869,7 @@
           "timer_uptime_64bit": {
             "vlnv": "xilinx.com:ip:axi_timer:2.0",
             "xci_name": "zusys_timer_uptime_64bit_0",
-            "xci_path": "ip\\zusys_timer_uptime_64bit_0\\zusys_timer_uptime_64bit_0.xci",
+            "xci_path": "ip/zusys_timer_uptime_64bit_0/zusys_timer_uptime_64bit_0.xci",
             "inst_hier_path": "uz_system/timer_uptime_64bit",
             "parameters": {
               "mode_64bit": {
@@ -4817,7 +4918,7 @@
               "clk_wiz_0": {
                 "vlnv": "xilinx.com:ip:clk_wiz:6.0",
                 "xci_name": "zusys_clk_wiz_0_0",
-                "xci_path": "ip\\zusys_clk_wiz_0_0\\zusys_clk_wiz_0_0.xci",
+                "xci_path": "ip/zusys_clk_wiz_0_0/zusys_clk_wiz_0_0.xci",
                 "inst_hier_path": "uz_system/uz_clocks/clk_wiz_0",
                 "parameters": {
                   "AUTO_PRIMITIVE": {
@@ -4948,25 +5049,25 @@
               "proc_sys_reset_100MHz": {
                 "vlnv": "xilinx.com:ip:proc_sys_reset:5.0",
                 "xci_name": "zusys_proc_sys_reset_100MHz_0",
-                "xci_path": "ip\\zusys_proc_sys_reset_100MHz_0\\zusys_proc_sys_reset_100MHz_0.xci",
+                "xci_path": "ip/zusys_proc_sys_reset_100MHz_0/zusys_proc_sys_reset_100MHz_0.xci",
                 "inst_hier_path": "uz_system/uz_clocks/proc_sys_reset_100MHz"
               },
               "proc_sys_reset_10MHz": {
                 "vlnv": "xilinx.com:ip:proc_sys_reset:5.0",
                 "xci_name": "zusys_proc_sys_reset_10MHz_0",
-                "xci_path": "ip\\zusys_proc_sys_reset_10MHz_0\\zusys_proc_sys_reset_10MHz_0.xci",
+                "xci_path": "ip/zusys_proc_sys_reset_10MHz_0/zusys_proc_sys_reset_10MHz_0.xci",
                 "inst_hier_path": "uz_system/uz_clocks/proc_sys_reset_10MHz"
               },
               "proc_sys_reset_25MHz": {
                 "vlnv": "xilinx.com:ip:proc_sys_reset:5.0",
                 "xci_name": "zusys_proc_sys_reset_25MHz_0",
-                "xci_path": "ip\\zusys_proc_sys_reset_25MHz_0\\zusys_proc_sys_reset_25MHz_0.xci",
+                "xci_path": "ip/zusys_proc_sys_reset_25MHz_0/zusys_proc_sys_reset_25MHz_0.xci",
                 "inst_hier_path": "uz_system/uz_clocks/proc_sys_reset_25MHz"
               },
               "proc_sys_reset_50MHz": {
                 "vlnv": "xilinx.com:ip:proc_sys_reset:5.0",
                 "xci_name": "zusys_proc_sys_reset_50MHz_0",
-                "xci_path": "ip\\zusys_proc_sys_reset_50MHz_0\\zusys_proc_sys_reset_50MHz_0.xci",
+                "xci_path": "ip/zusys_proc_sys_reset_50MHz_0/zusys_proc_sys_reset_50MHz_0.xci",
                 "inst_hier_path": "uz_system/uz_clocks/proc_sys_reset_50MHz"
               }
             },
@@ -5075,13 +5176,13 @@
               "Enable_Gates_CPLD_High": {
                 "vlnv": "xilinx.com:ip:xlconstant:1.1",
                 "xci_name": "zusys_Enable_Gates_CPLD_High_0",
-                "xci_path": "ip\\zusys_Enable_Gates_CPLD_High_0\\zusys_Enable_Gates_CPLD_High_0.xci",
+                "xci_path": "ip/zusys_Enable_Gates_CPLD_High_0/zusys_Enable_Gates_CPLD_High_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/Enable_Gates_CPLD_High"
               },
               "Enable_Gates_CPLD_Low": {
                 "vlnv": "xilinx.com:ip:xlconstant:1.1",
                 "xci_name": "zusys_Enable_Gates_CPLD_Low_0",
-                "xci_path": "ip\\zusys_Enable_Gates_CPLD_Low_0\\zusys_Enable_Gates_CPLD_Low_0.xci",
+                "xci_path": "ip/zusys_Enable_Gates_CPLD_Low_0/zusys_Enable_Gates_CPLD_Low_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/Enable_Gates_CPLD_Low",
                 "parameters": {
                   "CONST_VAL": {
@@ -5092,7 +5193,7 @@
               "axi_gpio_2": {
                 "vlnv": "xilinx.com:ip:axi_gpio:2.0",
                 "xci_name": "zusys_axi_gpio_2_0",
-                "xci_path": "ip\\zusys_axi_gpio_2_0\\zusys_axi_gpio_2_0.xci",
+                "xci_path": "ip/zusys_axi_gpio_2_0/zusys_axi_gpio_2_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/axi_gpio_2",
                 "parameters": {
                   "C_ALL_INPUTS_2": {
@@ -5112,7 +5213,7 @@
               "uz_usr_access_bridge_0": {
                 "vlnv": "xilinx.com:module_ref:uz_usr_access_bridge:1.0",
                 "xci_name": "zusys_uz_usr_access_bridge_0_0",
-                "xci_path": "ip\\zusys_uz_usr_access_bridge_0_0\\zusys_uz_usr_access_bridge_0_0.xci",
+                "xci_path": "ip/zusys_uz_usr_access_bridge_0_0/zusys_uz_usr_access_bridge_0_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/uz_usr_access_bridge_0",
                 "reference_info": {
                   "ref_type": "hdl",
@@ -5130,7 +5231,7 @@
               "xlslice_Enable_AXI2TCM_Bit4": {
                 "vlnv": "xilinx.com:ip:xlslice:1.0",
                 "xci_name": "zusys_xlslice_Enable_AXI2TCM_Bit4_0",
-                "xci_path": "ip\\zusys_xlslice_Enable_AXI2TCM_Bit4_0\\zusys_xlslice_Enable_AXI2TCM_Bit4_0.xci",
+                "xci_path": "ip/zusys_xlslice_Enable_AXI2TCM_Bit4_0/zusys_xlslice_Enable_AXI2TCM_Bit4_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/xlslice_Enable_AXI2TCM_Bit4",
                 "parameters": {
                   "DIN_FROM": {
@@ -5150,7 +5251,7 @@
               "xlslice_Enable_Gate_Bit1": {
                 "vlnv": "xilinx.com:ip:xlslice:1.0",
                 "xci_name": "zusys_xlslice_Enable_Gate_Bit1_0",
-                "xci_path": "ip\\zusys_xlslice_Enable_Gate_Bit1_0\\zusys_xlslice_Enable_Gate_Bit1_0.xci",
+                "xci_path": "ip/zusys_xlslice_Enable_Gate_Bit1_0/zusys_xlslice_Enable_Gate_Bit1_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/xlslice_Enable_Gate_Bit1",
                 "parameters": {
                   "DIN_FROM": {
@@ -5170,7 +5271,7 @@
               "xlslice_Enable_Inverter_Bit0": {
                 "vlnv": "xilinx.com:ip:xlslice:1.0",
                 "xci_name": "zusys_xlslice_Enable_Inverter_Bit0_0",
-                "xci_path": "ip\\zusys_xlslice_Enable_Inverter_Bit0_0\\zusys_xlslice_Enable_Inverter_Bit0_0.xci",
+                "xci_path": "ip/zusys_xlslice_Enable_Inverter_Bit0_0/zusys_xlslice_Enable_Inverter_Bit0_0.xci",
                 "inst_hier_path": "uz_system/uz_enable/xlslice_Enable_Inverter_Bit0",
                 "parameters": {
                   "DIN_FROM": {
@@ -5442,13 +5543,13 @@
               "Interrupt/Interrupt1"
             ]
           },
-          "In6_1": {
+          "Interrupt6_1": {
             "ports": [
               "DataMover/write_done",
               "Interrupt/Interrupt6"
             ]
           },
-          "Interrupt_muxed": {
+          "Interrupt_trigger_conversions": {
             "ports": [
               "Interrupt/trigger_conversions",
               "trigger_conversions"
@@ -5578,7 +5679,7 @@
           "smartconnect_1": {
             "vlnv": "xilinx.com:ip:smartconnect:1.0",
             "xci_name": "zusys_smartconnect_1_1",
-            "xci_path": "ip\\zusys_smartconnect_1_1\\zusys_smartconnect_1_1.xci",
+            "xci_path": "ip/zusys_smartconnect_1_1/zusys_smartconnect_1_1.xci",
             "inst_hier_path": "uz_user/smartconnect_1",
             "parameters": {
               "NUM_MI": {
@@ -5641,7 +5742,7 @@
           "uz_axi_testIP_0": {
             "vlnv": "user.org:ip:uz_axi_testIP:1.0",
             "xci_name": "zusys_uz_axi_testIP_0_0",
-            "xci_path": "ip\\zusys_uz_axi_testIP_0_0\\zusys_uz_axi_testIP_0_0.xci",
+            "xci_path": "ip/zusys_uz_axi_testIP_0_0/zusys_uz_axi_testIP_0_0.xci",
             "inst_hier_path": "uz_user/uz_axi_testIP_0"
           }
         },
@@ -5681,7 +5782,7 @@
       "zynq_ultra_ps_e_0": {
         "vlnv": "xilinx.com:ip:zynq_ultra_ps_e:3.4",
         "xci_name": "zusys_zynq_ultra_ps_e_0_0",
-        "xci_path": "ip\\zusys_zynq_ultra_ps_e_0_0\\zusys_zynq_ultra_ps_e_0_0.xci",
+        "xci_path": "ip/zusys_zynq_ultra_ps_e_0_0/zusys_zynq_ultra_ps_e_0_0.xci",
         "inst_hier_path": "zynq_ultra_ps_e_0",
         "parameters": {
           "CAN0_BOARD_INTERFACE": {

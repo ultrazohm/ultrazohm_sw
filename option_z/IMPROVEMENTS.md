@@ -795,16 +795,17 @@ at a concrete type.
   the source (a read-only mount crashes the addon), and the reason of an
   inline suppression must not contain `;`.
 - **The CANape project has absolute paths**: `CANape.ini` `FileNameAbsolute`
-  and `WorkingDirectory` (lines 15-16) and `MAPFILE_DIR` (line 2223), and the
-  first two in `uz_xcp.cna`. CANape writes them, so they were not edited by
-  hand. 2026-11-30: the user found that CANape does not take the relative
-  map file directory `..\..\vitis\workspace\Baremetal\Debug\`, so
-  `CANape.rst` now describes the manual step after a clone (select the ELF
-  of the clone, save the project, do not commit `CANape.ini`). Not tried: a
-  relative `MAPFILE_DIR` written by hand. Whether CANape resolves it against
-  the project folder, and keeps it when it saves the project, is open. The
-  user's save of 2026-11-30 12:36 changed 151 lines of `CANape.ini` (GUID,
-  DPI 96 -> 192, colour schemes) and left `MAPFILE_DIR` absolute.
+  and `WorkingDirectory` (lines 15-16), and the same two in `uz_xcp.cna`.
+  CANape writes them on every save, so they were not edited by hand.
+  `MAPFILE_DIR` (line 2223) is kept relative in the repository:
+  `..\..\vitis\workspace\Baremetal\Debug\` (`0b2a1b391`). The MAP file dialog
+  does not take a relative folder (user, 2026-11-30), but CANape resolves one
+  written into `CANape.ini` against the project folder when it opens the
+  project. `WriteWindow.log` of 2026-12-08: with the absolute folder the
+  worktree loaded `Baremetal.elf` of another checkout (11:24), with the
+  relative folder its own (11:27). CANape writes the absolute folder back on
+  every save, so the line is reset before each commit of `CANape.ini`
+  (`CANape.rst`).
 - After pulling the refactor: regenerate the Vitis workspace (files moved)
   and flash both ELFs. The test tools take the symbols from the workspace
   ELF, which must be the flashed one.

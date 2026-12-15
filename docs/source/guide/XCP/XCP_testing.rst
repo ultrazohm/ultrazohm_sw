@@ -123,6 +123,16 @@ The tool records the run time, the period and the start delay of ``ISR_Control``
 ``--load-r5`` adds measurement data on ``DAQ_R5``, read from ``Global_Data`` by default, which holds only about 500 bytes; name a larger variable with ``--load-symbol`` for more.
 Compare the results with :ref:`xcp_performance`.
 
+.. _xcp_testing_isr_cost:
+
+Measuring the cost of a change
+******************************
+
+- The same firmware flashed again repeats within 0.03 µs, but the same code linked in another order differs by up to 0.7 µs through misses in the instruction cache. Judge a change only above about 0.5 µs, or build the old and the new firmware in several link orders: reorder the ``-include`` lines of the ``subdir.mk`` files in ``vitis/workspace/Baremetal/Debug/makefile``, delete the ELF file and build again.
+- Flash the builds alternately (old, new, new, old), and copy each flashed ELF file into the workspace before its runs, because the tools take the addresses from there.
+- ``isr_jitter.py`` and ``xcp_poll.py --stress`` use ODT entries of 240 bytes and show the cost per byte. For the cost per signal, set ``MAX_ENTRY`` in ``isr_jitter.py`` to 4, so that the load is split into entries of 4 bytes, and raise ``--load-r5`` in steps. From about 200 entries at 40 kHz (an estimate; 150 ran) the main loop of the R5 locks out, and only reprogramming the board ends the measurement.
+- Keep the PC idle during the runs: no documentation build, browser or other session on the test bench.
+
 Step 7: CANape
 --------------
 

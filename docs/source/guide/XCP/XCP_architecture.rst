@@ -441,9 +441,16 @@ The UltraZohm code of XCP follows the :ref:`software_development_guidelines`, wi
 - **Ring objects.** ``uz_ocmRing`` is a multiple-instance module with an opaque data type and static allocation. Its number of instances (``UZ_OCMRING_MAX_INSTANCES``) is set in ``uz_ocmRing.h`` instead of ``uz_global_configuration.h``, because the A53 application compiles the module as well and has no such file.
 - **Dynamic memory.** The R5 side allocates no memory: the engine, the rings and all buffers are static. The gateway on the A53 creates its FreeRTOS tasks, queues and semaphore at start-up from the FreeRTOS heap (rule 36). This is accepted for the A53 only.
 - **No printf of the C library on the R5.** The C library's ``printf()`` family brings its stdio, which allocates its buffers with ``malloc()``. The engine's messages (errors only) therefore go to ``uz_printf``, which is ``xil_printf`` on the R5, its two name strings to ``uz_xcp_snprintf()``, and its ``assert()`` to the UltraZohm assert handling (``__assert_func()`` in ``uz_xcp_platform.c`` calls ``Xil_Assert()``, like ``uz_assert``). The R5 application links neither ``printf()`` nor ``malloc()``.
+- **Brace style.** The XCP code puts opening braces on a line of their own and indents with four spaces, like ``uz_myIP2``, the example implementation of the guidelines, and unlike the K&R style with a tab of 8 that the guidelines name.
 - **Measurement variables.** Counters and other variables that the master reads are ``static volatile`` in the module that owns them and carry its prefix (``uz_xcp_``, ``uz_xcp_transport_``, ``uz_xcp_gateway_``). The master reads them by their address, so no other module needs access to them. They are ``volatile`` because the master reads and writes them without the knowledge of the compiler. They stay at file scope even where only one function uses them (MISRA rule 8.9, suppressed in the source): a ``static`` variable inside a function gets a symbol name made up by the compiler, and the master finds the variables by name.
 
 The ring buffer, the frame walker, the memory access rules, the time slices and the small ``snprintf()`` are unit-tested with Ceedling, see ``Baremetal/test/uz/uz_xcp``.
+
+Memory
+------
+
+- R5: about 30 KB of code for the engine and ``uz_xcp``, 6 KB of DAQ tables (``OPTION_DAQ_MEM_SIZE``) and banks 2 and 3 of the OCM for the rings.
+- A53: about 7 KB of code, 720 KB for the transmit buffers (``UZ_XCP_GATEWAY_TX_BUFFERS``, 513 of 1400 bytes) and, from the FreeRTOS heap, the DAQ queue of about 92 MB. The BSP settings of the XCP build give lwIP a heap of 1 MB instead of 128 KB and the Ethernet controller 512 instead of 64 transmit descriptors (``tcl_scripts/vitis_configure_UltraZohm_bsp_settings.tcl``); the JavaScope build uses them too.
 
 Files
 -----

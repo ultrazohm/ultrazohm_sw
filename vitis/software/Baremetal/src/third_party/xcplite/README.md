@@ -50,6 +50,14 @@ The folder holds only the upstream files the R5 build reads: `xcplite.c`,
   `OPTION_ENABLE_PERSISTENCE` or `XCPTL_ENABLE_MULTICAST`, which are off.
   Whoever switches one of these on has to copy the header from upstream.
 
+## Known issues
+
+- `-Wall` reports nine `-Wformat` warnings in `XcpPrintCmd()`, `XcpPrintRes()`
+  and `XcpPrintDaqList()`: `uint32_t` printed with `%u`, which is
+  `unsigned long` with newlib. These functions are not linked at
+  `OPTION_FIXED_DBG_LEVEL` 1. The fix (`PRIu32` from `<inttypes.h>`)
+  belongs upstream.
+
 ## Taking over a newer release
 
 1. Copy the files of this folder from the new upstream release (`src/`). If

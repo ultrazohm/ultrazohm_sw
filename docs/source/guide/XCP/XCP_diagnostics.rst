@@ -151,7 +151,7 @@ A53 gateway counters
    * - ``uz_xcp_gateway_sendto_error_count``
      - ``0xFFFFC030``
      - may count
-     - Send attempts that failed and were repeated.
+     - Send attempts that failed and were repeated after 10 ms, up to 20 times. They count while the Ethernet controller is paused by pause frames from the network adapter of the PC for longer than its transmit ring covers, about 76 ms at 40,000 datagrams per second (see :ref:`xcp_performance`).
    * - ``uz_xcp_gateway_sendto_dropped_count``
      - ``0xFFFFC034``
      - 0
@@ -206,7 +206,7 @@ Troubleshooting
    * - CANape reports invalid counters
      - Messages were lost. Compare their number with the change of ``uz_xcp_transport_dto_lost_count`` and ``uz_xcp_gateway_daq_queue_dropped_dto_count`` (lost before the counter was stamped) and ``uz_xcp_gateway_sendto_dropped_count`` (datagrams lost after it). What these counters do not explain was lost in the network or in the PC.
    * - Gaps in the measurement, no counter of the UltraZohm changed
-     - Loss in the network or in the PC. Increase the receive buffer of the PC or reduce the data rate with a slower raster.
+     - Loss in the network or in the PC. Increase the receive buffer of the PC or reduce the data rate with a slower raster. On a Windows PC, ``netstat -s -p udp`` shows receive errors, ``Get-NetAdapterStatistics`` discarded packets, and the event log (System, TerminalServices, Winlogon, Task Scheduler) what happened on the PC at the time of the loss. ``WriteWindow.log`` in the CANape project folder has the time of every CANape message. On the test bench a Remote Desktop reconnect and a USB network adapter were the causes, see the long runs in :ref:`xcp_performance`.
    * - ``uz_xcp_gateway_daq_queue_dropped_count`` increases
      - The A53 cannot send the datagrams fast enough. At 40 kHz the DTOs of one control cycle must fit into one datagram of 1400 bytes; measure less on ``DAQ_R5`` or move signals to a slower raster.
    * - ``uz_xcp_transport_dto_lost_count`` increases

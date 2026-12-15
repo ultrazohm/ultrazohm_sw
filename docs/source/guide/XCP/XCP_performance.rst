@@ -90,6 +90,21 @@ At 3125 bytes the command to stop the measurement was never executed, and only r
 This is why the DAQ budget exists.
 
 At 10 kHz, 3750 bytes per cycle (300 Mbit/s) ran without loss.
+At 100 kHz, in a configuration that writes one PWM IP core in ``ISR_Control``, 375 bytes per cycle (306 Mbit/s) ran for 60 s without loss, with ``ISR_Control`` at 4.1 µs median and 4.4 µs at the 99.9th percentile.
+
+Long runs
+---------
+
+- ``xcp_poll.py --stress`` at 938 bytes per cycle (300 Mbit/s at 40 kHz): 5 min without loss.
+- CANape, 13.5 h at 40 kHz with about 228 bytes per cycle on ``DAQ_R5`` (73 Mbit/s, six DTOs per datagram): three invalid counters in 12.4 h, 3225 messages or 80 ms of the stream in all, and the measurement went on. The counters of the UltraZohm explained 6 of them: one datagram was dropped after all retries (``uz_xcp_gateway_sendto_dropped_count`` 1, ``uz_xcp_gateway_sendto_error_count`` 144). No other loss counter moved, and the DAQ ring was never more than 7 KB full, so the other 3219 messages were lost after the UltraZohm had sent them. Two of the three events fell into the second in which a Remote Desktop session reconnected to the PC. Windows counted no UDP receive errors and no discarded packets, so the loss was inside the USB network adapter of the PC or its driver.
+
+The Ethernet controller of the UltraZohm (GEM) honours pause frames from the network adapter of the PC and stops transmitting while they last; the controller counts them in its statistics register ``0xFF0E0164`` (cleared when read, readable with the debugger).
+Its 512 transmit descriptors cover about 76 ms at 40,000 datagrams per second.
+During a longer pause ``lwip_sendto()`` fails, and the gateway retries every 10 ms, up to 20 times, so that a pause of up to 200 ms costs no datagram (comment on ``UZ_XCP_GATEWAY_SEND_RETRY_MAX`` in ``uz_xcp_gateway.c``).
+The 144 send errors of the soak above were such pauses; the one dropped datagram met a pause of more than 126 ms while the gateway still retried only 5 times.
+The time until the gateway closes a session on a dead link grows with the retries, from about 1 s to about 4 s (see master supervision in :ref:`xcp_architecture`).
+
+For a soak, prefer a PCIe network adapter on the PC to one on USB, switch Energy-Efficient Ethernet and "Green Ethernet" off in the driver, give it more receive buffers, and do not reconnect a Remote Desktop session during the run.
 
 Load of the processors
 ----------------------
@@ -131,7 +146,7 @@ The bytes per cycle include the 48 bytes that ``isr_jitter.py`` itself measures.
 - Idle time of the A53: 69 % at 500 bytes per cycle and 40 % at 938 bytes per cycle at 40 kHz, 43 % at 3750 bytes per cycle at 10 kHz.
 - The DAQ ring was at most 4.6 % full (40 kHz, 938 bytes per cycle) and 6.9 % full (10 kHz, 3750 bytes per cycle). At 300 Mbit/s the A53 received about 8000 IPIs per second.
 - The diagnostics cost no more than a different link order of the same code (see the next point), measured with entries of 240 bytes: the R5 time profile (``UZ_XCP_PROFILE``, removed since), the asserts of the engine and ``XCP_ENABLE_TEST_CHECKS`` each, and 0.35 µs all three together. Only the two checks per ODT entry in the copy loop of the engine matter, with many small entries (see `Many separate signals`_).
-- Two builds of the same code with a different link order differ by up to 0.7 µs at 938 bytes per cycle (median), through conflicts in the instruction cache, while the same build repeats within 0.03 µs. Compare two firmware versions only by differences clearly above 0.5 µs, or link both in several orders (``link_order.py`` of the bench in November 2026 reordered the ``subdir.mk`` includes of ``Debug/makefile``).
+- Two builds of the same code with a different link order differ by up to 0.7 µs at 938 bytes per cycle (median), through conflicts in the instruction cache, while the same build repeats within 0.03 µs. Compare two firmware versions only by differences clearly above 0.5 µs, or link both in several orders (see :ref:`xcp_testing_isr_cost`).
 - Example: the loss report in the counter field (see :ref:`xcp_diagnostics`) first seemed to cost 0.5 µs. Linked in five orders, the firmware with it took 16.12 to 16.76 µs at 0 bytes and 18.26 to 18.90 µs at 900 bytes per cycle, the firmware without it 16.25 and 18.28 to 18.38 µs (median, without the ISR diagnostics). The loss report costs no measurable time.
 
 Many separate signals
@@ -242,7 +257,8 @@ Do not try these again without a new idea.
 Open points
 -----------
 
-- The DAQ budget counts bytes, not ODT entries, so many separate signals can still lock out the R5, now from about 200 at 40 kHz (see `Many separate signals`_). ``XcpGetDaqEventLoad()``, already a change of the engine for the budget, would have to count the entries too, and the budget would have to estimate the time in the interrupt from bytes, ODTs and entries.
+- The DAQ budget counts bytes, not ODT entries, so many separate signals can still lock out the R5, now from about 200 at 40 kHz (see `Many separate signals`_). ``XcpGetDaqEventLoad()``, already a change of the engine for the budget, would have to count the entries too, and the budget would have to estimate the time in the interrupt from bytes, ODTs and entries. A monitor of the main loop that sheds load before the R5 locks out is `issue 43 <https://github.com/ultrazohm/ultrazohm_sw/issues/43>`_.
+- Once in about 100 recordings on the test bench, the ``SHORT_UPLOAD`` commands after the stop of a measurement got no response for 1.5 s, and the next connection 7 s later worked. The counters of that run were lost, because the board was programmed again before the failure was noticed, and it did not come back in 80 recordings on the same firmware. If it shows again, read the counters of both processors (:ref:`xcp_diagnostics`) before anything else.
 - The changes of the engine for small entries (no checks per entry in the copy loop, copying small entries without ``memcpy()``) are candidates for the upstream XCPlite. The address extension per DAQ list is a setting of the engine and stays a change for the UltraZohm.
 - The DAQ records in the BTCM of the R5 instead of the OCM: ``ISR_Control`` 0.9 µs shorter at 938 bytes per cycle (median, compared with the best of four link orders of the same code), 1.4 µs shorter at the 99th percentile, and the R5 4 to 5 percentage points less busy, because the R5 no longer misses the data cache or cleans it for the records. The A53 was 1 percentage point less idle and carried the same data rate. It was measured with 48 KB in the BTCM, where the OCM ring has 112 KB: at 1200 bytes per cycle the ring then bridges a pause of the A53 of 1 ms instead of 2.4 ms. Not adopted.
 

@@ -15,11 +15,14 @@ Universities can obtain free licenses, while licenses for industrial use are sub
    See :doc:`XCP_usage` for the settings an A2L file for the UltraZohm needs. The tutorial below shows how to create such a project from scratch.
 
 .. important::
-   After cloning the repository, set the MAP file of this project once by hand.
-   The project stores the folder of ``Baremetal.elf`` as an absolute path, the one of the computer it was last saved on, and CANape does not accept a relative path there.
-   Open the project, select ``vitis\workspace\Baremetal\Debug\Baremetal.elf`` of your clone as the MAP file in the device configuration of the device ``UltraZohm``, and save the project.
-   Without this step CANape cannot update the addresses from your build.
-   CANape writes the new path into ``CANape.ini``. Do not commit this change.
+   The project stores the folder of ``Baremetal.elf`` relative to the project folder: ``MAPFILE_DIR=..\..\vitis\workspace\Baremetal\Debug\`` in ``CANape/UZ_XCP/CANape.ini``.
+   CANape resolves this folder when it opens the project, so each clone or worktree reads its own ``Baremetal.elf`` without a manual step.
+   The Write window of CANape shows the path of the ELF file it has loaded.
+   If it shows another path, select ``vitis\workspace\Baremetal\Debug\Baremetal.elf`` of your clone as the MAP file in the device configuration of the device ``UltraZohm``.
+
+   CANape replaces the relative folder with the absolute folder of your computer whenever it saves the project, and its MAP file dialog accepts absolute paths only.
+   Before you commit ``CANape.ini``, close CANape and set ``MAPFILE_DIR`` back to the relative folder in a text editor.
+   With an absolute folder in the repository, every other clone or worktree reads the ELF file of that folder and uses the addresses of a different build.
 
 .. warning::
    Several screenshots of the tutorial were taken with a different XCP slave. They show values that do not work with the UltraZohm: TCP, port 12340, a Max CTO of 32, a Max DTO of 220 and a time stamp of 2 bytes.

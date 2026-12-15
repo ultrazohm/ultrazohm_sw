@@ -212,7 +212,7 @@ Generate the Vitis workspace
 Headless Vitis workflow (Linux)
 *******************************
 
-Source the Vitis 2022.2 ``settings64.sh`` so that ``xsct``, ``vitis``, and ``hw_server`` are on ``PATH``.
+Source the ``settings64.sh`` of Vitis 2022.2 or 2024.2 so that ``xsct``, ``vitis``, and ``hw_server`` are on ``PATH``.
 Run the following commands from the repository root.
 Close Vitis before modifying its workspace from the command line.
 
@@ -277,7 +277,8 @@ For other working directories, supply the absolute path to the Tcl script; works
 ``generate-open`` generates the workspace and then starts Vitis.
 GUI actions require ``vitis`` on ``PATH`` and return after launching it; they do not wait for the GUI to close.
 
-These scripts target Vitis 2022.2.
+These scripts support Vitis 2022.2 and 2024.2.
+Under Vitis 2024.2, ``open`` starts the classic IDE.
 Programming also requires ``XILINX_VITIS`` to point to the installation containing its Tcl utility scripts.
 Use the vendor environment setup and installed JTAG drivers.
 Build and programming errors return a nonzero exit status; programming never proceeds after a failed build.

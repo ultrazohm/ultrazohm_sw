@@ -109,7 +109,7 @@ pub(crate) fn xsct() -> Result<PathBuf> {
         }
     }
     bail!(
-        "Vitis XSCT (xsct) not found on PATH. Load the Vitis 2022.2 environment (settings64.sh on Linux or a Vitis command prompt on Windows), then retry. These commands require XSCT, not only the Vitis GUI."
+        "Vitis XSCT (xsct) not found on PATH. Load the Vitis 2022.2 or 2024.2 environment (settings64.sh on Linux or a Vitis command prompt on Windows), then retry. These commands require XSCT, not only the Vitis GUI."
     )
 }
 

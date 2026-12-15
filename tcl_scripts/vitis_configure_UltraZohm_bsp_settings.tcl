@@ -14,6 +14,12 @@
 # limitations under the License.
 ###########################################################################
 
+# Vitis release of the running XSCT as a comparable number, e.g. 2024.2.
+proc uz_vitis_version {} {
+  if {![regexp {^xsct (\d+\.\d+)} [version] -> release]} { error "Cannot read the Vitis version from: [version]" }
+  return $release
+}
+
 proc uz_vitis_apply_freertos_bsp_settings {enable_dhcp} {
   puts "Info (UltraZohm): change FreeRTOS BSP settings"
 
@@ -54,16 +60,24 @@ proc uz_vitis_apply_freertos_bsp_settings {enable_dhcp} {
   }
 
   # Keep the FreeRTOS BSP limited to the libraries supported on A53.
-  bsp setlib -name lwip211
+  # Vitis 2022.2 ships lwip211; 2024.2 ships lwip220 and renames the DHCP address check.
+  if {[uz_vitis_version] >= 2024.2} {
+    set lwip_library lwip220
+    set dhcp_check lwip_dhcp_does_acd_check
+  } else {
+    set lwip_library lwip211
+    set dhcp_check dhcp_does_arp_check
+  }
+  bsp setlib -name $lwip_library
 
   foreach ip $disabled_ips {
     bsp setdriver -ip $ip -driver none
   }
 
   # get list of configurable parameters for lwip lib
-  #bsp listparams -lib lwip211
+  #bsp listparams -lib $lwip_library
   bsp config api_mode SOCKET_API
-  bsp config dhcp_does_arp_check $enable_dhcp
+  bsp config $dhcp_check $enable_dhcp
   bsp config lwip_dhcp $enable_dhcp
   # increase heap size of freertos, to fix javascope glitches
   bsp config total_heap_size 200000000

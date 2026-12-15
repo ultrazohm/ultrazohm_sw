@@ -29,8 +29,8 @@
 # >= 2 tasks are woken during one scheduler-suspension window -> infinite loop
 # in xTaskResumeAll, all interrupts masked, total A53 freeze (stochastic,
 # minutes-scale, load-dependent). Fixed upstream in embeddedsw >= 2023.1
-# (kernel >= 10.5.1); this proc then finds the define already present and only
-# logs.
+# (kernel >= 10.5.1, Vitis 2024.2); this proc then finds the define in the
+# port's portmacro.h and only logs.
 ###########################################################################
 
 proc uz_vitis_patch_freertos_bsp {ws_path} {
@@ -57,6 +57,14 @@ proc uz_vitis_patch_freertos_bsp {ws_path} {
     if {[string first "portMEMORY_BARRIER" $data] >= 0} {
       puts "Info (UltraZohm): portMEMORY_BARRIER already present in $f"
       continue
+    }
+    set port_header [file join [file dirname $f] portmacro.h]
+    if {[file exists $port_header]} {
+      set fp [open $port_header r]; set port_data [read $fp]; close $fp
+      if {[regexp -line {^\s*#\s*define\s+portMEMORY_BARRIER} $port_data]} {
+        puts "Info (UltraZohm): portMEMORY_BARRIER already defined in $port_header"
+        continue
+      }
     }
     set idx [string first $anchor $data]
     if {$idx < 0} {

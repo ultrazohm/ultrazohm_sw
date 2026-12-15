@@ -1596,130 +1596,145 @@ DUAL: on falling and rising edge*/
     /end TYPEDEF_STRUCTURE
 
     /begin INSTANCE Global_Data "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      DS_Data 0x4004D950
+      DS_Data 0x4004DD40
       SYMBOL_LINK "Global_Data" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.aa "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      AnalogAdapters 0x4004DA60
+      AnalogAdapters 0x4004DE50
       SYMBOL_LINK "Global_Data.aa" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.av "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      actualValues 0x4004D980
+      actualValues 0x4004DD70
       SYMBOL_LINK "Global_Data.av" 0
     /end INSTANCE
 
     /begin INSTANCE Global_Data.rasv "complete structure; layout from the ELF DWARF via tools/xcp_test/dwarf_structs.py, address refreshes from the ELF through SYMBOL_LINK"
-      referenceAndSetValues 0x4004D950
+      referenceAndSetValues 0x4004DD40
       SYMBOL_LINK "Global_Data.rasv" 0
     /end INSTANCE
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge10DutyCycle ""
-      VALUE 0x4004D974 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD64 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge10DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge11DutyCycle ""
-      VALUE 0x4004D978 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD68 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge11DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge12DutyCycle ""
-      VALUE 0x4004D97C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD6C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge12DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge1DutyCycle ""
-      VALUE 0x4004D950 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD40 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge1DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge2DutyCycle ""
-      VALUE 0x4004D954 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD44 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge2DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge3DutyCycle ""
-      VALUE 0x4004D958 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD48 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge3DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge4DutyCycle ""
-      VALUE 0x4004D95C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD4C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge4DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge5DutyCycle ""
-      VALUE 0x4004D960 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD50 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge5DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge6DutyCycle ""
-      VALUE 0x4004D964 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD54 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge6DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge7DutyCycle ""
-      VALUE 0x4004D968 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD58 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge7DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge8DutyCycle ""
-      VALUE 0x4004D96C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD5C __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge8DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin CHARACTERISTIC Global_Data.rasv.halfBridge9DutyCycle ""
-      VALUE 0x4004D970 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
+      VALUE 0x4004DD60 __Float32_Value 0 NO_COMPU_METHOD -3.40282346639E+38 3.40282346639E+38
       SYMBOL_LINK "Global_Data.rasv.halfBridge9DutyCycle" 0
     /end CHARACTERISTIC
 
     /begin MEASUREMENT ISR_execution_time_us "live from timingR5 (uz_SystemTime)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x4004EC8C
+      ECU_ADDRESS 0x4004F07C
       SYMBOL_LINK "timingR5.isr_execution_time_us" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT ISR_period_us "live from timingR5 (uz_SystemTime)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x4004EC88
+      ECU_ADDRESS 0x4004F078
       SYMBOL_LINK "timingR5.isr_period_us" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT System_UpTime_seconds ""
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x400AE5A0
+      ECU_ADDRESS 0x400AE9A0
       SYMBOL_LINK "System_UpTime_seconds" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT interrupt_counter "ISR tick counter, live from timingR5 (complete count, no wrap)"
       A_UINT64 NO_COMPU_METHOD 0 0 0 1.84467440737E+19
-      ECU_ADDRESS 0x4004EC90
+      ECU_ADDRESS 0x4004F080
       SYMBOL_LINK "timingR5.interrupt_counter" 0
     /end MEASUREMENT
 
     /begin MEASUREMENT lifecheck "control cycles since start modulo 1000, refreshed every control cycle right before the DAQ_R5 sampling; a jump in a DAQ_R5 recording = lost samples (javascope/check_lifecheck.py)"
       FLOAT32_IEEE NO_COMPU_METHOD 0 0 0 999
-      ECU_ADDRESS 0x400AE598
+      ECU_ADDRESS 0x400AE998
       SYMBOL_LINK "lifecheck" 0
     /end MEASUREMENT
 
     /begin INSTANCE timingR5 ""
-      uz_SystemTime 0x4004EC88
+      uz_SystemTime 0x4004F078
       SYMBOL_LINK "timingR5" 0
     /end INSTANCE
 
     /begin INSTANCE ultrazohm_state ""
-      ultrazohm_state_t 0x4004D8CC
+      ultrazohm_state_t 0x4004DCBC
       SYMBOL_LINK "ultrazohm_state" 0
     /end INSTANCE
 
     /begin MEASUREMENT ultrazohm_state.current_state ""
       UBYTE platform_state_t 0 0 0 255
-      ECU_ADDRESS 0x4004D8CC
+      ECU_ADDRESS 0x4004DCBC
       SYMBOL_LINK "ultrazohm_state.current_state" 0
     /end MEASUREMENT
+
+    /begin CHARACTERISTIC ultrazohm_state.js_enable_system "Enable System request: write 1, the state machine clears it"
+      VALUE 0x4004DCC9 __UByte_Value 0 NO_COMPU_METHOD 0 1
+      SYMBOL_LINK "ultrazohm_state.js_enable_system" 0
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC ultrazohm_state.js_enable_control "Enable Control request: write 1, the state machine clears it"
+      VALUE 0x4004DCCA __UByte_Value 0 NO_COMPU_METHOD 0 1
+      SYMBOL_LINK "ultrazohm_state.js_enable_control" 0
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC ultrazohm_state.js_stop "Stop request: write 1, the state machine clears it"
+      VALUE 0x4004DCCB __UByte_Value 0 NO_COMPU_METHOD 0 1
+      SYMBOL_LINK "ultrazohm_state.js_stop" 0
+    /end CHARACTERISTIC
 
     /begin MEASUREMENT uz_xcp_gateway_command_count "A53: command datagrams handed to the R5 [OCM address 0xFFFFC020, word 6 of the gateway counters]"
       ULONG NO_COMPU_METHOD 0 0 0 4294967295
@@ -1825,6 +1840,10 @@ DUAL: on falling and rising edge*/
 
     /begin RECORD_LAYOUT __Float32_Value
       FNC_VALUES 1 FLOAT32_IEEE ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+
+    /begin RECORD_LAYOUT __UByte_Value
+      FNC_VALUES 1 UBYTE ROW_DIR DIRECT
     /end RECORD_LAYOUT
 
   /end MODULE

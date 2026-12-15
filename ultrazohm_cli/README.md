@@ -416,7 +416,8 @@ Existing profiles are validated strictly, never silently rewritten.
 Python `load_or_seed_profile(path, mapping)` seeds missing defaults atomically; `save_profile(path, profile, mapping)` validates against firmware before replacing the file.
 DataViewer uses these same helpers; view preferences remain independent.
 
-XSCT selection uses an explicit launcher, then the workspace's saved `tools.json` selection, then PATH.
+XSCT selection uses an explicit launcher, then the workspace's saved `tools.json` selection, then the `XSCT` environment variable, then PATH, then the default Vitis 2022.2 install (`C:\Xilinx\Vitis\2022.2\bin\xsct.bat` or `/tools/Xilinx/Vitis/2022.2/bin/xsct`).
+The Tcl entry point rejects any other Vitis version before it touches the workspace.
 A missing or invalid saved launcher reports an error rather than silently selecting another installation.
 Python `save_xsct`, `saved_xsct`, and `resolve_xsct` in `ultrazohm_cli.configuration` share the native ultrazohm-cli's logic.
 Saving or inspecting a launcher does not change the caller's PATH.

@@ -90,7 +90,7 @@ enum Command {
     Serve {
         #[arg(long, hide = true)]
         launch_id: Option<String>,
-        /// XSCT launcher on the service machine; otherwise use its PATH.
+        /// XSCT launcher on the service machine; otherwise tools.json, XSCT, PATH, then the default install.
         #[arg(long)]
         xsct: Option<PathBuf>,
         #[command(flatten)]

@@ -71,7 +71,7 @@ Configuration and files
    * - Startup profile
      - Explicit ultrazohm-cli process profile, then checkout ``artifacts/_user/settings.json``, then built-in defaults; saved profiles are validated strictly.
    * - XSCT selection
-     - Explicit ultrazohm-cli process ``--xsct``, then checkout ``tools.json`` under ``artifacts/_user``, then PATH.
+     - Explicit ultrazohm-cli process ``--xsct``, then checkout ``tools.json`` under ``artifacts/_user``, then ``XSCT``, then PATH, then the default Vitis 2022.2 install.
    * - DataViewer layout / live preferences
      - ``viewer.ini`` / ``live_view.json`` under checkout ``artifacts/_user``.
    * - Application defaults
@@ -97,7 +97,7 @@ Connect and Flash UZ require successful preparation; attaching does not.
 Connect launches ``serve --repo PATH --profile settings.json``; the service validates the saved preferences and exposes the effective configuration through ``catalog``.
 Restart the service to select a different repository.
 
-Use **Browse for XSCT** when Vitis is missing from PATH; the selection is stored in ``tools.json``.
+Use **Browse for XSCT** when Vitis is neither on PATH nor at the default install; the selection is stored in ``tools.json``.
 Firmware operations need Vitis 2022.2, a generated workspace with its hardware export, and JTAG access.
 Flash UZ uses the Tcl scripts embedded when the ultrazohm-cli was built.
 Later script edits need an ultrazohm-cli rebuild and service restart, unless ``UZ_CLI_TCL_DIR`` is set before the service starts.

@@ -200,11 +200,9 @@ Interfaces of Cabinet
    :maxdepth: 1
    :caption: XCP Communication
 
-   XCP/XCP_intro
    XCP/XCP_usage
    XCP/XCP_architecture
    XCP/XCP_diagnostics
    XCP/XCP_testing
-   XCP/XCP_performance
    XCP/CANape
 

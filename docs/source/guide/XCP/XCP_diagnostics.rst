@@ -9,29 +9,19 @@ A message that was lost before this point, in one of the buffers of the UltraZoh
 So the master sees every lost message as a gap in the transport counter, and CANape reports it as an invalid counter with the real number of lost messages.
 Both processors also count every loss, and all counters can be read over XCP itself.
 
-Where data can wait or get lost
--------------------------------
+Where data can get lost
+-----------------------
 
-.. mermaid::
-    :align: center
-    :caption: Buffers on the way of the measurement data and the counter that belongs to each of them
+Measurement data passes three buffers on its way to the PC, and each has a counter for what it dropped:
 
-    flowchart TB
-      isr["R5 ISR_Control"] --> ring["DAQ ring in the OCM, 112 KB"]
-      ring --> q2["A53 DAQ queue, 65536 segments"]
-      q2 --> udp["UDP send"]
-      udp --> pc["PC"]
-      ring -. "full" .-> c1(["uz_xcp_transport_dto_lost_count"])
-      q2 -. "full" .-> c3(["uz_xcp_gateway_daq_queue_dropped_dto_count"])
-      udp -. "failed after<br>all retries" .-> c4(["uz_xcp_gateway_sendto_dropped_count"])
+- the DAQ ring in the OCM (112 KB), filled by ``ISR_Control`` of the R5: ``uz_xcp_transport_dto_lost_count``;
+- the DAQ queue of the A53 (65536 segments): ``uz_xcp_gateway_daq_queue_dropped_dto_count``;
+- the UDP send, after all retries: ``uz_xcp_gateway_sendto_dropped_count``.
 
-A DTO lost in the DAQ ring or the DAQ queue is reported by the next DTO or response that goes out.
-DTOs still unreported when the measurement stops are reported by the response to the stop command, so the losses at the end of a measurement are gaps as well.
-One message reports at most 32766 lost messages (``UZ_XCP_CTR_SKIP_MAX``, less than half of the 16-bit counter range, so that no master can take the step for a late or repeated message); a larger loss is spread over the following messages.
-Losses of a previous measurement or session are not reported in a new one.
-
-A datagram that could not be sent (``uz_xcp_gateway_sendto_dropped_count``) was stamped already, so its messages are gaps by themselves.
+A DTO lost in the ring or the queue is reported by the next DTO or response that goes out; DTOs still unreported when the measurement stops are reported by the response to the stop command.
+A datagram that could not be sent was stamped already, so its messages are gaps by themselves.
 A gap that none of these counters explains was lost on the wire or in the PC.
+Losses of a previous measurement or session are not reported in a new one.
 
 Commands take the opposite way through the CMD ring.
 A command datagram that does not fit into it is dropped and counted in ``uz_xcp_gateway_command_dropped_count``; the master repeats the command after its timeout.
@@ -39,8 +29,7 @@ A command datagram that does not fit into it is dropped and counted in ``uz_xcp_
 To check a recording itself for lost samples, measure ``lifecheck`` (in ``CANape/UZ_XCP/uz.A2L``) on the event ``DAQ_R5``.
 It counts the control cycles modulo 1000 and is refreshed right before the sampling, so consecutive samples differ by 1, from 999 back to 0.
 Any other step is a loss, wherever it happened.
-``javascope/check_lifecheck.py``, written for JavaScope logs, finds such steps in a CSV file with ``;`` as separator, ``.`` as decimal point, one header row and a column whose name contains ``lifecheck``.
-``interrupt_counter`` is the same count without the wrap.
+``javascope/check_lifecheck.py`` finds such steps in a CSV file with ``;`` as separator, ``.`` as decimal point, one header row and a column whose name contains ``lifecheck``.
 
 Reading the counters
 --------------------
@@ -151,7 +140,7 @@ A53 gateway counters
    * - ``uz_xcp_gateway_sendto_error_count``
      - ``0xFFFFC030``
      - may count
-     - Send attempts that failed and were repeated after 10 ms, up to 20 times. They count while the Ethernet controller is paused by pause frames from the network adapter of the PC for longer than its transmit ring covers, about 76 ms at 40,000 datagrams per second (see :ref:`xcp_performance`).
+     - Send attempts that failed and were repeated after 10 ms, up to 20 times, for example while the network adapter of the PC pauses the Ethernet controller of the UltraZohm.
    * - ``uz_xcp_gateway_sendto_dropped_count``
      - ``0xFFFFC034``
      - 0
@@ -172,13 +161,6 @@ A53 gateway counters
      - ``0xFFFFC044``
      - 0
      - DTOs in the segments that the full DAQ queue dropped (``uz_xcp_gateway_daq_queue_dropped_count`` counts the segments). The master sees each of them as a gap in the transport counter.
-
-Consistency checks of the engine
---------------------------------
-
-The engine contains consistency checks from upstream XCPlite, some of them in the code that runs in the control interrupt.
-The Debug build of Vitis keeps them active, and a failing check stops the R5.
-To measure what they cost, or to build without them, set ``UZ_XCP_ENGINE_ASSERTS`` to ``0`` in ``xcplib_r5_cfg.h``.
 
 Troubleshooting
 ---------------
@@ -206,13 +188,13 @@ Troubleshooting
    * - CANape reports invalid counters
      - Messages were lost. Compare their number with the change of ``uz_xcp_transport_dto_lost_count`` and ``uz_xcp_gateway_daq_queue_dropped_dto_count`` (lost before the counter was stamped) and ``uz_xcp_gateway_sendto_dropped_count`` (datagrams lost after it). What these counters do not explain was lost in the network or in the PC.
    * - Gaps in the measurement, no counter of the UltraZohm changed
-     - Loss in the network or in the PC. Increase the receive buffer of the PC or reduce the data rate with a slower raster. On a Windows PC, ``netstat -s -p udp`` shows receive errors, ``Get-NetAdapterStatistics`` discarded packets, and the event log (System, TerminalServices, Winlogon, Task Scheduler) what happened on the PC at the time of the loss. ``WriteWindow.log`` in the CANape project folder has the time of every CANape message. On the test bench a Remote Desktop reconnect and a USB network adapter were the causes, see the long runs in :ref:`xcp_performance`.
+     - Loss in the network or in the PC. Increase the receive buffer of the PC or reduce the data rate with a slower raster. On a Windows PC, ``netstat -s -p udp`` shows receive errors and ``Get-NetAdapterStatistics`` discarded packets; the event log shows what happened on the PC at the time of the loss, and ``WriteWindow.log`` in the CANape project folder has the time of every CANape message. A Remote Desktop reconnect and a network adapter on USB caused such losses on the test bench.
    * - ``uz_xcp_gateway_daq_queue_dropped_count`` increases
      - The A53 cannot send the datagrams fast enough. At 40 kHz the DTOs of one control cycle must fit into one datagram of 1400 bytes; measure less on ``DAQ_R5`` or move signals to a slower raster.
    * - ``uz_xcp_transport_dto_lost_count`` increases
      - The A53 does not empty the DAQ ring: the gateway is stalled or not running, or more data arrives than it can carry (then ``uz_xcp_gateway_daq_level_max_bytes`` is close to 114688).
    * - Commands are slow or time out during a measurement
-     - The main loop of the R5 gets too little time. Check that the DAQ budget was not raised.
+     - The main loop of the R5 gets too little time. Check that the DAQ budget was not raised, and how many separate variables are measured on ``DAQ_R5`` (see the limits in :ref:`xcp_usage`).
    * - CANape reports a timeout during a running measurement
      - Use a command timeout ``T1`` of 5000 ms in the A2L file.
    * - Measurement stops by itself, ``uz_xcp_gateway_master_lost_count`` increased
@@ -223,9 +205,7 @@ Troubleshooting
      - Restart CANape. A running CANape keeps the protocol settings it loaded, for example the unit of the time stamp.
    * - ``CANape.ini`` does not contain the settings that CANape shows
      - CANape writes its settings into ``CANape.ini`` only when the project is saved. Until then they are in ``~CANape_INI.TMP`` in the project folder.
-   * - ``xcp_poll.py --stress`` reports duplicated counter values
-     - The UltraZohm sent the content of a datagram twice. Check the gateway for a transmit buffer that is reused before its datagram has left, see the design decisions in :ref:`xcp_architecture`.
    * - The A53 stops answering after minutes under load (no ping), while the R5 keeps running
      - The FreeRTOS kernel was built without ``portMEMORY_BARRIER``. Without it the compiler moves a load out of a loop in the scheduler, which then never ends inside a critical section. ``tcl_scripts/vitis_patch_UltraZohm_freertos_bsp.tcl`` inserts the definition into the generated ``FreeRTOSConfig.h``; the scripts that generate the workspace and update the platform call it. A BSP generated in another way, or a generation that failed for example on a file locked by another program, lacks it. Check that ``FreeRTOSConfig.h`` of the FreeRTOS BSP defines ``portMEMORY_BARRIER``, then rebuild the BSP and the FreeRTOS application.
 
-The test procedure with the expected results is described in :ref:`xcp_testing`, the measured performance in :ref:`xcp_performance`.
+The checks after a change of the XCP code are described in :ref:`xcp_testing`.

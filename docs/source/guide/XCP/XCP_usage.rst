@@ -1,11 +1,26 @@
 .. _xcp_usage:
 
-=========
-Using XCP
-=========
+===
+XCP
+===
 
-This page shows how to switch the UltraZohm from the JavaScope to XCP, how to check the connection without CANape, and how to get an A2L file.
-The implementation is explained in :ref:`xcp_architecture`.
+XCP (Universal Measurement and Calibration Protocol) is the ASAM standard for measuring and calibrating the variables of an embedded system by their memory addresses.
+An A2L file describes the variables, and an XCP master such as CANape reads and writes them while the application runs.
+XCP separates the protocol from the transport, so the same protocol runs on CAN, Ethernet, USB and other interfaces.
+
+On the UltraZohm the open-source engine `XCPlite <https://github.com/vectorgrp/XCPlite>`_ (Vector, MIT license) runs on the R5 next to the control algorithm, and the A53 forwards the XCP frames to Ethernet (UDP).
+Every global and every ``static`` variable of the R5 application can therefore be measured and calibrated by its address, without changing the code.
+XCP is an alternative to the JavaScope and is selected at compile time.
+
+This page shows how to switch from the JavaScope to XCP, how to check the connection without CANape, how to get an A2L file, and what the limits are.
+
+- :doc:`XCP_architecture` explains the implementation: the rasters, the DAQ budget and the memory access rules.
+- :doc:`XCP_diagnostics` lists the counters and typical problems.
+- :doc:`XCP_testing` is the check list after a change of the XCP code.
+- :doc:`CANape` is a tutorial for the A2L file and the CANape project.
+
+XCP masters are CANape (Vector), INCA (ETAS), ControlDesk (dSPACE), PCAN-Explorer (PEAK-System), pyXCP (open source) and MATLAB/Simulink.
+Vector's reference book `XCP – The Standard Protocol for ECU Development <https://www.vector.com/int/en/download/reference-book-xcp-the-standard-protocol-for-ecu-development-pdf/>`_ is free.
 
 .. _xcp_usage_select:
 
@@ -20,31 +35,8 @@ One of them is selected at compile time, for both processors at once, in ``vitis
     /* <<< select the logging path here >>> */
     #define UZ_LOGGING_PATH UZ_LOGGING_PATH_XCP        // or UZ_LOGGING_PATH_JAVASCOPE
 
-.. mermaid::
-    :align: center
-    :caption: What the switch selects on each processor
-
-    flowchart TB
-      sw["UZ_LOGGING_PATH<br>shared/uz_logging_path.h"]
-      sw -- "UZ_LOGGING_PATH_JAVASCOPE" --> js
-      sw -- "UZ_LOGGING_PATH_XCP" --> xcp
-      subgraph js["JavaScope"]
-        direction TB
-        js1["R5: JavaScope_update() in ISR_Control"]
-        js2["A53: JavaScope TCP server"]
-        js3["PC: JavaScope GUI"]
-        js1 --> js2 --> js3
-      end
-      subgraph xcp["XCP"]
-        direction TB
-        x1["R5: XCPlite engine"]
-        x2["A53: UDP gateway, port 5556"]
-        x3["PC: CANape or xcp_poll.py"]
-        x1 --> x2 --> x3
-      end
-
 After changing the switch, **build and flash both applications** (Baremetal and FreeRTOS).
-A JavaScope build does not contain the XCP code: each XCP source file compiles only when ``UZ_XCP_ENABLE`` is 1, which the same header sets for ``UZ_LOGGING_PATH_XCP``.
+A JavaScope build does not contain the XCP code.
 The R5 publishes its setting at start-up and the A53 compares it with its own.
 If the two applications on the board were built with different settings, the A53 prints a warning on the serial console when the network is up:
 
@@ -108,27 +100,14 @@ For overload tests, ``--daq-budget`` raises the budget for one run and restores 
 The data rate it prints at the start assumes 10 kHz; the summary at the end shows the real one.
 
 The stress test prints the data rate, the gaps in the transport counter and the change of the counters of :ref:`xcp_diagnostics` during the run.
-The complete test procedure is described in :ref:`xcp_testing`.
 Its exit code tells the result:
 
-.. list-table::
-   :header-rows: 1
-   :widths: 10 90
-
-   * - Code
-     - Result
-   * - 0
-     - passed: every transport counter value arrived once, and no buffer of the UltraZohm dropped data
-   * - 1
-     - no measurement data received
-   * - 2
-     - gaps in the transport counter that no loss counter of the UltraZohm explains (lost after sending: lwIP, wire, PC), or duplicates
-   * - 3
-     - data dropped inside the UltraZohm before the transport counter was stamped (``uz_xcp_transport_dto_lost_count``, ``uz_xcp_gateway_daq_queue_dropped_dto_count`` or ``uz_xcp_gateway_response_queue_dropped_count`` increased); these losses are counter gaps as well
-   * - 4
-     - these loss counters could not be read; typically the main loop of the R5 had no time to execute commands
-   * - 5
-     - the start was refused by the DAQ budget of the R5
+- 0: passed, every transport counter value arrived once, and no buffer of the UltraZohm dropped data;
+- 1: no measurement data received;
+- 2: gaps in the transport counter that no loss counter of the UltraZohm explains, so the data was lost after sending (lwIP, wire, PC), or duplicates;
+- 3: data dropped inside the UltraZohm before the transport counter was stamped; these losses are counter gaps as well;
+- 4: the loss counters could not be read, typically because the main loop of the R5 had no time to execute commands;
+- 5: the start was refused by the DAQ budget of the R5.
 
 A2L file
 --------
@@ -198,24 +177,16 @@ Settings that an A2L file for the UltraZohm must contain:
 Measure
 -------
 
-Assign every signal to the slowest raster that is sufficient.
+Assign every signal to the slowest raster that is sufficient (``DAQ_R5`` fires in every control cycle, the others every 1 ms to 1 s, see :ref:`xcp_architecture_rasters`).
 A measurement on ``DAQ_R5`` produces one sample per control cycle; 2000 bytes per cycle at 10 kHz are already 160 Mbit/s.
 
 Every sample carries the start of its control interrupt, read from the 100 MHz system timer of ``uz_SystemTime``.
 Consecutive samples on ``DAQ_R5`` are therefore one control period apart, give or take the interrupt latency.
 CANape converts the time of the UltraZohm to the clock of the PC, so the times in a recording also contain the drift between the two clocks (about 17 ppm on the test bench).
 
-In November 2026 the current version, with the ring buffers in the OCM, was measured on the test bench:
-
-- 300 Mbit/s ran without any loss, both at 40 kHz (938 bytes per cycle) and at 10 kHz (3750 bytes per cycle). At 40 kHz the control interrupt took 73 % of the time of the R5, and the A53 was idle 40 % of the time.
-- At 40 kHz, 1350 bytes per cycle (432 Mbit/s) ran without loss. From 1400 bytes per cycle on, the DTOs of one cycle no longer fit into one datagram, and the A53 dropped data in its DAQ queue, because it sends at most 60,000 to 70,000 datagrams per second.
-- From about 2800 bytes per cycle at 40 kHz, the main loop of the R5 no longer got enough time to execute commands. The DAQ budget now refuses such a measurement before it starts.
-- A command took about 0.22 to 0.26 ms from the PC back to the PC in the median, with and without a running measurement.
-
 At 40 kHz, keep the data on ``DAQ_R5`` so small that the DTOs of one cycle fit into one datagram of 1400 bytes, which is about 1350 bytes in one DAQ list, and put everything else on a slower raster.
-The DAQ budget of 1250 bytes per cycle stays below this.
-Each ODT also costs time in the interrupt, see :ref:`xcp_architecture`.
-All measurements, the limits and the open points are collected in :ref:`xcp_performance`.
+The DAQ budget of 1250 bytes per cycle stays below this (see :ref:`xcp_architecture_budget`).
+Each ODT also costs time in the interrupt, see :doc:`XCP_architecture`.
 
 .. warning::
    Every variable that is not adjacent in memory to another measured one is an ODT entry of its own and costs about 0.03 µs per control cycle, in addition to its bytes. At 40 kHz, about 200 separate variables on ``DAQ_R5`` (an estimate) lock out the main loop of the R5, although they are only 800 bytes: the measurement can then no longer be stopped, and only a reset of the board ends it. The DAQ budget counts bytes only and does not refuse such a measurement. Up to 150 separate variables at 40 kHz were safe on the test bench. Variables of one structure or array that are measured together are merged into one entry by CANape and cost little.
@@ -254,4 +225,6 @@ Limits
 - Only memory of the R5 can be accessed. Variables of the A53 application and registers in the PL are not reachable.
 - The measurement configuration is limited by the DAQ tables of the R5 (6 KB, about 1200 signals in total). A larger configuration is refused with ``ERR_MEMORY_OVERFLOW``. The size is set with ``OPTION_DAQ_MEM_SIZE`` in ``xcplib_r5_cfg.h``.
 - The amount of measurement data per control cycle is limited by the DAQ budget (1250 bytes at 40 kHz, 5000 bytes at 10 kHz). A larger measurement is refused with ``ERR_DAQ_CONFIG``, see :ref:`xcp_architecture_budget`.
+- The A53 sends at most about 60,000 datagrams per second. At 40 kHz the DTOs of one control cycle must therefore fit into one datagram of 1400 bytes: 1350 bytes per cycle (432 Mbit/s) ran without loss on the test bench, and from 1400 bytes per cycle on the A53 dropped data. At 10 kHz, 3750 bytes per cycle (300 Mbit/s) ran without loss.
 - The number of separate variables per control cycle is not limited, but each costs about 0.03 µs in the control interrupt. At 40 kHz, about 200 lock out the R5 (see the warning in `Measure`_).
+- A command takes about 0.25 ms from the PC back to the PC, with or without a running measurement. Other programs on the PC can delay it by milliseconds.

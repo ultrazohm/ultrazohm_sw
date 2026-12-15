@@ -3,6 +3,7 @@
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import os
 import pathlib
 import sys
 
@@ -48,7 +49,9 @@ pio.templates.default = \"plotly_white\"
 
 templates_path = ['_templates']
 exclude_patterns = []
+# Purple UZ symbol (copy of ultrazohm-extension/media/ultrazohm.svg), used as favicon and header logo.
 html_favicon = "favicon.svg"
+html_logo = "favicon.svg"
 
 tikz_proc_suite = "GhostScript"
 breathe_projects = {"doxygen_baremetal_r5": "../doxygen_output/xml"}
@@ -70,9 +73,43 @@ html_theme = 'pydata_sphinx_theme'
 html_theme_options = {
     "navigation_with_keys": True,
     "use_edit_page_button": True,
+    # Show the project name next to the header logo.
+    "logo": {"text": "UltraZohm"},
+    # Loaded from a URL so the theme adds a close button (hidden for 14 days).
+    # Text: docs/source/_static/announcement.html
+    "announcement": "https://ultrazohm.org/_static/announcement.html",
+    "github_url": "https://github.com/ultrazohm/ultrazohm_sw",
+    # Version dropdown: main is published at the site root, develop under /dev/.
+    # CI sets DOCS_VERSION to "stable" or "dev"; see .github/workflows/github_pages.yml.
+    "switcher": {
+        "json_url": "https://ultrazohm.org/_static/switcher.json",
+        "version_match": os.environ.get("DOCS_VERSION", "dev"),
+    },
+    # Do not fetch switcher.json during the build, so -W builds work offline.
+    "check_switcher": False,
+    "navbar_end": ["version-switcher", "theme-switcher", "navbar-icon-links"],
+    # Privacy-friendly analytics by Plausible (no cookies), see
+    # https://pydata-sphinx-theme.readthedocs.io/en/stable/user_guide/analytics.html
+    "analytics": {
+        "plausible_analytics_domain": "ultrazohm.org",
+        "plausible_analytics_url": "https://plausible.io/js/pa-D3dpNGPEIgNgFWOXYoaGE.js",
+    },
 }
 
-# html_static_path = ['_static']
+html_static_path = ['_static']
+
+
+# The theme only loads the Plausible script. The site-specific pa-*.js script
+# additionally needs this init call from the Plausible snippet to start tracking.
+def setup(app):
+    app.add_js_file(
+        None,
+        body=(
+            "window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},"
+            "plausible.init=plausible.init||function(i){plausible.o=i||{}};"
+            "plausible.init();"
+        ),
+    )
 
 html_context = {
     "github_user": "ultrazohm",  # Username

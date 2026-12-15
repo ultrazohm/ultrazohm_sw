@@ -26,7 +26,9 @@ class HeadlessBuildTest(unittest.TestCase):
                 folder.mkdir(parents=True)
                 (folder / f"{name}.elf").touch()
             harness = scripts / "test.tcl"
-            harness.write_text(VERSION_STUB + """set ::env(XILINX_VITIS) /fake/vitis
+            harness.write_text(
+                VERSION_STUB
+                + """set ::env(XILINX_VITIS) /fake/vitis
 proc setws {args} {}
 proc platform {args} {puts "CALL platform $args"}
 proc app {args} {
@@ -41,7 +43,8 @@ set config [lindex $argv 1]
 set fail [lindex $argv 2]
 set argv [list [lindex $argv 0]]
 source [file join [file dirname [info script]] vitis_headless.tcl]
-""")
+"""
+            )
             return subprocess.run(
                 ["tclsh", str(harness), action, config, str(int(fail))],
                 env={
@@ -82,7 +85,9 @@ source [file join [file dirname [info script]] vitis_headless.tcl]
     def run_entry_point(self, tmp, stubs, action, env):
         """Source the checked-in entry point after the stubbed XSCT commands."""
         harness = Path(tmp) / "test.tcl"
-        harness.write_text(stubs + f"source {{{ROOT / 'tcl_scripts/vitis_headless.tcl'}}}\n")
+        harness.write_text(
+            stubs + f"source {{{ROOT / 'tcl_scripts/vitis_headless.tcl'}}}\n"
+        )
         return subprocess.run(
             ["tclsh", str(harness), action],
             env=env,
@@ -97,7 +102,9 @@ source [file join [file dirname [info script]] vitis_headless.tcl]
             env = {**os.environ, "UZ_WORKSPACE_ROOT": tmp}
             result = self.run_entry_point(tmp, stub, "generate", env)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('Vitis 2022.2 is required, found "xsct 2024.2.0"', result.stderr)
+            self.assertIn(
+                'Vitis 2022.2 is required, found "xsct 2024.2.0"', result.stderr
+            )
             self.assertFalse((Path(tmp) / "vitis/workspace").exists())
 
     def test_incremental_does_not_force_generation_or_configuration(self):
@@ -227,7 +234,9 @@ check {![uz_can_make $workspace $signature $stamp]}
                     f".PHONY: all\nall: {app}.elf\n{app}.elf: source.c header.h\n\tcp source.c $@\n"
                 )
             harness = scripts / "test.tcl"
-            harness.write_text(VERSION_STUB + """set ::env(XILINX_VITIS) [lindex $argv 1]
+            harness.write_text(
+                VERSION_STUB
+                + """set ::env(XILINX_VITIS) [lindex $argv 1]
 set argv [list [lindex $argv 0]]
 proc setws {args} {}
 proc disconnect {} {}
@@ -238,7 +247,8 @@ proc app {args} {
     }
 }
 source [file join [file dirname [info script]] vitis_headless.tcl]
-""")
+"""
+            )
 
             def run(action):
                 return subprocess.run(

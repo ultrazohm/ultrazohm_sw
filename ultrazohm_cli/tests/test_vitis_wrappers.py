@@ -134,7 +134,9 @@ class FirmwareWrapperTest(unittest.TestCase):
                         text=True,
                         timeout=10,
                     )
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )
                     self.assertIn(action, json.loads(report.read_text())[0])
 
     @unittest.skipIf(
@@ -144,7 +146,7 @@ class FirmwareWrapperTest(unittest.TestCase):
     def test_missing_launcher(self):
         env = {**os.environ, "PATH": SYSTEM_PATH}
         env.pop("XSCT", None)
-        for command, action in wrapper_commands():
+        for command, _ in wrapper_commands():
             with self.subTest(command=command):
                 result = subprocess.run(
                     command, env=env, capture_output=True, text=True, timeout=10

@@ -1,4 +1,4 @@
-# Batch entry point for Vitis 2022.2. Pass arguments as argv, not Tcl source text.
+# Batch entry point for Vitis XSCT 2022.2 or 2024.2. Pass arguments as argv, not Tcl source text.
 set script_dir [file dirname [file normalize [info script]]]
 if {[info exists ::env(UZ_WORKSPACE_ROOT)]} {
     set workspace [file normalize [file join $::env(UZ_WORKSPACE_ROOT) vitis/workspace]]
@@ -92,7 +92,7 @@ if {[catch {
             }
             # Launch scripts load Debug/*.elf even in RUN mode.
             foreach application {Baremetal FreeRTOS} {
-                if {[app config -name $application build-config] ne "Debug"} {
+                if {[string tolower [app config -name $application build-config]] ne "debug"} {
                     app config -name $application build-config Debug
                 }
             }
@@ -149,8 +149,13 @@ if {[catch {
     }
     if {$action in {open generate-open}} {
         puts "Opening Vitis workspace: $workspace"
+        # Vitis 2023.2 and newer start the Unified IDE unless -classic is given.
+        set launcher_options {}
+        if {[regexp {^xsct (\d+\.\d+)} [version] -> release] && $release >= 2023.2} {
+            lappend launcher_options -classic
+        }
         # Return and release XSCT's workspace before the GUI uses it.
-        exec {*}$vitis_launcher -workspace $workspace >@stdout 2>@stderr &
+        exec {*}$vitis_launcher {*}$launcher_options -workspace $workspace >@stdout 2>@stderr &
     }
     if {[info exists ::env(UZ_VITIS_COMPLETION)]} {
         set receipt [open $::env(UZ_VITIS_COMPLETION) w]

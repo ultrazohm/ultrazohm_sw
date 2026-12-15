@@ -127,7 +127,7 @@ Command-line workspace operations
 The Makefile and Windows batch wrappers in ``vitis/`` delegate to it.
 It resolves the workspace relative to its own location, so callers can use an absolute script path from any working directory.
 
-With Vitis 2022.2's ``xsct`` on ``PATH``, run from the repository root:
+With ``xsct`` of Vitis 2022.2 or 2024.2 on ``PATH``, run from the repository root:
 
 On Linux (GUI opening requires an existing desktop display):
 

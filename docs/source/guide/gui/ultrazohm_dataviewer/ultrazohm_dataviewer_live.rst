@@ -98,7 +98,7 @@ Connect launches ``serve --repo PATH --profile settings.json``; the service vali
 Restart the service to select a different repository.
 
 Use **Browse for XSCT** when Vitis is missing from PATH; the selection is stored in ``tools.json``.
-Firmware operations need Vitis 2022.2, a generated workspace with its hardware export, and JTAG access.
+Firmware operations need Vitis 2022.2 or 2024.2, a generated workspace with its hardware export, and JTAG access.
 Flash UZ uses the Tcl scripts embedded when the ultrazohm-cli was built.
 Later script edits need an ultrazohm-cli rebuild and service restart, unless ``UZ_CLI_TCL_DIR`` is set before the service starts.
 

@@ -1,0 +1,8 @@
+-IC:/Users/SchenkeMa/Documents/ultrazohm_sw/vitis/software/Baremetal/src/Codegen
+-I"C:/Program Files/MATLAB/R2026b/toolbox/eml/externalDependency/timefun"
+-IC:/Users/SchenkeMa/Documents/ultrazohm_sw/vitis/software/Baremetal/src/Codegen/uz_codegen0_ert_rtw
+-I"C:/Program Files/MATLAB/R2026b/extern/include"
+-I"C:/Program Files/MATLAB/R2026b/simulink/include"
+-I"C:/Program Files/MATLAB/R2026b/rtw/c/src"
+-I"C:/Program Files/MATLAB/R2026b/rtw/c/src/ext_mode/common"
+-I"C:/Program Files/MATLAB/R2026b/rtw/c/ert"

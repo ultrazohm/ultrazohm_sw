@@ -43,13 +43,13 @@ uz_pmsm_swmodel_t *uz_pmsm_swmodel_init(struct uz_pmsm_swmodel_config_t config)
     return (self);
 }
 
-void uz_pmsm_swmodel_reset(uz_pmsm_swmodel_t *self){
+void uz_pmsm_swmodel_reset(uz_pmsm_swmodel_t *self)
+{
     uz_assert_not_NULL(self);
     uz_assert(self->is_ready);
     self->i_dq_A_k0.d = 0.0f;
     self->i_dq_A_k0.q = 0.0f;
     self->i_dq_A_k0.zero = 0.0f;
-
 }
 
 struct uz_pmsm_swmodel_outputs_t uz_pmsm_swmodel_step(uz_pmsm_swmodel_t *self, struct uz_pmsm_swmodel_inputs_t inputs)

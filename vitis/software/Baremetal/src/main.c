@@ -15,6 +15,7 @@
 
 // Includes from own files
 #include "main.h"
+#include "Codegen/uz_codegen.h"
 
 // Initialize the global variables
 DS_Data Global_Data = {
@@ -29,6 +30,8 @@ DS_Data Global_Data = {
     },
     .av.pwm_frequency_hz = UZ_PWM_FREQUENCY,
     .av.isr_samplerate_s = INTERRUPT_ADC_TO_ISR_RATIO_USER_CHOICE / (UZ_PWM_FREQUENCY * Interrupt_ISR_freq_factor)};
+
+uz_codegen codegenInstance;
 
 enum init_chain
 {
@@ -86,7 +89,10 @@ int main(void)
             Global_Data.av.snd_fld[5] = -0.4f;
             Global_Data.av.snd_fld[6] = -0.4f;
             JavaScope_initialize(&Global_Data);
+            uz_codegen_init(&codegenInstance);
+#if (UZ_APP == UZ_APP_DESKBENCH)
             deskbench_control_init(&Global_Data);
+#endif
             initialization_chain = init_ip_cores;
             break;
         case init_ip_cores:

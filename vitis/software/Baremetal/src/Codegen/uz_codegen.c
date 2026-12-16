@@ -20,6 +20,7 @@ void uz_codegen_init(uz_codegen *self){
 	self->PtrToModelData->dwork=&self->rtDW;
 	self->PtrToModelData->inputs=&self->input;
 	self->PtrToModelData->outputs=&self->output;
+	uz_codegen0_initialize(self->PtrToModelData);
 }
 
 void uz_codegen_step(uz_codegen *self){

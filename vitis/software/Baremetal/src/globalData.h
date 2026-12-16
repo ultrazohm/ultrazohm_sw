@@ -9,6 +9,7 @@
 #include "uz/uz_wavegen/uz_wavegen.h"
 #include "IP_Cores/uz_plantPT1/uz_plantPT1.h"
 #include "IP_Cores/uz_pmsmmodel/uz_pmsmModel.h"
+#include "uz/uz_pmsm_swmodel/uz_pmsm_swmodel.h"
 #include "uz/uz_ddpg/uz_ddpg_agent.h"
 #include "uz/uz_dqn/uz_dqn_agent.h"
 #include "uz/uz_CurrentControl/uz_CurrentControl.h"
@@ -136,7 +137,7 @@ typedef struct _actualValues_ {
 	uint32_t incremental_encoder_d5_3_position_w_offset;
 	uint32_t incremental_encoder_d5_3_index_found;
 /* Project Wizard END: actualValues */
-	bool RL_done_flag;
+	float RL_done_flag;
 	float RL_obs0_PT1state;
 	float RL_obs1_PT1ref;
 	float RL_act0_PT1input;
@@ -166,7 +167,7 @@ typedef struct _referenceAndSetValues_ {
 	uint32_t RL_layer_idx; // zero based
 	uint32_t RL_param_idx; // zero based
 	float RL_param_value;
-	bool RL_allow_update;
+	float RL_allow_update;
 } referenceAndSetValues;
 
 typedef struct{
@@ -175,6 +176,7 @@ typedef struct{
 	uz_dqn_agent_t* dqn_agent;
 	uz_ddpg_agent_t* ddpg_agent;
 	uz_pmsmModel_t* deskbench_dut_pmsm_model;
+	uz_pmsm_swmodel_t* ddpg_pmsm_swmodel;
 	uz_CurrentControl_t* deskbench_current_ctrl_prime_mover;
 	uz_CurrentControl_t* deskbench_current_ctrl_dut;
 	uz_SetPoint_t* deskbench_setpoint_ctrl_prime_mover;

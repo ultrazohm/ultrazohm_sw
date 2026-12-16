@@ -19,10 +19,14 @@
 
 /* Reference randomization during learning */
 #define PMSM_CONTROL_REFERENCE_RANDOMIZE_PROBABILITY 0.0025f
-#define PMSM_CONTROL_REFERENCE_MIN_A (-5.0f)
-#define PMSM_CONTROL_REFERENCE_MAX_A 5.0f
 
-/* Reward placeholder: filled in later */
-#define PMSM_CONTROL_REWARD_SCALE 0.1f
+#define PMSM_CONTROL_EXPLORATION_NOISE_STDDEV 0.05f
+#define PMSM_CONTROL_EXPLORATION_REVERSION 10.0f
+
+#define PMSM_CONTROL_I_D_REF_MIN (-16.0f)
+#define PMSM_CONTROL_I_D_REF_MAX 5.0f
+
+#define PMSM_CONTROL_I_Q_REF_MIN (-16.0f)
+#define PMSM_CONTROL_I_Q_REF_MAX 16.0f
 
 #endif

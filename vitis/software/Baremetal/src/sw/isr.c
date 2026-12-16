@@ -41,6 +41,8 @@ XIpiPsu IPI_instance;
 // Global variable structure
 extern DS_Data Global_Data;
 
+extern uz_codegen codegenInstance;
+
 /* Project Wizard BEGIN: adc_readout_definitions */
 static uz_array_int16_t analog_adc_data;
 /* Project Wizard END: adc_readout_definitions */
@@ -91,7 +93,9 @@ void ISR_Control(void *data)
         uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0_d1, true, true, true);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d1, false);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d2, false);
+#if (UZ_APP == UZ_APP_DESKBENCH)
         deskbench_enter_idle(&Global_Data);
+#endif
 #if (UZ_APP == UZ_APP_DDPG_PMSM)
         pmsm_control_stop(&Global_Data);
 #elif (UZ_APP == UZ_APP_DDPG_PT1)
@@ -107,7 +111,6 @@ void ISR_Control(void *data)
         uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0_d1, false, false, false);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d1, true);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d2, true);
-#else
         deskbench_enter_idle(&Global_Data);
 #endif
         /* Project Wizard END: running_state isr_actions */
@@ -126,6 +129,7 @@ void ISR_Control(void *data)
 
 #endif
         /* Project Wizard BEGIN: control_state isr_actions */
+        uz_codegen_step(&codegenInstance);
         /* Project Wizard END: control_state isr_actions */
         break;
 
@@ -141,7 +145,9 @@ void ISR_Control(void *data)
         uz_PWM_SS_2L_set_tristate(Global_Data.objects.project_wizard_pwm_2l_0_d1, true, true, true);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d1, false);
         uz_inverter_adapter_set_PWM_EN(Global_Data.objects.inverter_adapter_d2, false);
+#if (UZ_APP == UZ_APP_DESKBENCH)
         deskbench_enter_idle(&Global_Data);
+#endif
 #if (UZ_APP == UZ_APP_DDPG_PMSM)
         pmsm_control_stop(&Global_Data);
 #elif (UZ_APP == UZ_APP_DDPG_PT1)

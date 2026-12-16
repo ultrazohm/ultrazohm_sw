@@ -49,6 +49,7 @@ RATED_SPEED_RPM = 1000.0  # PMSM_DDPG_RATED_SPEED_RPM
 U_MAX_V = 48.0 / 1.732050808  # tanh action scaling and limiter radius
 # Mirrors of uz_actor_pmsm_replay.h.
 REFERENCE_LIMIT_A = 2.0  # UZ_ACTOR_PMSM_REFERENCE_LIMIT_A
+FREE_SHAFT_MIRROR_STEPS = 250  # UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS
 # Warm-up controller: P gain in V/A, as tuned for the FOC of the same machine.
 WARMUP_GAIN_V_PER_A = 5.8333
 TRIP_CURRENT_A = 5.0  # UZ_ACTOR_PMSM_TRIP_CURRENT_A
@@ -331,9 +332,10 @@ def check_steps(reference, mode):
 def check_no_jump(reference, mode, complete):
     """No-jump references start at 0 A, end a complete episode at 0 A and never change faster
     than the inclined sine over the whole reference range; id then holds its setpoint (iq may
-    move to its mirror image on a free shaft)."""
+    move to its mirror image on a free shaft, in a shorter time)."""
     transition = setpoint_steps(mode) // 2
-    largest_step = 2 * (2 * REFERENCE_LIMIT_A) / transition
+    largest_step = 4 * REFERENCE_LIMIT_A / np.array(
+        [transition, min(transition, FREE_SHAFT_MIRROR_STEPS)])
     if np.any(reference[0] != 0) or (complete and np.any(reference[-1] != 0)):
         raise ValueError("No-jump episode does not start and end with references of 0 A")
     steps = np.diff(reference, axis=0)

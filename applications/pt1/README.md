@@ -212,7 +212,7 @@ Control), switch the prime mover on, set its speed reference, wait until the spe
   and with songs, 2.5 ms + 2.5 ms in short mode. It applies to training and evaluation. An
   episode starts at 0 A and ends at 0 A: its last transition ends with the last sample, so in
   sweep mode the last setpoint is not held. The change to the mirror image on a free shaft
-  starts from the present reference. Only the reference is smooth: the voltage of an untrained
+  starts from the present reference and takes at most 25 ms. Only the reference is smooth: the voltage of an untrained
   actor and the exploration signal still make current steps, and a trip still switches off at
   once. The mean errors are not comparable with those of an evaluation in steps.
 - **Reward**: `-(|i_d,ref - i_d,next| + |i_q,ref - i_q,next|) / 8 A` from the next
@@ -497,7 +497,7 @@ episodes always run with it, at the speeds of `--sweep-speeds`.
   host decides whether it stops the shaft before. Above 600 rpm a q
   reference that accelerates the shaft is mirrored, so tracking it brakes: a reference drawn
   above that speed is mirrored at once, one that is already applied moves to its mirror image
-  within 0.05 s along the inclined sine (`uz_inclined_sine_jerk_free`), without a step. A
+  within 0.025 s along the inclined sine (`uz_inclined_sine_jerk_free`), without a step. A
   reference that is drawn during the transition ends it. Above 800 rpm
   the episode ends with termination code 3: the DUT is tristated, the platform stays in
   control state, and the host stores the episode without trip and without penalty. The safe

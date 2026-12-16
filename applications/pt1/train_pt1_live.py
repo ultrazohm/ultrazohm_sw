@@ -551,7 +551,8 @@ def parse_args(argv=None):
         action="store_true",
         help="move the id and iq references along the inclined sine instead of in steps (send "
         "field RL-No-Jump), in training and evaluation: every change takes half the duration "
-        "of a setpoint (50 ms in sweep mode and with songs, 2.5 ms in short mode), and every "
+        "of a setpoint (50 ms in sweep mode and with songs, 2.5 ms in short mode; the "
+        "reversal of iq on a fast free shaft at most 25 ms), and every "
         "episode starts and ends at 0 A. Less stress on the bench; evaluation errors are not "
         "comparable with those of a run without it (default: off)",
     )

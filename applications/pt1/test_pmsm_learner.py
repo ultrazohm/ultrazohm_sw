@@ -15,8 +15,8 @@ from pmsm_learner import (
     CHANNELS, DC_OVERVOLTAGE, EVALUATION, OBSERVABLES, OVERCURRENT, PHASE_SUM, PLANT_REAL, PLANT_SWMODEL,
     PLATFORM_STATE, PREFIX, RATED_CURRENT_A, RATED_SPEED_RPM, SPEED_LIMIT, STATE_ABORTED,
     STATE_DONE, STATE_RUN, STATE_TRIPPED, SWEEP_TRAINING, TRAINING, U_MAX_V, PMSMDDPGLearner,
-    PMSMTD3Learner, ReplayBuffer, episode_metrics, episode_steps, episode_transitions,
-    is_training, setpoint_steps, validated_episode,
+    PMSMTD3Learner, ReplayBuffer, check_no_jump, episode_metrics, episode_steps,
+    episode_transitions, is_training, setpoint_steps, validated_episode,
 )
 from pt1_learner import layer_shapes, parameters
 from test_pt1_learner import forward
@@ -243,6 +243,23 @@ def test_no_jump_episode_with_a_wrong_reference_is_rejected(row, message):
     moved = altered(altered(data, "id_ref", reference), "obs_0", error)
     with pytest.raises(ValueError, match=message):
         validated_episode(moved, 0.1, TRAINING, PLANT_REAL, no_jump=True)
+
+
+def test_no_jump_allows_the_fast_reversal_on_a_free_shaft_only_for_the_q_reference():
+    samples, mirror = 2000, 250
+    z = np.arange(mirror) / mirror
+    reference = np.full((samples, 2), 2.0)
+    reference[:500] *= (np.arange(500) / 500)[:, None]
+    reversal = 2.0 - 4.0 * (z - np.sin(2 * np.pi * z) / (2 * np.pi))
+    for axis, accepted in ((1, True), (0, False)):
+        moved = reference.copy()
+        moved[600:600 + mirror, axis] = reversal
+        moved[600 + mirror:, axis] = -2.0
+        if accepted:
+            check_no_jump(moved, SWEEP_TRAINING, complete=False)
+        else:
+            with pytest.raises(ValueError, match="Reference jumps"):
+                check_no_jump(moved, SWEEP_TRAINING, complete=False)
 
 
 def test_dc_link_overvoltage_is_a_trip_without_penalty():

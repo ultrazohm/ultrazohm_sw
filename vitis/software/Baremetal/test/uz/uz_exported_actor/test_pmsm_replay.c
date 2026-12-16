@@ -544,7 +544,7 @@ void test_no_jump_free_shaft_turns_to_the_mirror_image_from_the_present_referenc
 				start_A = previous_A;
 			}
 			(void)uz_actor_pmsm_replay_step(free_shaft_inputs(speed_rpm));
-			const float expected_A = fast ? expected_transition(start_A, -setpoint_A, j - detected, transition_steps)
+			const float expected_A = fast ? expected_transition(start_A, -setpoint_A, j - detected, UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS)
 			                              : expected_transition(0.0f, setpoint_A, j, transition_steps);
 			TEST_ASSERT_FLOAT_WITHIN(1.0e-5f, expected_A, s->reference_A[1]);
 			previous_A = s->reference_A[1];

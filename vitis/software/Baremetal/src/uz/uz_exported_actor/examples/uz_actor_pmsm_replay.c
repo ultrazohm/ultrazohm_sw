@@ -26,6 +26,7 @@ struct uz_actor_pmsm_replay_transition {
 	float start_A;
 	float target_A;
 	uint32_t step;
+	uint32_t steps;
 };
 
 /* Single-instance module: all data of the sequencer. */
@@ -87,7 +88,7 @@ static struct uz_actor_pmsm_replay_t sequencer = {
         .mirror_step = 0U,
         .mirror_start_A = 0.0f,
         .no_jump = false,
-        .transition = {{.start_A = 0.0f, .target_A = 0.0f, .step = 0U}, {.start_A = 0.0f, .target_A = 0.0f, .step = 0U}},
+        .transition = {{.start_A = 0.0f, .target_A = 0.0f, .step = 0U, .steps = 0U}, {.start_A = 0.0f, .target_A = 0.0f, .step = 0U, .steps = 0U}},
         .noise_sigma = 0.0f,
         .reference_limit_A = UZ_ACTOR_PMSM_REFERENCE_LIMIT_A,
         .exploration = UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN,
@@ -114,7 +115,7 @@ static enum uz_actor_pmsm_replay_reject uz_actor_pmsm_replay_check_real_plant(co
                                                                                enum uz_actor_pmsm_replay_mode requested);
 static bool uz_actor_pmsm_replay_is_free_shaft(const struct uz_actor_pmsm_replay_inputs *inputs);
 static void uz_actor_pmsm_replay_limit_free_shaft_reference(float speed_rpm, bool new_reference);
-static void uz_actor_pmsm_replay_start_transition(uint32_t axis, float target_A);
+static void uz_actor_pmsm_replay_start_transition(uint32_t axis, float target_A, uint32_t steps);
 static void uz_actor_pmsm_replay_update_no_jump_reference(float speed_rpm, bool free_shaft, bool new_reference);
 static void uz_actor_pmsm_replay_update_reference(float speed_rpm, bool free_shaft);
 static enum uz_actor_pmsm_replay_reject uz_actor_pmsm_replay_check_start(const struct uz_actor_pmsm_replay_inputs *inputs,
@@ -255,41 +256,44 @@ static void uz_actor_pmsm_replay_limit_free_shaft_reference(float speed_rpm, boo
 }
 
 /* A transition starts at the present reference, also when it replaces one that has not ended yet. */
-static void uz_actor_pmsm_replay_start_transition(uint32_t axis, float target_A) {
+static void uz_actor_pmsm_replay_start_transition(uint32_t axis, float target_A, uint32_t steps) {
 	sequencer.transition[axis].start_A = sequencer.reference_A[axis];
 	sequencer.transition[axis].target_A = target_A;
 	sequencer.transition[axis].step = 0U;
+	sequencer.transition[axis].steps = steps;
 }
 
 /* No-jump references: every change of a reference takes half the duration of a setpoint along the inclined sine.
  * The episode starts at 0 A, and its last transition reaches 0 A with the last sample; setpoints that would begin
  * during that transition are left out. On a free shaft above the soft speed limit the q reference turns towards
- * the mirror image of a setpoint that accelerates the shaft. */
+ * the mirror image of a setpoint that accelerates the shaft, within the shorter time of the free shaft. */
 static void uz_actor_pmsm_replay_update_no_jump_reference(float speed_rpm, bool free_shaft, bool new_reference) {
 	const float sample_time_s = 1.0f / PMSM_DDPG_CONTROL_FREQUENCY_HZ;
 	const uint32_t transition_steps = sequencer.setpoint_steps / 2U;
 	const uint32_t remaining_steps = sequencer.episode_steps - (sequencer.episode_step + 1U);
 	if (remaining_steps == transition_steps) {
-		uz_actor_pmsm_replay_start_transition(0U, 0.0f);
-		uz_actor_pmsm_replay_start_transition(1U, 0.0f);
+		uz_actor_pmsm_replay_start_transition(0U, 0.0f, transition_steps);
+		uz_actor_pmsm_replay_start_transition(1U, 0.0f, transition_steps);
 	} else if (new_reference && (remaining_steps > transition_steps)) {
 		float setpoint_A[2] = {0.0f, 0.0f};
 		uz_actor_pmsm_replay_select_reference(sequencer.episode_step / sequencer.setpoint_steps, setpoint_A);
-		uz_actor_pmsm_replay_start_transition(0U, setpoint_A[0]);
-		uz_actor_pmsm_replay_start_transition(1U, setpoint_A[1]);
+		uz_actor_pmsm_replay_start_transition(0U, setpoint_A[0], transition_steps);
+		uz_actor_pmsm_replay_start_transition(1U, setpoint_A[1], transition_steps);
 	} else {
 		/* The transitions and setpoints go on. */
 	}
 	const bool above = !uz_actor_pmsm_replay_is_within(speed_rpm, UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM);
 	if (free_shaft && above && ((sequencer.transition[1].target_A * speed_rpm) > 0.0f)) {
-		uz_actor_pmsm_replay_start_transition(1U, -sequencer.transition[1].target_A);
+		const uint32_t mirror_steps =
+		        (transition_steps < UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS) ? transition_steps : UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS;
+		uz_actor_pmsm_replay_start_transition(1U, -sequencer.transition[1].target_A, mirror_steps);
 	}
 	for (uint32_t axis = 0U; axis < 2U; axis++) {
 		struct uz_actor_pmsm_replay_transition *transition = &sequencer.transition[axis];
-		if (transition->step < transition_steps) {
+		if (transition->step < transition->steps) {
 			sequencer.reference_A[axis] = uz_inclined_sine_jerk_free_transition(
 			        transition->start_A, transition->target_A, (float)transition->step * sample_time_s,
-			        (float)transition_steps * sample_time_s);
+			        (float)transition->steps * sample_time_s);
 			transition->step++;
 		} else {
 			sequencer.reference_A[axis] = transition->target_A;

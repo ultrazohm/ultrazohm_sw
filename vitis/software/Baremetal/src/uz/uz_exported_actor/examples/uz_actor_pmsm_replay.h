@@ -60,9 +60,10 @@
  * DC link: a braking DUT charges it, and on the 4-machine bench with the same inverter (about 6.5 mF, nothing
  * absorbs the energy) a brake that starts above about 850 rpm reached the DC-link limit. A reference that is drawn
  * above the soft limit is mirrored at once; one that is already applied moves to its mirror image along the
- * inclined sine (uz_inclined_sine_jerk_free), without a step. */
+ * inclined sine (uz_inclined_sine_jerk_free), without a step. The transition is short because the DUT accelerates
+ * the shaft further during its first half: at 2 A by about 140 rpm (calculated with the inertia of both machines). */
 #define UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM 600.0f  /**< Free shaft: speed from which the q reference only brakes */
-#define UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS 500U      /**< Free shaft: control steps of the transition to the mirrored q reference (0.05 s) */
+#define UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS 250U      /**< Free shaft: control steps of the transition to the mirrored q reference (0.025 s) */
 #define UZ_ACTOR_PMSM_FREE_SHAFT_SPEED_LIMIT_RPM 800.0f /**< Free shaft: speed that ends the episode */
 #define UZ_ACTOR_PMSM_MIN_DC_VOLTAGE_V 40.0f     /**< Real plant: no start and no command below this DC-link voltage */
 /* A braking DUT feeds the DC link. With the prime mover the energy circulates; on a free shaft it charges the
@@ -258,7 +259,8 @@ void uz_actor_pmsm_replay_set_integral_gain(float gain);
  * 0 after boot: the references change in steps. 1: every change of the id and iq reference, also the first one
  * from 0 A, the one to 0 A at the end of the episode and the one to the mirror image on a free shaft, follows the
  * inclined sine (uz_inclined_sine_jerk_free) within half the duration of a setpoint: 0.05 s in sweep and song
- * episodes, 2.5 ms in short episodes. A transition that is replaced before its end goes on from the present
+ * episodes, 2.5 ms in short episodes. The one to the mirror image takes at most
+ * UZ_ACTOR_PMSM_FREE_SHAFT_MIRROR_STEPS. A transition that is replaced before its end goes on from the present
  * reference. Trips and the speed limit of the free shaft still switch the DUT off at once.
  * Ignored while an episode runs and for values other than 0 and 1.
  *

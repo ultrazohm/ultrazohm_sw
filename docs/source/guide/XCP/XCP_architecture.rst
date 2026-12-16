@@ -199,7 +199,9 @@ Both applications include the same files.
 Every ring has exactly one producer and one consumer, so nothing is locked and neither processor waits for the other one.
 Every record is written once and read once: a command can neither get lost in the OCM nor be executed twice, a response is never overwritten, and half-written data is never visible.
 A full DAQ ring refuses the DTO and counts it, and a full CMD ring drops the datagram and counts it; the master repeats the command after its timeout (see :ref:`xcp_diagnostics`).
-When the master stops the measurement or disconnects, the R5 waits up to 20 ms until the DAQ ring is empty before it sends the response, so that the master receives the last samples before the response.
+When the master stops the measurement or disconnects, the R5 waits up to 20 ms until the A53 has taken everything out of the DAQ ring before it sends the response, and signals the A53 every millisecond meanwhile.
+The last samples are then in the DAQ queue of the A53.
+As responses are sent before waiting measurement data, the response can reach the master before the last samples: a master that wants them keeps receiving for a moment after the response.
 
 Memory access rules
 -------------------

@@ -550,10 +550,10 @@ def run_stress(xcp, args, max_dto):
     budget_bytes = sum(4 + ((sum(e) + 4 + (4 if i == 0 else 0) + 3) & ~3) for i, e in enumerate(odts))
     print("[i]         %d transport bytes per cycle for the R5 DAQ budget" % budget_bytes)
 
-    diag_addrs = nm_lookup(DEFAULT_ELF_R5, args.nm, R5_DIAG_COUNTERS)
+    diag_addrs = nm_lookup(args.elf, args.nm, R5_DIAG_COUNTERS)
     pre = read_r5_diag(xcp, diag_addrs)
     if not pre:
-        print("[!] R5 diag counters not resolvable (no Baremetal.elf?) -- skipping deltas")
+        print("[!] R5 diag counters not resolvable from --elf -- skipping deltas")
     pre_a53 = read_a53_diag(xcp)
 
     # A large kernel receive buffer so the flood is not dropped PC-side: at
@@ -570,9 +570,9 @@ def run_stress(xcp, args, max_dto):
 
     budget_addr = budget_old = None
     if args.daq_budget is not None:
-        budget_addr = nm_lookup(DEFAULT_ELF_R5, args.nm, ["uz_xcp_daq_budget_bytes"]).get("uz_xcp_daq_budget_bytes")
+        budget_addr = nm_lookup(args.elf, args.nm, ["uz_xcp_daq_budget_bytes"]).get("uz_xcp_daq_budget_bytes")
         if budget_addr is None:
-            print("[x] uz_xcp_daq_budget_bytes not in the ELF, --daq-budget not possible")
+            print("[x] uz_xcp_daq_budget_bytes not in --elf, --daq-budget not possible")
             return 4
         budget_old = struct.unpack("<I", xcp.short_upload(budget_addr, 4))[0]
         xcp.write_u32(budget_addr, args.daq_budget)
@@ -596,7 +596,7 @@ def _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53):
         # ERR_DAQ_CONFIG at start: the R5 DAQ budget refused the setup.
         names = ["uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes"]
         vals = {}
-        for name, addr in nm_lookup(DEFAULT_ELF_R5, args.nm, names).items():
+        for name, addr in nm_lookup(args.elf, args.nm, names).items():
             try:
                 vals[name] = struct.unpack("<I", xcp.short_upload(addr, 4))[0]
             except (TimeoutError, RuntimeError):

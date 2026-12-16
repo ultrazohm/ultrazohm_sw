@@ -37,6 +37,7 @@ One of them is selected at compile time, for both processors at once, in ``vitis
 
 After changing the switch, **build and flash both applications** (Baremetal and FreeRTOS).
 A JavaScope build does not contain the XCP code.
+The :ref:`A53 accelerator <A53accelerator>` (``USE_A53_AS_ACCELERATOR_FOR_R5_ISR``) works only with the JavaScope: an XCP build with it enabled stops with an error.
 The R5 publishes its setting at start-up and the A53 compares it with its own.
 If the two applications on the board were built with different settings, the A53 prints a warning on the serial console when the network is up:
 

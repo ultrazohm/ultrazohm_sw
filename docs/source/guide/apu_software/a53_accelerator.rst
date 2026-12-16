@@ -65,6 +65,10 @@ In ``APU_RPU_shared.h`` set the respective ``#define`` to ``TRUE``
     // Experimental feature - read docs before use
     #define USE_A53_AS_ACCELERATOR_FOR_R5_ISR		TRUE
 
+.. note::
+    The feature needs the JavaScope logging path (``UZ_LOGGING_PATH_JAVASCOPE``, see :ref:`xcp_usage_select`), because the exchange between the processors is part of the JavaScope update.
+    With the XCP logging path the build stops with an error.
+
 
 
 Shared header file

@@ -82,8 +82,9 @@
 
 /* Bounds the time in the IPI handler: DAQ bytes taken from the ring per IPI.
  * The R5 signals every 4 KB, so the limit only bites when the A53 fell behind;
- * the rest goes with the next IPI (at the latest 1 ms later) and the ring
- * keeps it meanwhile. */
+ * the rest goes with the next IPI and the ring keeps it meanwhile. While DAQ
+ * runs that is at the latest 1 ms later; after a DAQ stop the R5 signals
+ * until the ring is empty (XcpTlWaitForTransmitQueueEmpty(), uz_xcp_transport.c). */
 #define UZ_XCP_GATEWAY_DRAIN_MAX_BYTES (32U * 1024U)
 
 /* Transmit buffers: one per datagram, from a ring longer than the TX
@@ -271,7 +272,7 @@ static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self);
 static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length);
 static void uz_xcp_gateway_supervise_master(uz_xcp_gateway_transmitter_t *self);
 static bool uz_xcp_gateway_master_is_silent(void);
-static void uz_xcp_gateway_close_lost_session(const char *reason);
+static void uz_xcp_gateway_close_lost_session(const char *reason, uint32_t generation);
 /* init */
 static uz_xcp_gateway_status_t uz_xcp_gateway_create_queues(void);
 static uz_xcp_gateway_status_t uz_xcp_gateway_open_socket(void);
@@ -565,8 +566,9 @@ static bool uz_xcp_gateway_is_master(const struct sockaddr_in *source)
 
 /* A new master endpoint is a new session: fresh CTR sequence and no stale DAQ
  * backlog (transmit task, via the generation), no stale response (dropped
- * here, before the new master's first command reaches the R5). Critical
- * section: the transmit task copies the endpoint. */
+ * here, from the response ring and the response queue, before the new
+ * master's first command reaches the R5). Critical section: the transmit task
+ * copies the endpoint. */
 static void uz_xcp_gateway_adopt_master(const struct sockaddr_in *source)
 {
     taskENTER_CRITICAL();
@@ -577,10 +579,11 @@ static void uz_xcp_gateway_adopt_master(const struct sockaddr_in *source)
     uz_xcp_gateway_drop_stale_responses();
 }
 
-/* Responses still in the response ring belong to the previous master: drop
- * them so that the new session does not see an answer to a command it never
- * sent. The critical section keeps the IPI handler (the other user of the
- * same local ring state) out. */
+/* Responses still in the response ring or in the response queue belong to the
+ * previous master: drop them so that the new session does not see an answer
+ * to a command it never sent. The critical section keeps the IPI handler out:
+ * it is the other user of the same local ring state, and it moves responses
+ * from the ring into the queue. */
 static void uz_xcp_gateway_drop_stale_responses(void)
 {
     taskENTER_CRITICAL();
@@ -593,6 +596,7 @@ static void uz_xcp_gateway_drop_stale_responses(void)
         }
         uz_ocmRing_release(gateway.rings.response);
     }
+    (void)xQueueReset(gateway.response_queue);
     taskEXIT_CRITICAL();
 }
 
@@ -716,8 +720,8 @@ static void uz_xcp_gateway_transmit_next_datagram(uz_xcp_gateway_transmitter_t *
 }
 
 /* A new session: the queued DAQ backlog belongs to the old one. The response
- * queue is NOT reset: it may already hold the response to the new master's
- * first command. */
+ * queue is NOT reset here: it may already hold the response to the new
+ * master's first command (uz_xcp_gateway_adopt_master() emptied it). */
 static void uz_xcp_gateway_follow_master_change(uz_xcp_gateway_transmitter_t *self)
 {
     const uint32_t generation = gateway.master.generation;
@@ -842,7 +846,10 @@ static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uin
         {
             uz_xcp_gateway_sendto_error_count++;
             attempt++;
-            done = (attempt > UZ_XCP_GATEWAY_SEND_RETRY_MAX);
+            /* A new master was adopted meanwhile: this datagram has no receiver any more. */
+            const uint32_t current_generation = gateway.master.generation;
+            const bool session_ended = (current_generation != self->master_generation);
+            done = (attempt > UZ_XCP_GATEWAY_SEND_RETRY_MAX) || session_ended;
         }
     }
     if (sent < 0)
@@ -874,11 +881,10 @@ static void uz_xcp_gateway_supervise_master(uz_xcp_gateway_transmitter_t *self)
     {
         lost_reason = "session closed, master silent too long:";
     }
-    const bool master_valid = gateway.master.is_valid;
-    if ((lost_reason != NULL) && master_valid)
+    if (lost_reason != NULL)
     {
         self->failed_sends_in_a_row = 0U;
-        uz_xcp_gateway_close_lost_session(lost_reason);
+        uz_xcp_gateway_close_lost_session(lost_reason, self->master_generation);
     }
 }
 
@@ -894,20 +900,32 @@ static bool uz_xcp_gateway_master_is_silent(void)
 /* Closes the session from the gateway side. The R5 engine is told with a
  * regular XCP DISCONNECT through the command ring; it stops DAQ and answers,
  * and that answer is not sent because the endpoint is forgotten first.
+ * Only the session the transmit task observed is closed: the receive task
+ * may have adopted a new master since (the transmit task yields and waits in
+ * its send retries), and the failures do not belong to that one.
  * Transmit task only. */
-static void uz_xcp_gateway_close_lost_session(const char *reason)
+static void uz_xcp_gateway_close_lost_session(const char *reason, uint32_t generation)
 {
     static const uint8_t disconnect_frame[UZ_XCP_TL_HEADER_BYTES + 1U] = {0x01U, 0x00U, 0x00U, 0x00U, UZ_XCP_GATEWAY_CC_DISCONNECT};
     const uz_xcp_datagram_t disconnect = {.bytes = &disconnect_frame[0], .length = (uint32_t)sizeof(disconnect_frame)};
     struct sockaddr_in master = {0};
     taskENTER_CRITICAL();
-    master = gateway.master.endpoint;
-    gateway.master.is_valid = false; /* the IPI handler drops DAQ, the transmit task sends nothing */
+    const bool master_valid = gateway.master.is_valid;
+    const uint32_t current_generation = gateway.master.generation;
+    const bool is_observed_session = master_valid && (current_generation == generation);
+    if (is_observed_session)
+    {
+        master = gateway.master.endpoint;
+        gateway.master.is_valid = false; /* the IPI handler drops DAQ, the transmit task sends nothing */
+    }
     taskEXIT_CRITICAL();
-    uz_xcp_gateway_master_lost_count++;
-    (void)uz_xcp_gateway_write_command(&disconnect);
-    (void)xQueueReset(gateway.daq_queue); /* the backlog has no receiver any more */
-    uz_xcp_gateway_print_master(reason, &master);
+    if (is_observed_session)
+    {
+        uz_xcp_gateway_master_lost_count++;
+        (void)uz_xcp_gateway_write_command(&disconnect);
+        (void)xQueueReset(gateway.daq_queue); /* the backlog has no receiver any more */
+        uz_xcp_gateway_print_master(reason, &master);
+    }
 }
 
 /*----------------------------------------------------------------------------
@@ -955,13 +973,16 @@ static uz_xcp_gateway_status_t uz_xcp_gateway_open_socket(void)
 static uz_xcp_gateway_status_t uz_xcp_gateway_start_tasks(uint32_t thread_stack_size, uint32_t thread_priority)
 {
     uz_xcp_gateway_status_t status = UZ_XCP_GATEWAY_OK;
-    if (sys_thread_new("xcp_gw_rx", uz_xcp_gateway_receive_task, NULL, (int)thread_stack_size, (int)thread_priority) == NULL)
-    {
-        status = UZ_XCP_GATEWAY_ERROR_RX_TASK;
-    }
-    else if (sys_thread_new("xcp_gw_tx", uz_xcp_gateway_transmit_task, NULL, (int)thread_stack_size, (int)thread_priority) == NULL)
+    /* The transmit task first: alone it only waits, as the IPI handler queues
+     * nothing before init succeeded. A receive task alone would hand commands
+     * to the R5 whose responses nobody sends. */
+    if (sys_thread_new("xcp_gw_tx", uz_xcp_gateway_transmit_task, NULL, (int)thread_stack_size, (int)thread_priority) == NULL)
     {
         status = UZ_XCP_GATEWAY_ERROR_TX_TASK;
+    }
+    else if (sys_thread_new("xcp_gw_rx", uz_xcp_gateway_receive_task, NULL, (int)thread_stack_size, (int)thread_priority) == NULL)
+    {
+        status = UZ_XCP_GATEWAY_ERROR_RX_TASK;
     }
     else
     {

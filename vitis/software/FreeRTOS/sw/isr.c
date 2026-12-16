@@ -26,6 +26,9 @@
 #include "xil_cache.h"
 #if LOGGING_PATH_XCP_R5_GATEWAY
 #include "xcp_gateway/uz_xcp_gateway.h"
+#if (USE_A53_AS_ACCELERATOR_FOR_R5_ISR == TRUE)
+#error "USE_A53_AS_ACCELERATOR_FOR_R5_ISR (APU_RPU_shared.h) needs UZ_LOGGING_PATH_JAVASCOPE (uz_logging_path.h): the exchange with the R5 is part of the JavaScope branch of APU_IPI_ISR"
+#endif
 #endif
 
 // Cache ranges for optional A53/R5 accelerator user-data exchange.

@@ -161,6 +161,7 @@ void uz_xcp_transport_execute_commands(void)
             else
             {
                 more_datagrams = false; /* everything up to the last poll is done */
+                uz_ocmRing_release(transport.rings.command); /* also the space of corrupt records that were skipped */
             }
         }
         if (waiting)
@@ -266,10 +267,15 @@ void XcpTlSendCrm(const uint8_t *data, uint8_t size)
     }
 }
 
-/* Called by the engine before the response to a DAQ stop or DISCONNECT, so
- * the master gets the last DTOs first. Everything the ISR reserved is
- * published at the end of its cycle; signal the A53 and wait until it has
- * taken the data, at most UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS. */
+/* Called by the engine before the response to a DAQ stop or DISCONNECT.
+ * Everything the ISR reserved is published at the end of its cycle; signal
+ * the A53 and wait until it has taken the data out of the DAQ ring, at most
+ * UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS. The A53 takes a limited amount per IPI
+ * and the ISR no longer signals it, so it is signalled again every
+ * UZ_XCP_DAQ_NOTIFY_US until the ring is empty.
+ * The last DTOs are then in the A53's DAQ queue, not yet on the wire, and the
+ * A53 sends responses before waiting DAQ data: the response can reach the
+ * master before the last DTOs. */
 bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
 {
     bool drained = true;
@@ -280,14 +286,23 @@ bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
         {
             wait_ms = UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS;
         }
-        const uint32_t wait_cycles = wait_ms * 1000U * uz_xcp_platform_get_cpu_cycles_per_us();
+        const uint32_t cycles_per_us = uz_xcp_platform_get_cpu_cycles_per_us();
+        const uint32_t wait_cycles = wait_ms * 1000U * cycles_per_us;
+        const uint32_t notify_cycles = UZ_XCP_DAQ_NOTIFY_US * cycles_per_us;
         const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
+        uint32_t notified_cycles = start_cycles;
         uz_xcp_transport_notify_a53();
         drained = uz_ocmRing_is_drained(transport.rings.daq);
         bool timed_out = false;
         while ((!drained) && (!timed_out))
         {
-            timed_out = ((uz_xcp_platform_read_cpu_cycles() - start_cycles) >= wait_cycles);
+            const uint32_t now_cycles = uz_xcp_platform_read_cpu_cycles();
+            timed_out = ((now_cycles - start_cycles) >= wait_cycles);
+            if ((now_cycles - notified_cycles) >= notify_cycles)
+            {
+                uz_xcp_transport_notify_a53();
+                notified_cycles = now_cycles;
+            }
             drained = uz_ocmRing_is_drained(transport.rings.daq);
         }
     }

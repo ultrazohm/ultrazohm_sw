@@ -49,6 +49,47 @@ The variable ``IsrExectionTimeInUs`` holds the execution time of the ISR, which 
     float IsrExectionTimeInUs=uz_SystemTime_GetIsrExectionTimeInUs();
     }
 
+.. _isr_starvation_check:
+
+ISR starvation check
+--------------------
+
+``ISR_Control`` interrupts the main loop of the R5, which runs the :ref:`state machine <r5_statemachine>`, the buttons and the external STOP.
+If ``ISR_Control`` takes almost the whole ISR period, the main loop no longer runs and STOP has no effect while the outputs keep switching.
+
+``uz_SystemTime_IsrStarvesMainLoop()`` returns ``true`` if the measured execution time of ``ISR_Control`` left the main loop less than ``UZ_ISR_MIN_MAIN_LOOP_TIME_US`` (default 2.5 µs) of the ISR period in 10 consecutive cycles, and ``false`` again after one short enough cycle.
+The limit is a fixed time and not a share of the period: entering and leaving the interrupt takes about 1.8 µs that the measurement does not see, so the main loop stops below about 1.8 µs left at every ISR rate (measured on carrier board revision 3 at 10 kHz and 40 kHz).
+
+The check is off by default.
+Set ``UZ_ISR_STARVATION_CHECK_ENABLE`` to ``1U`` in ``uz_global_configuration.h`` (see :ref:`global_configuration`).
+``ISR_Control`` in ``isr.c`` then requests the error state, which switches the outputs off and stops the control code:
+
+.. code-block:: c
+
+    uz_SystemTime_ISR_Tic();
+    #if (UZ_ISR_STARVATION_CHECK_ENABLE == 1U)
+    if (uz_SystemTime_IsrStarvesMainLoop(Global_Data.av.isr_samplerate_s) && (ultrazohm_state_machine_get_state() != error_state))
+    {
+        ultrazohm_state_machine_set_error(true);
+    }
+    #endif
+
+The main loop calls ``uz_SystemTime_PrintIsrStarvation()``, which prints one line::
+
+    RPU: ISR_Control left the main loop too little time in 10 consecutive cycles: execution time 105.1 us, allowed 97.5 us
+
+The execution time and the period of ``ISR_Control`` are also slow data of the :ref:`JavaScope` (``ISR_ExecTime_us``, ``ISR_Period_us``).
+
+.. doxygenfunction:: uz_SystemTime_IsrStarvesMainLoop
+
+.. doxygenfunction:: uz_SystemTime_PrintIsrStarvation
+
+Limits
+^^^^^^
+
+- Not detected: an ``ISR_Control`` that never returns, and a main loop that blocks itself.
+- The check trusts the calculated period ``Global_Data.av.isr_samplerate_s``.
+- Code that runs in ``ISR_Control`` in every state keeps running in the error state. If this code causes the overload, STOP does not clear the error: the R5 ends in an :ref:`assertion <assertions>` of the state machine with the outputs off and needs a reboot. Shorten that code.
 
 IP Core
 -------

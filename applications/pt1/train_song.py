@@ -35,9 +35,9 @@ AUDIO = HERE / "music" / "audio"
 SAMPLE_RATE_HZ = block_transfer.SAMPLE_RATE_HZ
 # UZ_ACTOR_PMSM_SONG_EPISODE_MIN_S and _MAX_S.
 EPISODE_SECONDS = (1.0, 600.0)
-# The free-shaft training that ran on the bench with a song (F3_real_free_shaft_wham3).
+# The free-shaft training that ran with a song on the 4-machine bench (F3_real_free_shaft_wham3).
 TRAINER_DEFAULTS = [
-    "--algorithm", "pmsm_ddpg", "--plant", "real", "--mode", "sweep", "--free-shaft",
+    "--algorithm", "pmsm_ddpg", "--mode", "sweep", "--free-shaft",
     "--actor-output-zero", "--integrator-gain", "1e-4", "--warmup-episodes", "0",
     "--sweep-speeds=300", "--noise-sigma", "0.3", "--noise-final", "0.3",
     "--weight-upload", "block",

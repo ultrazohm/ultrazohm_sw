@@ -1,6 +1,6 @@
 /* Device simulator core (local tool, not part of the firmware): the firmware actor, episode sequencer and
  * weight upload behind a hand-written copy of the relevant ISR/IPC glue, for an end-to-end run of the
- * host trainer through the real ultrazohm_cli service. The "real" plant is a second software model
+ * host trainer through the real ultrazohm_cli service. The real plant is a software model
  * with different parameters plus a first-order prime mover. */
 #include <math.h>
 #include <stdbool.h>
@@ -17,9 +17,9 @@ typedef struct sim_ds DS_Data;
 enum { IDLE = 0, RUNNING = 1, CONTROL = 2, ERROR_STATE = 3 };
 static int platform = IDLE;
 static enum uz_actor_pmsm_replay_plant plant = UZ_PMSM_REPLAY_PLANT_NONE;
-static bool d1_enable = false;
-static bool d2_enable = false;
+static bool prime_mover_enable = false; /* send field 7 */
 static float speed_reference = 0.0f;
+static float ramped_speed_reference = 0.0f;
 static float zero = 0.0f;
 static float platform_state = 0.0f;
 static float *observable[JSO_ENDMARKER];
@@ -31,14 +31,14 @@ static float theta_el = 0.0f;
 static float written_voltage[2] = {0.0f, 0.0f};
 static uint64_t isr_count = 0U;
 static float trip_scale = 1.0f;
-/* Free shaft (real plant in control state with M1 disabled): the speed follows the torque of the DUT.
- * Inertia of both machines with the coupling, from the free-shaft bench run F1_real_free_shaft2
- * (1005 to 410 rpm in 50 ms at 1.3 A, 0.252 Nm/A); the friction is assumed. */
-static float shaft_inertia_kgm2 = 2.6e-4f;
+/* Free shaft (control state with the prime mover off): the speed follows the torque of the DUT.
+ * Inertia of AM8141 and AM8142 from dut.c and prime_mover.c, without the coupling and the torque sensor;
+ * the friction is assumed. Neither is measured. */
+static float shaft_inertia_kgm2 = 3.06e-4f;
 static float shaft_coulomb_Nm = 0.04f;
 static float shaft_viscous_Nms = 4.0e-5f;
 /* DC link of the free shaft: the supply holds 48 V from below, a braking DUT charges the capacitance, and the
- * excess decays. Fitted to the same run (48 to 52 V while braking 1005 to 290 rpm, back within about 0.5 s).
+ * excess decays. Fitted to the free-shaft run F1_real_free_shaft2 of the 4-machine bench (48 to 52 V while braking 1005 to 290 rpm, back within about 0.5 s).
  * With the prime mover the energy circulates between the two inverters. */
 #define SIM_DC_SUPPLY_V 48.0f
 #define SIM_DC_CAPACITANCE_F 7.0e-3f
@@ -156,12 +156,19 @@ uint32_t sim_block_transfer(uint32_t target, const uint8_t *payload, uint32_t le
 /* Scales the simulated machine current seen by the sequencer; > 1 provokes trips. */
 void sim_set_trip_scale(float scale) { trip_scale = scale; }
 
+/* As clear_references in deskbench.c. */
+static void sim_platform_stop(void) {
+	platform = IDLE;
+	prime_mover_enable = false;
+	speed_reference = 0.0f;
+}
+
 static void sim_command(uint32_t id, float value) {
 	switch (id) {
 	case Stop:
 		uz_actor_pt1_replay_stop();
 		uz_actor_pmsm_replay_stop();
-		platform = IDLE;
+		sim_platform_stop();
 		break;
 	case Enable_System:
 		if (platform == IDLE) { platform = RUNNING; }
@@ -170,6 +177,7 @@ static void sim_command(uint32_t id, float value) {
 		if (platform == RUNNING) { platform = CONTROL; }
 		break;
 	case Set_Send_Field_1: speed_reference = value; break;
+	case Set_Send_Field_7: prime_mover_enable = (value > 0.0f); break;
 	case Set_Send_Field_21: uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_LAYER, value); break;
 	case Set_Send_Field_22: uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_TYPE, value); break;
 	case Set_Send_Field_23: uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_INDEX, value); break;
@@ -182,18 +190,13 @@ static void sim_command(uint32_t id, float value) {
 	case Set_Send_Field_30: uz_actor_pmsm_replay_set_exploration(value); break;
 	case Set_Send_Field_31: uz_actor_pmsm_replay_set_integral_gain(value); break;
 	case Set_Send_Field_32: uz_actor_pmsm_replay_set_song_episode_time(value); break;
-	case My_Button_1: d1_enable = !d1_enable; break;
-	case My_Button_2: d2_enable = !d2_enable; break;
 	case My_Button_9:
 		if (platform == IDLE) { plant = UZ_PMSM_REPLAY_PLANT_REAL; }
 		break;
 	case My_Button_10:
-		if (platform == IDLE) { plant = UZ_PMSM_REPLAY_PLANT_SWMODEL; }
-		break;
-	case My_Button_11:
 		if (!uz_actor_pmsm_replay_is_active()) { uz_actor_pt1_update_begin(); }
 		break;
-	case My_Button_12: uz_actor_pt1_update_finish(); break;
+	case My_Button_11: uz_actor_pt1_update_finish(); break;
 	default:
 		if ((id >= JS_SELECT_CHANNEL_FIRST_ID) && (id < (JS_SELECT_CHANNEL_FIRST_ID + JS_CHANNELS)) && (value >= 0.0f) &&
 		    (value < (float)JSO_ENDMARKER)) {
@@ -204,28 +207,27 @@ static void sim_command(uint32_t id, float value) {
 }
 
 static void sim_isr(float *channels) {
-	if (platform == IDLE) {
-		d1_enable = false;
-		d2_enable = false;
-	}
 	const bool control = (platform == CONTROL);
 	const bool real = (plant == UZ_PMSM_REPLAY_PLANT_REAL);
-	const bool free_shaft = control && real && (!d1_enable);
+	const bool prime_mover_active = control && real && prime_mover_enable;
+	const bool free_shaft = control && real && (!prime_mover_active);
 	/* Prime mover: speed-controlled in control state, coasting otherwise. */
 	if (free_shaft) {
 		/* The shaft is advanced with the machine below. */
-	} else if (control && real && d1_enable) {
-		/* The DUT turns against the prime mover (face-to-face coupling). */
-		speed_rpm += 0.004f * (-fminf(fmaxf(speed_reference, -1100.0f), 1100.0f) - speed_rpm);
+	} else if (prime_mover_active) {
+		/* The DUT turns against the prime mover (face-to-face coupling). Ramp of speed_ref_ramp.c, 1000 rpm/s. */
+		ramped_speed_reference += fminf(fmaxf(speed_reference - ramped_speed_reference, -0.1f), 0.1f);
+		speed_rpm += 0.004f * (-ramped_speed_reference - speed_rpm);
 	} else {
 		speed_rpm *= 0.9995f;
 	}
+	if (!prime_mover_active) { ramped_speed_reference = -speed_rpm; }
 	theta_el = fmodf(theta_el + (speed_rpm * 4.0f * 6.2831853f / 60.0f) * 1.0e-4f, 6.2831853f);
 	const float id = trip_scale * machine_output.i_dq_A.d;
 	const float iq = trip_scale * machine_output.i_dq_A.q;
 	const struct uz_actor_pmsm_replay_inputs inputs = {
-	        .plant = plant, .control_state = control, .inverter_enabled = d2_enable, .prime_mover_enabled = d1_enable,
-	        .speed_reference_rpm = real ? -speed_reference : speed_reference, .current_dq_A = {id, iq},
+	        .plant = plant, .control_state = control, .inverter_enabled = control && real, .prime_mover_enabled = prime_mover_active,
+	        .speed_reference_rpm = -speed_reference, .current_dq_A = {id, iq},
 	        .current_abc_A = {(id * cosf(theta_el)) - (iq * sinf(theta_el)),
 	                          (id * cosf(theta_el - 2.0943951f)) - (iq * sinf(theta_el - 2.0943951f)),
 	                          (id * cosf(theta_el + 2.0943951f)) - (iq * sinf(theta_el + 2.0943951f))},
@@ -267,7 +269,7 @@ static void sim_isr(float *channels) {
 		written_voltage[0] = outputs.voltage_dq_V[0];
 		written_voltage[1] = outputs.voltage_dq_V[1];
 	}
-	if (outputs.stop_platform) { platform = IDLE; }
+	if (outputs.stop_platform) { sim_platform_stop(); }
 	++isr_count;
 	for (uint32_t i = 0U; i < 4U; ++i) {
 		uz_actor_pt1_replay_signals.isr[i] = (float)((isr_count >> (16U * i)) & 0xffffU);
@@ -292,7 +294,6 @@ uint32_t sim_packet(float *channels, int samples, const uint32_t *ids, const flo
 	status |= (platform == IDLE) ? 1U : 0U;
 	status |= ((platform == RUNNING) || (platform == CONTROL)) ? 2U : 0U;
 	status |= (platform == ERROR_STATE) ? 4U : 0U;
-	status |= d1_enable ? (1U << 4) : 0U;
-	status |= d2_enable ? (1U << 5) : 0U;
+	status |= ((platform == CONTROL) && (plant == UZ_PMSM_REPLAY_PLANT_REAL) && prime_mover_enable) ? (1U << 13) : 0U;
 	return status;
 }

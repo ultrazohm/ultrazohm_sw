@@ -1,21 +1,20 @@
 """Bench procedures and training loops for the PMSM RL current controller.
 
 The firmware runs one episode per start command (uz_actor_pmsm_replay), against
-uz_pmsm_swmodel or the real DUT M2 with M1 as speed-controlled prime mover. This
+the real DUT (AM8141) with the prime mover (AM8142) as speed-controlled machine. This
 module drives it through ultrazohm_cli:
 
-    upload weights -> set noise -> arm -> set m1_n_ref -> wait until the speed has
+    upload weights -> set noise -> arm -> set speed_ref_prime_mover -> wait until the speed has
     settled -> PMSM-Run -> read the recording until the episode ended -> learn
 
 Short mode collects up to 30 episodes of 100 ISRs at random speeds per round and
 then trains. Sweep mode runs one episode of 100 references per speed (-900..900 rpm,
 in a new random order every pass) and trains after every episode. A trip (5 A or phase-current sum) stops the
 platform: the DUT is tristated, the prime mover coasts, and the host trains,
-uploads and re-arms. On the real plant the same procedures switch real inverters;
+uploads and re-arms. The procedures switch real inverters;
 read the safety notes in the README first.
 """
 
-import contextlib
 import json
 import math
 import time
@@ -33,7 +32,7 @@ SAMPLE_RATE_HZ = 10_000
 # DUT speeds. Both directions and standstill: the actor is only as good as the speeds it
 # was trained at, and on the bench the DUT turns against the prime mover.
 SWEEP_SPEEDS_RPM = tuple(float(speed) for speed in range(-900, 1000, 100))
-# A checkpoint is not taken to the real plant if an evaluation episode had the voltage
+# A checkpoint is not run on the bench if an evaluation episode had the voltage
 # limiter active in more than this fraction of its ISRs (chatter between the limits).
 MAX_LIMITED_FRACTION = 0.2
 SHORT_SPEED_LIMIT_RPM = 500.0
@@ -43,11 +42,6 @@ EVALUATION_SPEED_RPM = 500.0  # half rated speed, like the reference's 1500 of 3
 SPEED_TOLERANCE_RPM = 20.0
 SPEED_HOLD_SAMPLES = 2000
 SPEED_TIMEOUT_S = 15.0
-# The prime mover follows a reference step with its full current: a reversal from 600 to
-# -600 rpm took 30 ms and put the platform into the error state. Its reference is moved in
-# steps instead.
-SPEED_RAMP_STEP_RPM = 50.0
-SPEED_RAMP_STEP_S = 0.05
 # Free shaft without catching: the host starts an episode when the shaft is this far below the
 # soft speed limit of the firmware, and waits this long for friction to get it there.
 FREE_SHAFT_START_FRACTION = 0.9
@@ -66,8 +60,6 @@ MANUAL_ARM_TIMEOUT_S = 3600.0
 READ_CHUNK = 10_000
 # Frames of a running episode that are joined into one block (see Bench.run_episode).
 FRAMES_PER_BLOCK = 256
-# javascope.h of this branch: buttons 1..4 toggle the inverter enables (with status
-# feedback), 9 and 10 select the RL control modes (accepted in idle only).
 # enum uz_actor_pmsm_replay_exploration: 0 Gaussian, 1..3 melody in the low, middle, high octave,
 # 4 + n song n of the firmware catalog (--song).
 EXPLORATION = {"gaussian": 0, "melody": 2, "song": 4}
@@ -75,9 +67,14 @@ MELODY_OCTAVE = {"low": 1, "middle": 2, "high": 3}  # --melody-octave of trainin
 MELODY_OCTAVES = (1, 2, 3)  # one per warm-up episode, in turn
 BEST_DIRECTORY = "best"  # networks of the best evaluated actor of a sweep training
 MAX_SEED = 16_777_215  # RL-Seed is sent to the R5 as float
-BUTTON_M1_ENABLE, BUTTON_M2_ENABLE = 1, 2
-BUTTON_RL_REAL, BUTTON_RL_SWMODEL = 9, 10
-# M1 and M2 are coupled face to face: the DUT turns against the prime mover
+# javascope.h of this branch: button 9 selects the RL backend (accepted in idle only).
+BUTTON_RL_REAL = 9
+# Send fields: speed reference of the prime mover, and its switch in the RL backend. The
+# firmware sets both to 0 when the platform stops.
+PRIME_MOVER_SPEED, PRIME_MOVER_ENABLE = "speed_ref_prime_mover", "RL-PM-Enable"
+# Bit of the JavaScope status word that reports an active prime mover in the RL backend.
+PRIME_MOVER_STATUS_BIT = 13
+# The machines are coupled face to face: the DUT turns against the prime mover
 # (DESKBENCH_RL_DUT_SPEED_PER_PRIME_MOVER_SPEED in deskbench_rl.c).
 DUT_SPEED_PER_PRIME_MOVER_SPEED = -1.0
 
@@ -86,7 +83,6 @@ STATE = f"{pmsm.PREFIX}state"
 PLANT = f"{pmsm.PREFIX}plant"
 REJECT = f"{pmsm.PREFIX}reject"
 SPEED = f"{pmsm.PREFIX}speed_rpm"
-PLANTS = {"swmodel": pmsm.PLANT_SWMODEL, "real": pmsm.PLANT_REAL}
 
 
 class BenchError(RuntimeError):
@@ -105,11 +101,10 @@ class StartRejected(BenchError):
 class Bench:
     """Procedures on the running firmware: arm, set the speed, run one episode."""
 
-    def __init__(self, uz, recording, plant, manual_arm=False):
+    def __init__(self, uz, recording, manual_arm=False):
         self.uz = uz
         self.number = recording["number"]
         self.handle = recording["handle"]
-        self.plant = plant
         self.manual_arm = manual_arm
 
     def latest(self):
@@ -166,110 +161,80 @@ class Bench:
         return self.enable("Enable Control", self.uz.enable_control, PLATFORM_RUNNING,
                            PLATFORM_CONTROL)
 
-    def enable_inverter(self, button):
-        """The enable buttons toggle: press only if the status feedback says off."""
-        def enabled(_row=None):
-            return bool(self.uz.status()["state"]["user_buttons"][button - 1])
+    def prime_mover_active(self, _row=None):
+        """Status feedback: the prime mover drives the shaft."""
+        status = int(self.uz.status()["state"]["status"])
+        return bool(status & (1 << PRIME_MOVER_STATUS_BIT))
 
-        if not enabled():
-            self.uz.button(button)
-            self.wait_for(enabled, f"inverter enable {button}")
-
-    def disable_inverter(self, button):
-        """Counterpart of enable_inverter: press only if the status feedback says on."""
-        def disabled(_row=None):
-            return not self.uz.status()["state"]["user_buttons"][button - 1]
-
-        if not disabled():
-            self.uz.button(button)
-            self.wait_for(disabled, f"inverter disable {button}")
+    def disable_prime_mover(self):
+        """Free shaft: the inverter of the prime mover is switched off."""
+        self.uz.set_variable(PRIME_MOVER_ENABLE, 0)
+        self.wait_for(lambda _row: not self.prime_mover_active(), "the prime mover to switch off")
 
     def match_prime_mover_reference(self):
-        """Set the speed reference of M1 to the speed the shaft has, so that its speed
-        controller takes over a coasting shaft without a step."""
+        """Set the speed reference of the prime mover to the speed the shaft has, so that its
+        speed controller takes over a coasting shaft without a step."""
         speed = float(self.latest()[SPEED])
-        self.uz.set_variable("m1_n_ref", speed / DUT_SPEED_PER_PRIME_MOVER_SPEED)
+        self.uz.set_variable(PRIME_MOVER_SPEED, speed / DUT_SPEED_PER_PRIME_MOVER_SPEED)
 
     def engage_prime_mover(self):
-        """Enable M1 if a free-shaft episode left it disabled."""
-        if self.plant != pmsm.PLANT_REAL or self.manual_arm:
+        """Switch the prime mover on if a free-shaft episode left it off."""
+        if self.manual_arm or self.prime_mover_active():
             return
-        if not self.uz.status()["state"]["user_buttons"][BUTTON_M1_ENABLE - 1]:
-            self.match_prime_mover_reference()
-            self.enable_inverter(BUTTON_M1_ENABLE)
+        self.match_prime_mover_reference()
+        self.uz.set_variable(PRIME_MOVER_ENABLE, 1)
+        self.wait_for(self.prime_mover_active, "the prime mover to switch on")
 
-    def arm(self, prime_mover=True):
-        """Bring the platform into control state in the RL control mode of this plant.
+    def arm(self):
+        """Bring the platform into control state in the RL backend, with a free shaft.
 
         After a trip the platform is idle with all inverters tristated and disabled. The
-        firmware releases nothing before control state in the RL modes, so re-arming while
-        the rotor still coasts does not short-circuit a machine.
+        firmware releases the DUT only while an episode runs and the prime mover only on
+        request (engage_prime_mover), so re-arming while the rotor still coasts does not
+        short-circuit a machine.
         """
         if self.manual_arm:
             self.wait_for_operator()
             return
         row = self.wait_for(lambda _row: True, "a logged sample")
-        if int(row[pmsm.PLATFORM_STATE]) == PLATFORM_CONTROL and int(row[PLANT]) == self.plant:
+        if int(row[pmsm.PLATFORM_STATE]) == PLATFORM_CONTROL and int(row[PLANT]) == pmsm.PLANT_REAL:
             return
         if int(row[pmsm.PLATFORM_STATE]) != PLATFORM_IDLE:
             self.uz.stop()
             row = self.wait_platform(PLATFORM_IDLE)
-        if int(row[PLANT]) != self.plant:
-            real = self.plant == pmsm.PLANT_REAL
-            self.uz.button(BUTTON_RL_REAL if real else BUTTON_RL_SWMODEL)
-            self.wait_for(lambda r: int(r[PLANT]) == self.plant, "the RL control mode")
+        if int(row[PLANT]) != pmsm.PLANT_REAL:
+            self.uz.button(BUTTON_RL_REAL)
+            self.wait_for(lambda r: int(r[PLANT]) == pmsm.PLANT_REAL, "the RL backend")
         self.enable_system()
-        if self.plant == pmsm.PLANT_REAL:
-            # prime_mover=False: M1 stays off, the shaft is free (free-shaft training without
-            # catching the shaft).
-            if prime_mover:
-                self.enable_inverter(BUTTON_M1_ENABLE)
-            self.enable_inverter(BUTTON_M2_ENABLE)
         self.enable_control()
 
     def armed(self, row):
-        """Control state in this plant's RL mode; on the real plant with M1 and M2 enabled."""
-        if int(row[pmsm.PLATFORM_STATE]) != PLATFORM_CONTROL or int(row[PLANT]) != self.plant:
-            return False
-        if self.plant != pmsm.PLANT_REAL:
-            return True
-        buttons = self.uz.status()["state"]["user_buttons"]
-        return bool(buttons[BUTTON_M1_ENABLE - 1] and buttons[BUTTON_M2_ENABLE - 1])
+        """Control state in the RL backend with the prime mover switched on."""
+        return (int(row[pmsm.PLATFORM_STATE]) == PLATFORM_CONTROL
+                and int(row[PLANT]) == pmsm.PLANT_REAL and self.prime_mover_active())
 
     def wait_for_operator(self):
         """--manual-arm: the operator arms the bench; the trainer sends none of these commands.
 
-        Enable Control is the last click, so it is the one that starts the training. After
-        a trip the platform is idle again and the trainer waits here for the next arming.
+        Switching the prime mover on is the last step, so it is the one that starts the
+        training. After a trip the platform is idle again and the trainer waits here for the
+        next arming.
         """
         if self.armed(self.wait_for(lambda _row: True, "a logged sample")):
             return
-        real = self.plant == pmsm.PLANT_REAL
-        steps = ["in idle: rl_real" if real else "in idle: rl_swmodel", "Enable System"]
-        if real:
-            steps += ["m1_enable", "m2_enable"]
-        steps.append("Enable Control")
+        steps = ["in idle: rl_real", "Enable System", "Enable Control", f"{PRIME_MOVER_ENABLE} = 1"]
         print("Waiting for manual arming in the DataViewer: " + " -> ".join(steps), flush=True)
         self.wait_for(self.armed, "manual arming", MANUAL_ARM_TIMEOUT_S)
         print("Armed; continuing.", flush=True)
 
     def set_speed(self, speed_rpm):
-        """Set the DUT speed: through the prime mover M1, or directly in the software model.
+        """Set the DUT speed through the prime mover.
 
         speed_rpm is the speed of the DUT, the one the actor observes and JSO_pmsm_speed_rpm
-        logs. On the real plant M1 is commanded in the opposite direction, in steps of
-        SPEED_RAMP_STEP_RPM from the measured speed.
+        logs. The prime mover is commanded in the opposite direction. The firmware ramps its
+        reference (speed_ref_ramp.c).
         """
-        if self.plant != pmsm.PLANT_REAL:
-            self.uz.set_variable("m1_n_ref", float(speed_rpm))
-            return
-        start = float(self.latest()[SPEED])
-        steps = max(1, math.ceil(abs(speed_rpm - start) / SPEED_RAMP_STEP_RPM))
-        for step in range(1, steps + 1):
-            if step > 1:
-                time.sleep(SPEED_RAMP_STEP_S)
-            dut_speed = start + (speed_rpm - start) * step / steps
-            self.uz.set_variable("m1_n_ref", float(dut_speed / DUT_SPEED_PER_PRIME_MOVER_SPEED))
+        self.uz.set_variable(PRIME_MOVER_SPEED, float(speed_rpm / DUT_SPEED_PER_PRIME_MOVER_SPEED))
 
     def wait_speed(self, speed_rpm):
         def settled(_row):
@@ -357,8 +322,8 @@ class Bench:
             speed_rpm = 0.0
         if free_shaft and not catch:
             for _ in range(START_RETRIES):
-                self.arm(prime_mover=False)
-                self.disable_inverter(BUTTON_M1_ENABLE)
+                self.arm()
+                self.disable_prime_mover()
                 self.wait_free_shaft()
                 try:
                     return self.run_episode(mode)
@@ -367,15 +332,12 @@ class Bench:
                         raise
             raise BenchError("The free shaft did not stay below its speed limit for a start")
         for _ in range(START_RETRIES):
-            if free_shaft:
-                # After a trip the shaft coasts with the reference still at standstill.
-                self.match_prime_mover_reference()
             self.arm()
             self.engage_prime_mover()
             self.set_speed(speed_rpm)
             self.wait_speed(speed_rpm)
             if free_shaft:
-                self.disable_inverter(BUTTON_M1_ENABLE)
+                self.disable_prime_mover()
             try:
                 return self.run_episode(mode)
             except StartRejected as rejected:
@@ -484,7 +446,7 @@ class Trainer:
         if last_read is not None:
             self.timing["last_read"], self.timing["last_read_rows"] = last_read
         self.timing["join"] = getattr(self.bench, "join_seconds", 0.0)
-        episode = pmsm.validated_episode(data, self.learner.noise_sigma, mode, self.bench.plant)
+        episode = pmsm.validated_episode(data, self.learner.noise_sigma, mode, pmsm.PLANT_REAL)
         self.timing["check"] = wall_clock() - after
         if episode.state == pmsm.STATE_ABORTED:
             raise BenchError("Episode aborted by the firmware: the platform left control "
@@ -764,7 +726,6 @@ def evaluate(trainer):
         segments.append(segment)
     summary = {
         "algorithm": trainer.learner.name,
-        "plant": args.plant,
         "mode": args.mode,
         "noise_sigma": 0.0,
         "recording": segments[0]["recording"],
@@ -855,7 +816,7 @@ def planned_transitions(args):
 
 
 def checkpoint_problems(path):
-    """Reasons not to take the checkpoint in `path` to the real plant; empty if none.
+    """Reasons not to run the checkpoint in `path` on the bench; empty if none.
 
     The run that made the checkpoint must have finished its evaluation without a trip and
     without an episode that chatters between the voltage limits.
@@ -867,7 +828,7 @@ def checkpoint_problems(path):
     episodes = summary.get("episodes", [])
     if not episodes or any("limited" not in episode for episode in episodes):
         return [f"{report} has no limiter statistics; evaluate the checkpoint again with "
-                "--plant swmodel --evaluate-only"]
+                "--evaluate-only --force"]
     problems = []
     tripped = [e for e in episodes if e["tripped"]]
     if tripped:
@@ -894,7 +855,7 @@ def export_policy(policy, directory):
 
 
 def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
-    """Train on the selected plant, then evaluate the final uploaded network.
+    """Train on the bench, then evaluate the final uploaded network.
 
     A sweep training evaluates after every pass and ends on its best actor (BestActor).
 
@@ -936,7 +897,7 @@ def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
     if len(pmsm.OBSERVABLES) >= slots.start:
         raise ValueError(f"{len(pmsm.OBSERVABLES)} channels do not fit before the upload "
                          f"feedback slots {slots.start}..{slots.stop - 1}")
-    # Idle before anything else: the control mode can only be selected there.
+    # Idle before anything else: the RL backend can only be selected there.
     uz.stop()
     for slot, name in enumerate(pmsm.OBSERVABLES, 1):
         uz.set_observable(name, slot)
@@ -950,7 +911,7 @@ def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
         require_viewer(viewer_process, stage)
 
     with continuous_recording(uz, args.output) as recording:
-        bench = Bench(uz, recording, PLANTS[args.plant], args.manual_arm)
+        bench = Bench(uz, recording, args.manual_arm)
         trainer = Trainer(args, bench, learner, info, replay, np.random.default_rng(args.seed))
         best = None
         try:
@@ -979,10 +940,5 @@ def run_pmsm_training(args, uz, viewer=None, viewer_process=None):
             # Also after a failed or interrupted run: its checkpoint can be continued.
             if len(replay) > 0 and not args.evaluate_only:
                 replay.save(args.output / pmsm.REPLAY_FILE)
-            # The send field keeps its value across the platform stop that ends the recording:
-            # do not leave a speed reference behind for the next Enable Control. Best effort,
-            # so that a lost connection does not hide the error that ended the run.
-            with contextlib.suppress(Exception):
-                uz.set_variable("m1_n_ref", 0.0)
             if getattr(trainer, "_block_transfer", None) is not None:
                 trainer._block_transfer.close()

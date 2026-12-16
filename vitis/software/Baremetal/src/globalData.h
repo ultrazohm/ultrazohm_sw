@@ -20,7 +20,12 @@
 #include "include/d4_adapter_init.h"
 #include "include/d5_adapter_init.h"
 
-enum dut_backend { DUT_BACKEND_CIL = 0, DUT_BACKEND_DESKBENCH = 1, DUT_BACKEND_DUTY_CYCLE = 2 };
+enum dut_backend {
+    DUT_BACKEND_CIL = 0,
+    DUT_BACKEND_DESKBENCH = 1,
+    DUT_BACKEND_DUTY_CYCLE = 2,
+    DUT_BACKEND_RL_REAL = 3 /* RL actor drives the real DUT; prime mover on request. */
+};
 enum prime_mover_duty_phase {
     PRIME_MOVER_DUTY_NONE = 0, PRIME_MOVER_DUTY_A, PRIME_MOVER_DUTY_B, PRIME_MOVER_DUTY_C
 };
@@ -49,6 +54,7 @@ typedef struct _actualValues_ {
 	float dut_backend_code;
 	bool deskbench_inputs_ready;
 	bool prime_mover_duty_active;
+	bool rl_prime_mover_active; /* Prime mover drives the shaft in the RL backend. */
 	float deskbench_inputs_ready_code;
 	enum uz_pmsm_control_safe_operating_region_violation prime_mover_violation;
 	enum uz_pmsm_control_safe_operating_region_violation dut_violation;
@@ -123,6 +129,7 @@ typedef struct _referenceAndSetValues_ {
 /* Project Wizard END: referenceAndSetValues */
 	float speed_ref_rpm_prime_mover;
 	enum dut_backend requested_dut_backend;
+	bool rl_prime_mover_enable; /* Send field 7: prime mover on (true) or free shaft in the RL backend. */
 	float prime_mover_duty_cycle_ref; /* Pending send-field 4 setting, in [0, 1]. */
 	float prime_mover_duty_cycle_applied; /* Snapshot taken by a phase-button press. */
 	enum prime_mover_duty_phase prime_mover_duty_phase;

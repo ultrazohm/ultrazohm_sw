@@ -90,20 +90,19 @@ class LiveLauncherTests(unittest.TestCase):
             wait_until(lambda: None, "viewer")
 
 
-    def test_defaults_use_the_running_firmware_and_the_software_model(self):
+    def test_defaults_use_the_running_firmware(self):
         defaults = parse_args([])
         self.assertFalse(defaults.no_viewer or defaults.flash)
-        self.assertEqual((defaults.algorithm, defaults.plant, defaults.mode),
-                         ("pmsm_ddpg", "swmodel", "short"))
+        self.assertEqual((defaults.algorithm, defaults.mode), ("pmsm_ddpg", "short"))
         self.assertEqual((defaults.rounds, defaults.passes, defaults.gradient_steps),
                          (20, 1, 3000))
-        self.assertEqual((defaults.noise_sigma, defaults.overcurrent_penalty), (0.1, -30.0))
+        self.assertEqual((defaults.noise_sigma, defaults.overcurrent_penalty), (0.03, -30.0))
         self.assertEqual((defaults.batch_size, parse_args(["--mode", "sweep"]).batch_size,
                           parse_args(["--batch-size", "64"]).batch_size), (32, 256, 64))
         self.assertEqual((defaults.replay_size, defaults.max_failed_episodes, defaults.seed),
                          (None, 0, 1))
         self.assertIsNone(defaults.checkpoint)
-        self.assertIn("pmsm-live-pmsm_ddpg-swmodel-", defaults.output.name)
+        self.assertIn("pmsm-live-pmsm_ddpg-", defaults.output.name)
 
     def test_backend_defaults_to_torch_and_a_checkpoint_keeps_its_backend(self):
         self.assertEqual(parse_args([]).backend, "torch")
@@ -124,12 +123,10 @@ class LiveLauncherTests(unittest.TestCase):
             # Both backends write the same network files: an evaluation takes either.
             parse_args(["--checkpoint", run, "--evaluate-only"])
 
-    def test_cli_only_flash_and_real_plant_options(self):
-        args = parse_args(["--no-viewer", "--flash", "--xsct", "/opt/xsct", "--plant", "real",
-                           "--viewer-endpoint", "127.0.0.1:19740"])
+    def test_cli_only_and_flash_options(self):
+        args = parse_args(["--no-viewer", "--flash", "--xsct", "/opt/xsct", "--viewer-endpoint", "127.0.0.1:19740"])
         self.assertTrue(args.no_viewer and args.flash)
-        self.assertEqual(args.plant, "real")
-        self.assertIn("pmsm-live-pmsm_ddpg-real-", args.output.name)
+        self.assertIn("pmsm-live-pmsm_ddpg-", args.output.name)
 
     def test_sweep_and_td3_options(self):
         args = parse_args(["--mode", "sweep", "--passes", "3", "--algorithm", "pmsm_td3"])
@@ -137,14 +134,14 @@ class LiveLauncherTests(unittest.TestCase):
         self.assertEqual((args.gradient_steps, args.passes), (1000, 3))
         # Sweep mode from random weights: P-controller warm-up, decaying noise, growing range.
         self.assertEqual((args.noise_sigma, args.noise_final, args.warmup_episodes,
-                          args.reference_step), (0.2, 0.05, 3, 0.5))
+                          args.reference_step), (0.06, 0.02, 3, 0.5))
         with tempfile.TemporaryDirectory() as run:
-            real = parse_args(["--mode", "sweep", "--plant", "real", "--checkpoint", run])
+            real = parse_args(["--mode", "sweep", "--checkpoint", run])
         self.assertEqual((real.noise_sigma, real.noise_final, real.warmup_episodes,
                           real.reference_step), (0.06, 0.02, 0, 2.0))
         melody = parse_args(["--mode", "sweep", "--exploration", "melody"])
         self.assertEqual((args.exploration, melody.exploration, melody.noise_sigma,
-                          melody.noise_final), ("gaussian", "melody", 0.08, 0.03))
+                          melody.noise_final), ("gaussian", "melody", 0.06, 0.02))
         self.assertEqual((melody.gradient_steps, melody.replay_size), (5000, None))
         scheduled = parse_args(["--mode", "sweep", "--speed-schedule=0,0,100,-100,100"])
         self.assertEqual(scheduled.speed_schedule, (0.0, 0.0, 100.0, -100.0, 100.0))
@@ -188,7 +185,7 @@ class LiveLauncherTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):  # no songs generated
                     parse_args(["--mode", "sweep", "--exploration", "song"])
                 catalog.write_text('{"songs": [{"index": 0, "id": "DEMO"}, {"index": 1, "id": "B"}]}')
-                song = parse_args(["--mode", "sweep", "--plant", "real", "--exploration", "song"])
+                song = parse_args(["--mode", "sweep", "--exploration", "song"])
                 self.assertEqual((song.song_index, song.episode_seconds, song.gradient_steps),
                                  (0, 30.0, 3000))
                 # Noise as for the melody.
@@ -219,7 +216,7 @@ class LiveLauncherTests(unittest.TestCase):
             with self.assertRaises(SystemExit):  # only with the song exploration
                 parse_args(["--mode", "sweep", "--song-file", str(audio)])
         self.assertTrue(args.catch_to_standstill)
-        free = ["--mode", "sweep", "--plant", "real", "--free-shaft"]
+        free = ["--mode", "sweep", "--free-shaft"]
         self.assertFalse(parse_args([*free, "--catch-to-standstill=false"]).catch_to_standstill)
         self.assertTrue(parse_args([*free, "--catch-to-standstill", "true"]).catch_to_standstill)
         for refused in ([*free, "--catch-to-standstill=maybe"],
@@ -232,19 +229,18 @@ class LiveLauncherTests(unittest.TestCase):
             parse_args(["--mode", "short", "--async-training"])
         self.assertEqual((args.weight_upload, parse_args(
             ["--mode", "sweep", "--weight-upload", "block"]).weight_upload), ("fields", "block"))
-        free = parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft"])
+        free = parse_args(["--mode", "sweep", "--free-shaft"])
         # Five episodes per pass from standstill; the evaluation keeps the sweep speeds.
         self.assertTrue(free.free_shaft)
         self.assertEqual((free.speed_schedule, len(free.sweep_speeds)), ((0.0,) * 5, 19))
-        free = parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft",
+        free = parse_args(["--mode", "sweep", "--free-shaft",
                            "--free-shaft-episodes", "2", "--sweep-speeds=-300,300"])
         self.assertEqual((free.speed_schedule, free.sweep_speeds), ((0.0, 0.0), (-300.0, 300.0)))
         self.assertIsNone(args.speed_schedule)
         with self.assertRaises(SystemExit):
-            parse_args(["--mode", "sweep", "--plant", "real", "--free-shaft",
+            parse_args(["--mode", "sweep", "--free-shaft",
                         "--free-shaft-episodes", "0"])
-        for refused in (["--mode", "sweep", "--plant", "swmodel"], ["--mode", "short", "--plant", "real"],
-                        ["--mode", "sweep", "--plant", "real", "--manual-arm"]):
+        for refused in (["--mode", "short"], ["--mode", "sweep", "--manual-arm"]):
             with self.assertRaises(SystemExit):
                 parse_args([*refused, "--free-shaft"])
         self.assertFalse(args.actor_output_zero)
@@ -258,12 +254,10 @@ class LiveLauncherTests(unittest.TestCase):
             parse_args(["--checkpoint", run, "--actor-output-zero"])
         short = parse_args([])
         self.assertEqual((short.noise_final, short.warmup_episodes, short.reference_step),
-                         (0.1, 0, 2.0))
+                         (0.03, 0, 2.0))
         with self.assertRaises(SystemExit):
             parse_args(["--warmup-episodes", "2"])  # short mode
-        # The real plant explores with less noise unless it is given.
-        self.assertEqual(parse_args(["--plant", "real"]).noise_sigma, 0.03)
-        self.assertEqual(parse_args(["--plant", "real", "--noise-sigma", "0.1"]).noise_sigma, 0.1)
+        self.assertEqual(parse_args(["--noise-sigma", "0.1"]).noise_sigma, 0.1)
         args = parse_args(["--mode", "sweep", "--gradient-steps", "500", "--noise-sigma", "0.05",
                            "--overcurrent-penalty", "-50", "--max-failed-episodes", "20",
                            "--replay-size", "1000", "--seed", "16777215"])
@@ -275,7 +269,7 @@ class LiveLauncherTests(unittest.TestCase):
 
     def test_manual_arm_needs_the_viewer(self):
         self.assertFalse(parse_args([]).manual_arm)
-        self.assertTrue(parse_args(["--manual-arm", "--plant", "real"]).manual_arm)
+        self.assertTrue(parse_args(["--manual-arm"]).manual_arm)
 
     def test_rejects_conflicting_options(self):
         for argv in (["--viewer-endpoint", "127.0.0.1:19740"],
@@ -333,28 +327,26 @@ class LiveLauncherTests(unittest.TestCase):
                 with self.assertRaises(SystemExit), patch("sys.stderr"):
                     parse_args(argv)
 
-    def test_real_plant_refuses_a_checkpoint_without_a_clean_evaluation(self):
+    def test_bench_refuses_a_checkpoint_without_a_clean_evaluation(self):
         import json
         import tempfile
         from pathlib import Path
 
-        from train_pt1_live import require_checkpoint_for_plant
+        from train_pt1_live import require_clean_checkpoint
 
         with tempfile.TemporaryDirectory() as directory:
-            real = ["--plant", "real", "--checkpoint", directory]
+            arguments = ["--checkpoint", directory]
             with self.assertRaisesRegex(SystemExit, "no evaluation.json"):
-                require_checkpoint_for_plant(parse_args(real))
-            # The same checkpoint is fine for the software model, and with --force.
-            require_checkpoint_for_plant(parse_args(["--checkpoint", directory]))
-            require_checkpoint_for_plant(parse_args([*real, "--force"]))
+                require_clean_checkpoint(parse_args(arguments))
+            require_clean_checkpoint(parse_args([*arguments, "--force"]))
             episode = {"episode": 1, "speed_rpm": 0.0, "tripped": False, "limited": 0.64}
             report = Path(directory) / "evaluation.json"
             report.write_text(json.dumps({"episodes": [episode]}))
             with self.assertRaisesRegex(SystemExit, "chatters there"):
-                require_checkpoint_for_plant(parse_args(real))
+                require_clean_checkpoint(parse_args(arguments))
             report.write_text(json.dumps({"episodes": [{**episode, "limited": 0.0}]}))
-            require_checkpoint_for_plant(parse_args(real))
-            require_checkpoint_for_plant(parse_args([*real, "--evaluate-only"]))
+            require_clean_checkpoint(parse_args(arguments))
+            require_clean_checkpoint(parse_args([*arguments, "--evaluate-only"]))
 
 if __name__ == "__main__":
     unittest.main()

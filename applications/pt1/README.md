@@ -1,53 +1,59 @@
-# RL current control on the 4-machine bench
+# RL current control on the deskbench (AM8141 DUT, AM8142 prime mover)
 
-Host training of a DDPG or TD3 current controller for the DUT M2 of the 4-machine bench
-(Beckhoff AM8141). The actor runs in the R5 ISR at 10 kHz, the host learns:
+Host training of a DDPG or TD3 current controller for the DUT (Beckhoff AM8141, inverter D1).
+The actor runs in the R5 ISR at 10 kHz and drives the DUT inverter; the host learns. The prime
+mover (AM8142, inverter D2) holds the speed or is off (free shaft). **This switches real
+inverters; read "Safety" first.**
 
-- `--plant swmodel`: the actor works on `uz_pmsm_swmodel` on the R5. No inverter switches.
-- `--plant real`: the actor drives the M2 inverter while M1 holds the speed as
-  speed-controlled prime mover. **This switches real inverters; read "Safety" first.**
-
-FOC of all four machines is unchanged. RL is an additional control mode for M2, selected
-with two new buttons. The design is described in `instructions.md` in the repository root.
+FOC, step response, frequency sweep, duty mode and the CIL are unchanged. RL is an additional
+DUT backend, selected with one new button. The design is described in `instructions.md` in the
+repository root; it was written for the 4-machine bench, where the trainer was developed.
 
 The actor is the 9-observation controller of `Branch_iemdc_d1` (`NN_9_INPUT_1_64`),
 normalized to the AM8141 (8 A, 1000 rpm, 48 V / √3); `README_pt1.md` has the comparison
 table. `README_pt1.md` is the PT1 documentation of `feature/jax_prototype`; the PT1 demo
 is not wired in this branch's firmware, and its scripts refuse to press a button whose
-label in `javascope.h` is not the one they expect (buttons 4 and 5 are `m4_enable` and
-`ManualDuty` here).
+label in `javascope.h` is not the one they expect.
 
-## Safety (real plant)
+## Safety
+
+Nothing of this has run on the deskbench yet. Check the direction of rotation first: the trainer
+assumes that the DUT turns at −1 × the speed of the prime mover. The start of an episode with
+prime mover is refused if that is wrong.
 
 - The firmware only protects while the R5 runs. If the R5 hangs without an assertion, both
-  inverters keep their last duty cycles; the 2L PWM blocks have no gate enable in this
-  bitstream. **Set a current limit on the 48 V supply before every real-plant run.**
-- The DUT is switched off by PWM tristate, never by duty cycle 0: duty cycle 0 is low side
-  on and short-circuits the spinning machine (about 19 A at 900 rpm).
+  inverters keep their last duty cycles. **Set a current limit on the 48 V supply before every
+  run.**
+- Between the episodes the DUT inverter stays enabled and its PWM is tristated. The DUT is
+  switched off by PWM tristate, never by duty cycle 0: duty cycle 0 is low side on and
+  short-circuits the spinning machine (about 19 A at 900 rpm).
 - A phase current above 5 A (`UZ_ACTOR_PMSM_TRIP_CURRENT_A`), or phase currents that do
-  not sum to zero (above 1 A in 5 consecutive ISRs), tristates M2 in the detecting ISR and
-  stops the platform: all inverters tristated and disabled, the prime mover coasts. The
+  not sum to zero (above 1 A in 5 consecutive ISRs), tristates the DUT in the detecting ISR and
+  stops the platform: both inverters tristated and disabled, the prime mover coasts. The
   host then trains, uploads and re-arms by itself, without a retry limit unless
   `--max-failed-episodes` is given. A real current-sensor fault is retried the same way.
-- A DC-link voltage below 40 V during an episode stops the platform and ends the run.
-- An assertion tristates all four PWM blocks before the platform enters the error state.
-  The host does not clear an error state.
-- Training from scratch on the real DUT trips many times at first. Lower the trip level
-  for a first test of the trip and re-arm path (compile with
-  `-DUZ_ACTOR_PMSM_TRIP_CURRENT_A=0.5f`).
-- These thresholds are untested on the bench and may need tuning to sensor noise and
+- A DC-link voltage below 40 V during an episode stops the platform and ends the run; above
+  51 V the episode trips.
+- The safe operating region of both machines (`dut.c`, `prime_mover.c`) stays active. A
+  violation switches both inverters off and ends the run.
+- An assertion tristates all PWM blocks and switches off the gate enables of both inverters
+  before the platform enters the error state. The host does not clear an error state.
+- Training from scratch trips many times at first. Lower the trip level for a first test of the
+  trip and re-arm path (compile with `-DUZ_ACTOR_PMSM_TRIP_CURRENT_A=0.5f`).
+- These thresholds are untested on this bench and may need tuning to sensor noise and
   offsets: start speed tolerance 30 rpm (host: 20 rpm for 0.2 s), start current 0.5 A,
   phase-current sum 1 A (`uz_actor_pmsm_replay.h`, `pmsm_bench.py`).
 
 ## Firmware interface
 
-40 JavaScope channels, 32 send fields and 12 buttons. The Java JavaScope does not work
+40 JavaScope channels, 32 send fields and 11 buttons. The Java JavaScope does not work
 with this firmware; use `ultrazohm_cli` and `ultrazohm_dataviewer gui --live` from this
 checkout.
 
 | | |
 |---|---|
-| Send field 1 `m1_n_ref` | speed reference of M1; the mean speed of the software model |
+| Send field 1 `speed_ref_prime_mover` | speed reference of the prime mover in rpm; the firmware ramps it with 1000 rpm/s |
+| Send field 7 `RL-PM-Enable` | RL backend: 1 switches the prime mover on, at the speed the shaft has; 0 switches it off (free shaft). Cleared by every platform stop. Status word bit 13 reports that it is on |
 | Send fields 21–25 `NN-Layer`, `NN-Type`, `NN-Index`, `NN-Value`, `NN-Target` | weight upload |
 | Send field 26 `DDPG-Noise` | exploration noise sigma, relative to the voltage range |
 | Send field 27 `PMSM-Run` | 1 short training, 2 short evaluation, 3 sweep training, 4 sweep evaluation, 0 abort |
@@ -56,20 +62,19 @@ checkout.
 | Send field 30 `RL-Explore` | exploration signal of training episodes: 0 Gaussian noise (after boot), 1 / 2 / 3 melody in the low / middle / high octave, 4 + n song n of the firmware |
 | Send field 31 `RL-Int-Gain` | gain of the integrated-error observations 1 and 3: observation = gain × sum of the normalized error over the control steps, 0 ≤ value ≤ 1. 1 (after boot) is the plain sum of the IEMDC firmware, 1e-4 the time integral, 0 switches them off. Host option `--integrator-gain` |
 | Send field 32 `RL-Song-Time` | length in seconds of a training episode of run mode 5 that explores with a song, 1 to 600 (30 after boot). Host option `--episode-seconds` |
-| Buttons 1, 2 `m1_enable`, `m2_enable` | inverter enables (toggle, with status feedback) |
-| Button 9 `rl_real`, button 10 `rl_swmodel` | RL control modes, accepted in idle only |
-| Button 11 `nn_begin`, button 12 `nn_finish` | weight upload; begin is refused while an episode runs |
+| Button 9 `rl_real` | selects the RL backend for the DUT, accepted in idle only |
+| Button 10 `nn_begin`, button 11 `nn_finish` | weight upload; begin is refused while an episode runs |
 
-One `PMSM-Run` command runs one episode. A start is accepted only in control state in an
-RL control mode, after a completed weight upload, and on the real plant with the M2
-inverter enabled, the speed within 30 rpm of `m1_n_ref`, the M2 currents below 0.5 A and
-the DC link above 40 V. `JSO_pmsm_reject` reports why a start was refused.
+One `PMSM-Run` command runs one episode. A start is accepted only in control state with the RL
+backend, after a completed weight upload, with the DUT speed within 30 rpm of minus the speed
+reference of the prime mover, the DUT currents below 0.5 A and the DC link above 40 V.
+`JSO_pmsm_reject` reports why a start was refused.
 
-Step j of an episode with N steps, on both plants:
+Step j of an episode with N steps:
 
-- j = 0: the actor computes the first command; M2 is still tristated.
-- 0 < j < N-1: M2 is released; command j-1 is applied during this interval.
-- j = N-1: last logged sample; M2 is tristated again.
+- j = 0: the actor computes the first command; the DUT is still tristated.
+- 0 < j < N-1: the DUT is released; command j-1 is applied during this interval.
+- j = N-1: last logged sample; the DUT is tristated again.
 
 Episodes: short = 100 ISRs with two references (switch after 50), sweep = 100 references of
 1000 ISRs (0.1 s) each. Training references are uniform in ±2 A on each axis, or in the smaller range
@@ -81,7 +86,7 @@ Sweep training from random weights (no `--checkpoint`) needs no short-mode run f
   `--warmup-controller` instead of the actor, and the host actor and critic learn from that
   data. `zero` (default): a network of zeros, so the board applies the exploration signal
   alone; at standstill only, because zero voltage short-circuits a turning machine. `p`: a P
-  current controller (d error to d voltage, q error to q voltage, 5.8333 V/A as for M1; no
+  current controller (d error to d voltage, q error to q voltage, 5.8333 V/A; no
   integral part, decoupling or back-EMF term) with the exploration signal on top, at random
   speeds of `--sweep-speeds`; it trips at ±900 rpm. More warm-up episodes made the first
   pass worse in the one comparison (5 against 20, P controller).
@@ -101,7 +106,7 @@ Sweep training from random weights (no `--checkpoint`) needs no short-mode run f
   ± n × 0.5 A, at most ± 2 A, so the full range needs 4 passes. The warm-up uses ± 0.5 A.
   A pass is evaluated only once the range is ± 2 A, and after the last pass.
 - **Noise** (`--noise-sigma`, `--noise-final`): falls geometrically over the episodes of the
-  run, 0.2 → 0.05 on the model and 0.06 → 0.02 on the real plant.
+  run, 0.06 → 0.02.
 - **Exploration signal** (`--exploration`, default `gaussian`): `melody` replaces the noise by a
   voltage vector of the amplitude sigma that rotates in the dq frame with the notes of
   Jingle Bells (verse and chorus, 32 bars, 150 quarter notes per minute, 51.2 s). No Gaussian
@@ -111,8 +116,7 @@ Sweep training from random weights (no `--checkpoint`) needs no short-mode run f
   `--melody-octave` (default middle). The
   host trains after every episode with `--gradient-steps` minibatches (default 5000 with the
   melody, 1000 otherwise); evaluation episodes stay 10 s. The low octave drives the most
-  current (about 1.9 A at 98 Hz with sigma 0.1 on the bench), so the melody defaults are
-  0.08 → 0.03 on the model and 0.06 → 0.02 on the real plant; 0.2 trips the model. The tone
+  current (about 1.9 A at 98 Hz with sigma 0.1 on the 4-machine bench). The tone
   is exact at standstill; at speed the phase currents carry it shifted by the electrical
   frequency.
 
@@ -137,28 +141,28 @@ Recorded channels (slots 1–35; slots 36–40 are the upload feedback):
 - References and actual values of the same ISR: `JSO_pmsm_id_ref/iq_ref`,
   `JSO_pmsm_id/iq`, `JSO_pmsm_vd_cmd/vq_cmd` (limited command), `JSO_pmsm_vd/vq`
   (previous command), `JSO_pmsm_saturated`, `JSO_pmsm_speed_rpm`, `JSO_pmsm_mode`.
-- Bench: `JSO_pmsm_ia/ib/ic`, `JSO_pmsm_v_dc`, `JSO_pmsm_plant` (1 model, 2 real),
+- Bench: `JSO_pmsm_ia/ib/ic`, `JSO_pmsm_v_dc`, `JSO_pmsm_plant` (2 real, 0 another DUT backend),
   `JSO_pmsm_state` (1 run, 2 done, 3 tripped, 4 aborted), `JSO_platform_state`
   (0 idle, 1 running, 2 control, 3 error), `JSO_pmsm_reject`.
 
 ## Training
 
-Train on the software model, apply to the machine, optionally continue there:
-
 ```sh
-# 1. software model, short episodes from random weights
-python applications/pt1/train_pt1_live.py --plant swmodel --mode short --rounds 100
-# 2. software model, speed sweep, continued from run 1
-python applications/pt1/train_pt1_live.py --plant swmodel --mode sweep --passes 2 --checkpoint artifacts/RUN1
-# 3. real DUT, apply only: upload the actor of run 2 and evaluate it, no training
-python applications/pt1/train_pt1_live.py --plant real --mode sweep --evaluate-only --checkpoint artifacts/RUN2
-# 4. real DUT, continue the training of run 2
-python applications/pt1/train_pt1_live.py --plant real --mode sweep --passes 1 --checkpoint artifacts/RUN2
+# 1. speed sweep from random weights
+python applications/pt1/train_pt1_live.py --mode sweep --passes 4 --actor-output-zero
+# 2. continue the training of run 1
+python applications/pt1/train_pt1_live.py --mode sweep --passes 1 --checkpoint artifacts/RUN1
+# 3. apply only: upload the actor of run 1 and evaluate it, no training
+python applications/pt1/train_pt1_live.py --mode sweep --evaluate-only --checkpoint artifacts/RUN1
 # an externally trained actor (layer CSVs), evaluation only
-python applications/pt1/train_pt1_live.py --plant real --evaluate-only --actor-csv DIRECTORY
+python applications/pt1/train_pt1_live.py --evaluate-only --actor-csv DIRECTORY
 ```
 
-`--algorithm pmsm_td3` selects TD3 in every step.
+The same options run without a board against a simulated bench (firmware sources compiled for
+the PC, simulated machines): `artifacts/simulator/tools/build.sh`, then
+`python artifacts/simulator/tools/fast_sim.py --mode sweep ...`.
+
+`--algorithm pmsm_td3` selects TD3.
 
 The launcher uses the firmware running on the board (`--device`, default
 `192.168.1.233:1000`). `--flash` builds the firmware and programs the board first through
@@ -167,28 +171,26 @@ flash). The CLI's `generate` and `build` were run on this branch with Vitis 2022
 `flash` needs the board and is not tested. `--no-viewer` runs without DataViewer. The
 launcher owns one acquisition service: close other board clients first.
 
-Procedure per episode: upload the weights, set the noise, arm (Enable System, on the real
-plant the M1 and M2 enable buttons, Enable Control), set `m1_n_ref`, wait until the speed
-has settled, `PMSM-Run`, read the recording until the episode ended, train.
+Procedure per episode: upload the weights, set the noise, arm (`rl_real`, Enable System, Enable
+Control), switch the prime mover on, set its speed reference, wait until the speed has settled,
+`PMSM-Run`, read the recording until the episode ended, train.
 
 - **Manual arming** (`--manual-arm`): the trainer still opens the DataViewer, assigns the
   channels, uploads the weights and runs the episodes, but it does not select the
-  control mode or enable anything. You click in the DataViewer: `rl_real` (or
-  `rl_swmodel`) in idle, **Enable System**, `m1_enable`, `m2_enable`, **Enable Control**.
-  Enable Control is the click that starts the training. After a trip the platform is
-  idle again and the trainer waits for you to arm again (up to an hour).
+  backend or enable anything. You do that in the DataViewer: `rl_real` in idle, **Enable
+  System**, **Enable Control**, `RL-PM-Enable` = 1. The last step starts the training. After a
+  trip the platform is idle again and the trainer waits for you to arm again (up to an hour).
 - **Short mode** (`--rounds N`): per round up to 30 episodes at speeds uniform in
   ±500 rpm, then `--gradient-steps` updates (default 3000) and an upload. A trip ends the
   round early; training uses what was collected.
 - **Sweep mode** (`--passes N`): DUT speeds -900, -800, …, 900 rpm (`--sweep-speeds`
   for another list), in a new random order every pass, one episode per speed,
   `--gradient-steps` updates (default 1000) and an upload after every episode, tripped
-  or not. With 10 000 updates per episode the second pass on the model ended in a
+  or not. With 10 000 updates per episode the second pass on the software model ended in a
   chattering actor that tripped. A tripped speed is repeated with new references and does not count. Both
   directions and standstill are in the list because the actor only works at speeds it was
   trained at, and the DUT turns against the prime mover on the bench. Speeds are DUT
-  speeds on both plants (`JSO_pmsm_speed_rpm`); on the real plant `m1_n_ref` gets the
-  opposite sign.
+  speeds (`JSO_pmsm_speed_rpm`); the reference of the prime mover gets the opposite sign.
 - **Best actor of a sweep training**: the actor is evaluated after every pass, and before
   the first one when the run starts from a checkpoint. A pass that did not improve the
   evaluation (fewer trips, then smaller mean current error) is undone: actor and critics go back to
@@ -197,14 +199,9 @@ has settled, `PMSM-Run`, read the recording until the episode ended, train.
   `evaluation.json` is its evaluation and names it in `evaluated`; `evaluations.jsonl`
   holds all of them. On the bench a further
   pass had turned an actor without trips into one that tripped.
-- **Speed of the model**: the bench does not hold the speed. The torque of the DUT
-  disturbs the speed loop of the prime mover, about ±50 rpm at a reference step. The
-  model reproduces this deviation from its q current
-  (`UZ_ACTOR_PMSM_SPEED_DEVIATION_*` in `uz_actor_pmsm_replay.h`, identified on
-  recordings from -600 to 600 rpm), so the actor is trained with a moving speed.
-- **Speed changes on the real plant**: `m1_n_ref` is moved in steps of 50 rpm every
-  50 ms. A reversal from 600 to -600 rpm as one step put the platform into the error
-  state.
+- **Speed changes**: the host sends the new speed reference once; the firmware ramps it with
+  1000 rpm/s (`speed_ref_ramp.c`). While the prime mover is off the ramp follows the shaft, so
+  switching it on takes over a turning shaft without a step.
 - **Update limit**: a training call never runs more updates than there are transitions in
   the replay buffer. The first tripped episodes hold a few dozen transitions; thousands of
   updates on those make the critic diverge (see "What to expect").
@@ -213,12 +210,12 @@ has settled, `PMSM-Run`, read the recording until the episode ended, train.
   `--overcurrent-penalty` (default -30). The worst sustained reward inside the 5 A limit
   is about -1.4 per step, i.e. -28 discounted with gamma 0.95; a weaker penalty pays the
   agent for tripping.
-- **Exploration**: `--noise-sigma` (default 0.1 on the model, 2.8 V rms per axis, and 0.03
-  on the real plant, where 0.1 tripped the actor from the model five times in a row).
+- **Exploration**: `--noise-sigma` (default 0.03 in short mode, 0.8 V rms per axis; 0.1 tripped
+  an actor from the software model five times in a row on the 4-machine bench).
   The 0.3 that `feature/jax_prototype` uses for TD3 trips the 5 A limit on noise alone.
 - **Learners** (`pmsm_learner.py`): actor 9 → 64 ReLU → 2 tanh, critic 11 → 64 → 64 → 1,
   Adam (actor 1e-4, critic 1e-3), gamma 0.95, tau 0.005, batch 32 in short mode and 256 in sweep mode (`--batch-size`; 256 in short
-  mode from random weights diverged on the model). TD3 adds twin critics, target policy
+  mode from random weights diverged on the software model). TD3 adds twin critics, target policy
   smoothing N(0, 0.2) clipped to ±0.5 and delayed actor updates.
 - **Replay buffer**: all recorded transitions. `--replay-size` defaults to the size of the
   planned training (warm-up plus passes × episodes, a tenth on top for tripped episodes, at
@@ -230,12 +227,10 @@ has settled, `PMSM-Run`, read the recording until the episode ended, train.
   the first updates of an untrained critic would pull it away from its policy. The replay
   transitions matter in the same way: without them the first updates of a continued run
   fit the first new episode alone.
-- **Checkpoint on the real plant**: with `--plant real` the launcher refuses a checkpoint
+- **Checks of a checkpoint**: the launcher refuses a checkpoint
   whose run has no `evaluation.json`, tripped in its evaluation, or had the voltage
   limiter active in more than 20 % of the ISRs of an evaluation episode (the actor
-  chatters between the voltage limits there). `--force` overrides. A checkpoint whose
-  evaluation was interrupted can be evaluated again with
-  `--plant swmodel --evaluate-only --checkpoint RUN`; use the new run directory afterwards.
+  chatters between the voltage limits there). `--force` overrides.
 - **Apply only** (`--evaluate-only`): no training, no exploration noise. Uploads the actor
   of `--checkpoint` or `--actor-csv` and runs the evaluation of `--mode`.
 - **External actor** (`--actor-csv DIR`, with `--evaluate-only`): a 9-64-2 actor as layer
@@ -249,31 +244,33 @@ The trainer rejects an episode whose sample index or ISR counter has a gap, or w
 logged references and actual values disagree with the observations or the one-step delay.
 
 Outputs in the run directory (`--output`, default
-`artifacts/pmsm-live-ALGORITHM-PLANT-TIMESTAMP`): `progress.jsonl` (one line per training
+`artifacts/pmsm-live-ALGORITHM-TIMESTAMP`): `progress.jsonl` (one line per training
 call), `network.pt`, `critic.pt` (`critic2.pt` for TD3), `replay.npz`,
 `export/layerN_{weights,bias}.csv`,
 `evaluation.json`, `settings.json` and the acquisition directory with one continuous
 10 kHz recording (about 1.7 MB/s, 6 GB per hour).
 
-Every run ends with a greedy evaluation of the final weights on the same plant:
+Every run ends with a greedy evaluation of the final weights:
 short mode runs the 22 table setpoint pairs at 500 rpm, sweep mode one table episode per
 speed. `evaluation.json` lists per episode the trips, the mean absolute error, `limited`
 (fraction of ISRs with the voltage limiter active) and `sign_flips` (fraction of ISRs in
 which an action changes sign); the summary holds the worst episode. A tracking actor has
-both near 0; near 1 it chatters between the voltage limits. Use the sweep evaluation
-before going to the real DUT: the short evaluation only covers 500 rpm.
+both near 0; near 1 it chatters between the voltage limits. The
+short evaluation only covers 500 rpm.
 
-At the end of a run, also after an error or Ctrl-C, the host sets `m1_n_ref` to 0 and
-stops the platform.
+At the end of a run, also after an error or Ctrl-C, the host stops the
+platform; the firmware clears the speed reference and `RL-PM-Enable`.
 
 `update_parameters_prototype.py pmsm_ddpg DIRECTORY` uploads `layer1/2_{weights,bias}.csv`
 (the trainer's `export/`) without training.
 
 ## What to expect
 
-Not measured on the board. The numbers below come from the firmware actor, sequencer and
-software model compiled for the PC and driven by the learners of this directory, from
-random weights, one seed per row.
+This section and the studies below were made for the 4-machine bench (AM8141 as prime mover,
+same DUT type and same inverter); none of it was repeated on the deskbench. "Model" is the
+software model `uz_pmsm_swmodel` with the sequencer compiled for the PC, "real" the DUT of that
+bench, "simulated real plant" the simulated bench of `artifacts/simulator/tools`. The table
+comes from the model and the learners of this directory, from random weights, one seed per row.
 
 | Mode | Algorithm | Trips until training ran clean | Tracking |
 |---|---|---|---|
@@ -290,7 +287,7 @@ random weights, one seed per row.
   one a platform stop with the prime mover coasting down.
 - Starting from a software-model checkpoint avoided the trips in the one test of that
   path: TD3, 60 rounds on the model (26 tripped rounds, evaluation without trip), then 10
-  rounds with `--plant real --checkpoint` on a simulated DUT with 10 % more resistance and
+  rounds on a simulated DUT with 10 % more resistance and
   14 % more inductance ran without a trip. That test went through the real
   `ultrazohm_cli` service against a device simulator built from the firmware sources; the
   simulated DUT has ideal sensors and no inverter dead time.
@@ -473,19 +470,19 @@ eight.
 
 ### Free-shaft training on the bench (`--free-shaft`)
 
-Sweep mode, real plant. Training and warm-up episodes run without prime mover; evaluation
+Sweep mode. Training and warm-up episodes run without prime mover; evaluation
 episodes always run with it, at the speeds of `--sweep-speeds`.
 
-- Host, per training episode: M1 brings the shaft to standstill, `m1_enable` is switched off,
-  the episode starts. Before the next episode M1 is enabled again with its speed reference
-  set to the speed the shaft has, and ramped to standstill. Not with `--manual-arm`.
-- Firmware, `control_mode_m12_rl`: M1 follows its inverter enable. While `m1_enable` is off
-  its controller is held in reset and its PWM block is tristated (`isr.c`).
-- `--catch-to-standstill=false`: M1 is not used during the training at all. An episode
-  starts with the speed that the one before left, as soon as the shaft has coasted below
-  540 rpm. With `true` (default) the host stops the shaft with M1 before every episode, as
-  described above.
-- Firmware, sequencer: an episode on the real plant with M1 disabled is a free-shaft episode.
+- Host, per training episode: the prime mover brings the shaft to standstill, is switched off
+  (`RL-PM-Enable` = 0), the episode starts. Before the next episode it is switched on again at
+  the speed the shaft has, and ramped to standstill. Not with `--manual-arm`.
+- Firmware (`deskbench.c`): while `RL-PM-Enable` is 0 the speed controller is disabled and the
+  inverter of the prime mover is off.
+- `--catch-to-standstill=false`: the prime mover is not used during the training at all. An
+  episode starts with the speed that the one before left, as soon as the shaft has coasted below
+  540 rpm. With `true` (default) the host stops the shaft before every episode, as described
+  above.
+- Firmware, sequencer: an episode with the prime mover off is a free-shaft episode.
   It starts only as a training episode and only below the soft speed limit (600 rpm); the
   host decides whether it stops the shaft before. Above 600 rpm a q
   reference that accelerates the shaft is mirrored, so tracking it brakes: a reference drawn
@@ -493,15 +490,16 @@ episodes always run with it, at the speeds of `--sweep-speeds`.
   within 0.05 s along the inclined sine (`uz_inclined_sine_jerk_free`), without a step. A
   reference that is drawn during the transition ends it. Above 800 rpm
   the episode ends with termination code 3: the DUT is tristated, the platform stays in
-  control state, and the host stores the episode without trip and without penalty. The bench
-  stops with an error at 1500 rpm (safe operating region of `deskbench_control.c`).
-- Firmware, DC link (real plant, with and without prime mover): above 51 V the episode trips
+  control state, and the host stores the episode without trip and without penalty. The safe
+  operating region of both machines ends at 3000 rpm.
+- Firmware, DC link (with and without prime mover): above 51 V the episode trips
   with termination code 4, with platform stop like an overcurrent. The host re-arms and
   repeats the episode, but the transition gets no penalty and is not terminal for the critic.
-  Reason: a braking DUT charges the DC link of a free shaft. The first bench run
-  (`F1_real_free_shaft2`) ended in the error state of the bench at 52 V, when the mirrored
+  Reason: a braking DUT charges the DC link of a free shaft. The first run
+  on the 4-machine bench (`F1_real_free_shaft2`) ended in its error state at 52 V, when the mirrored
   reference braked the shaft from 1005 rpm with 1.3 A.
-- The speed limits were 1000 and 1300 rpm at first. In `F2_real_free_shaft_melody_high2` all
+- The speed limits are those of the 4-machine bench, which has the same inverter; there they
+  were 1000 and 1300 rpm at first. In `F2_real_free_shaft_melody_high2` all
   60 attempts of pass 3 (range 1.5 A) then tripped on the DC link: the DC link holds about
   6.5 mF and only a standing load of about 2 W drains it, so 0.94 J lift it from 48 to 51 V,
   and a brake from about 1050 to 500 rpm returns 0.9 J. No brake that started between 600 and
@@ -509,7 +507,6 @@ episodes always run with it, at the speeds of `--sweep-speeds`.
 - A pass has `--free-shaft-episodes` training episodes (default 5), all from standstill.
   `--sweep-speeds` only sets the speeds of the evaluation (default -900 to 900 rpm in steps of
   100). With `--speed-schedule` its length sets the number of episodes instead.
-- Not available for the software model on the board: its speed is imposed.
 
 Simulator (free shaft with the inertia of both machines, 4.6e-4 kg m², friction assumed; zero
 output layer, no warm-up, 4 passes), trips per run during training and the evaluation with

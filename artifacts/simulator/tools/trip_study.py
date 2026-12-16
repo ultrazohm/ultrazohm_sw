@@ -13,7 +13,7 @@ Experimental options (host side only, not part of the trainer):
   --x-trip-updates N    only N updates after a tripped episode
   --x-eval-speeds LIST  speeds of the evaluation, when they differ from the training schedule
   --x-free-shaft J,C,V  inertia J (kg m^2), Coulomb friction C (Nm) and viscous friction V
-                        (Nm s/rad) of the free shaft of --free-shaft (default 4.6e-4,0.04,4e-5)
+                        (Nm s/rad) of the free shaft of --free-shaft (default 3.06e-4,0.04,4e-5)
 """
 import copy
 import sys
@@ -182,7 +182,7 @@ def main(argv):
                 seconds = float(row[names.index("JSO_pmsm_sample")]) / 10000.0
                 target = state["base"] + amplitude * np.sin(2 * np.pi * seconds / period)
                 # DUT speed -> prime mover reference (face to face).
-                sim_.queue.append((sim_.variable["m1_n_ref"], -float(target)))
+                sim_.queue.append((sim_.variable["speed_ref_prime_mover"], -float(target)))
 
             sim.before_advance = ramp
 

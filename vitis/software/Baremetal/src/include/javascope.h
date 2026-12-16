@@ -223,7 +223,6 @@ enum gui_button_mapping {
 	My_Button_9,
 	My_Button_10,
 	My_Button_11,
-	My_Button_12,
 	Set_Send_Field_29,
 	Set_Send_Field_30,
 	Set_Send_Field_31,
@@ -238,7 +237,7 @@ enum gui_button_mapping {
 /*
 // Description (printed text) for the send_fields top to bottom
 // Do not change the first (zero) and last (end) entries.
-// This branch has 32 send fields and 12 buttons (Set_Send_Field_21..32, My_Button_9..12).
+// This branch has 32 send fields and 11 buttons (Set_Send_Field_21..32, My_Button_9..11).
 // The Java JavaScope GUI only knows 20 and 8; use ultrazohm_cli / ultrazohm_dataviewer.
 
 	SND_FLD_ZEROVALUE=0,
@@ -248,7 +247,7 @@ enum gui_button_mapping {
 	PM_duty_cycle,
 	send_field_5,
 	Kp_iq_DUT,
-	send_field_7,
+	RL-PM-Enable,
 	send_field_8,
 	send_field_9,
 	send_field_10,
@@ -382,7 +381,6 @@ enum gui_button_mapping {
 	PM phase B,
 	PM phase C,
 	rl_real,
-	rl_swmodel,
 	nn_begin,
 	nn_finish,
 	MYBUTTONS_LABELS_ENDMARKER

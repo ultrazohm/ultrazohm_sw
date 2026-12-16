@@ -1,3 +1,6 @@
+> Design notes of the 4-machine bench (`feature/uz_m4inverter_4machines_rl`). The deskbench has no
+> software model on the board and another arming procedure: `applications/pt1/README.md`.
+
 - Start a new branch feature/uz_m4inverter_4machines_rl from this branch: https://github.com/ultrazohm/ultrazohm_sw/tree/feature/uz_m4inverter_4machines
 - Use the implementation from here https://github.com/ultrazohm/ultrazohm_sw/tree/feature/jax_prototype
 

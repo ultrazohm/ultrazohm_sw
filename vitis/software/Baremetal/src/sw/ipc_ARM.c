@@ -100,8 +100,8 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
             }
             break;
 
-		case (Set_Send_Field_7):
-		data->av.snd_fld[7] = value;
+		case (Set_Send_Field_7): // RL-PM-Enable
+			deskbench_set_rl_prime_mover_enable(data, value);
 			break;
 
 		case (Set_Send_Field_8):
@@ -282,7 +282,14 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 #endif
 			break;
 
-		case (My_Button_11): // nn_begin
+		case (My_Button_9): // rl_real
+#if UZ_PT1_REPLAY == 1U
+            if (ultrazohm_state_machine_get_state() == idle_state)
+                data->rasv.requested_dut_backend = DUT_BACKEND_RL_REAL;
+#endif
+			break;
+
+		case (My_Button_10): // nn_begin
 #if UZ_PT1_REPLAY == 1U
 			/* The network is in use while an episode runs: refuse the upload instead of stopping the episode. */
 			if (!uz_actor_pmsm_replay_is_active())
@@ -292,7 +299,7 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 #endif
 			break;
 
-		case (My_Button_12): // nn_finish
+		case (My_Button_11): // nn_finish
 #if UZ_PT1_REPLAY == 1U
 			uz_actor_pt1_update_finish();
 #endif
@@ -378,5 +385,7 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 	// } else {
 	//	js_status_BareToRTOS &= ~(1 << 12);
 	// }
+
+	/* Bit 13 - prime mover active in the RL backend, written in JavaScope_update */
 
 }

@@ -17,13 +17,14 @@ from pmsm_bench import (
     train_sweep,
 )
 from pmsm_learner import (
-    CHANNELS, EVALUATION, OVERCURRENT, PLANT_REAL, PLANT_SWMODEL, PLATFORM_STATE, PREFIX,
+    CHANNELS, EVALUATION, OVERCURRENT, PLANT_REAL, PLATFORM_STATE, PREFIX,
     STATE_DONE, STATE_TRIPPED, SWEEP_EVALUATION, SWEEP_TRAINING, TRAINING, PMSMDDPGLearner,
     ReplayBuffer,
 )
 from test_pmsm_learner import pmsm_episode
 from update_parameters_prototype import network_info
 
+SPEED_REFERENCE, ENABLE = "speed_ref_prime_mover", "RL-PM-Enable"
 RECORDING = {"number": 1, "handle": "recording-1"}
 COLUMNS = [*(f"{PREFIX}{name}" for name in CHANNELS), PLATFORM_STATE]
 
@@ -31,9 +32,9 @@ COLUMNS = [*(f"{PREFIX}{name}" for name in CHANNELS), PLATFORM_STATE]
 class FakeBoard:
     """Stands in for ultrazohm_cli.Client and for the firmware at the recording level.
 
-    Platform state machine, control-mode buttons, inverter enable toggles and one logged
-    episode per accepted PMSM-Run. trips lists the episode numbers that end in an
-    overcurrent, which stops the platform like the firmware does.
+    Platform state machine, backend button, prime-mover switch and one logged episode per
+    accepted PMSM-Run. trips lists the episode numbers that end in an overcurrent, which stops
+    the platform like the firmware does.
     """
 
     def __init__(self, trips=(), speed_rejects=0, lost_enable_control=0, lost_enable_system=0):
@@ -43,7 +44,7 @@ class FakeBoard:
         self.count = 0
         self.platform = pmsm_bench.PLATFORM_IDLE
         self.plant = 0
-        self.enabled = [False] * 8
+        self.prime_mover = False
         self.speed = 0.0
         self.sigma = 0.0
         self.reject = 0
@@ -69,16 +70,17 @@ class FakeBoard:
         self.isr += count
 
     def dut_speed(self):
-        """The real DUT turns against the prime mover; the model runs at the reference."""
-        return -self.speed if self.plant == PLANT_REAL else self.speed
+        """The DUT turns against the prime mover."""
+        return -self.speed
 
     def _platform_stop(self):
+        """The firmware clears the speed reference and switches the prime mover off."""
         self.platform = pmsm_bench.PLATFORM_IDLE
-        self.enabled = [False] * 8
+        self.prime_mover = False
+        self.speed = 0.0
 
     def _start(self, mode):
-        enabled = self.plant == PLANT_SWMODEL or (self.plant == PLANT_REAL and self.enabled[1])
-        if self.platform != pmsm_bench.PLATFORM_CONTROL or not enabled:
+        if self.platform != pmsm_bench.PLATFORM_CONTROL or self.plant != PLANT_REAL:
             self.reject = 3
         elif self.speed_rejects:
             self.speed_rejects -= 1
@@ -99,7 +101,8 @@ class FakeBoard:
 
     # -- client side
     def status(self):
-        return {"state": {"connected": True, "user_buttons": list(self.enabled)},
+        active = self.prime_mover and self.platform == pmsm_bench.PLATFORM_CONTROL
+        return {"state": {"connected": True, "status": int(active) << 13},
                 "logging": {"fast": {"phase": "recording", "handle": RECORDING["handle"]}}}
 
     def stop(self):
@@ -122,15 +125,15 @@ class FakeBoard:
 
     def button(self, number):
         self.calls.append(("button", number))
-        if number <= 4 and self.platform != pmsm_bench.PLATFORM_IDLE:
-            self.enabled[number - 1] = not self.enabled[number - 1]
-        elif number in (9, 10) and self.platform == pmsm_bench.PLATFORM_IDLE:
-            self.plant = PLANT_REAL if number == 9 else PLANT_SWMODEL
+        if number == 9 and self.platform == pmsm_bench.PLATFORM_IDLE:
+            self.plant = PLANT_REAL
 
     def set_variable(self, name, value):
         self.calls.append((name, value))
-        if name == "m1_n_ref":
+        if name == "speed_ref_prime_mover":
             self.speed = float(value)
+        elif name == "RL-PM-Enable":
+            self.prime_mover = bool(value)
         elif name == "DDPG-Noise":
             self.sigma = float(value)
         elif name == "PMSM-Run":
@@ -190,16 +193,15 @@ def sweep_order(speeds=TEN_SPEEDS, seed=1):
     return sorted(np.random.default_rng(seed).permutation(speeds).tolist(), key=abs)
 
 
-def make_trainer(board, tmp_path, plant=PLANT_SWMODEL, **options):
+def make_trainer(board, tmp_path, **options):
     args = SimpleNamespace(noise_sigma=0.1, overcurrent_penalty=-30.0, gradient_steps=2,
                            max_failed_episodes=0, output=tmp_path, seed=1, mode="short",
                            sweep_speeds=TEN_SPEEDS, noise_final=0.1, warmup_episodes=0,
                            reference_step=2.0, exploration="gaussian", speed_schedule=None,
                            trips_per_update=1, critic_only_episodes=0,
-                           warmup_controller="p", actor_learning_rate=1e-3,
-                           plant="real" if plant == PLANT_REAL else "swmodel")
+                           warmup_controller="p", actor_learning_rate=1e-3)
     vars(args).update(options)
-    trainer = Trainer(args, Bench(board, RECORDING, plant), PMSMDDPGLearner(args),
+    trainer = Trainer(args, Bench(board, RECORDING), PMSMDDPGLearner(args),
                       network_info("pmsm_ddpg"), ReplayBuffer(100_000), np.random.default_rng(1))
     trainer.upload = lambda policy=None: board.calls.append(
         "upload" if policy is None else "upload warm-up")
@@ -210,56 +212,62 @@ def progress(tmp_path):
     return [json.loads(line) for line in (tmp_path / "progress.jsonl").read_text().splitlines()]
 
 
-def test_arm_real_plant_selects_the_mode_and_enables_m1_and_m2_before_control():
+def test_arm_selects_the_rl_backend_and_leaves_the_prime_mover_off():
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_REAL)
+    bench = Bench(board, RECORDING)
     bench.arm()
-    assert board.calls == [("button", 9), "enable_system", ("button", 1), ("button", 2),
-                           "enable_control"]
-    assert board.platform == pmsm_bench.PLATFORM_CONTROL and board.enabled[:2] == [True, True]
+    assert board.calls == [("button", 9), "enable_system", "enable_control"]
+    assert board.platform == pmsm_bench.PLATFORM_CONTROL and not board.prime_mover
     bench.arm()  # already armed: nothing is sent
-    assert len(board.calls) == 5
+    assert len(board.calls) == 3
 
 
-def test_arm_does_not_toggle_an_inverter_that_is_already_enabled():
+def test_engage_prime_mover_takes_over_the_shaft_at_its_speed_once():
     board = FakeBoard()
-    enable_system = board.enable_system
+    bench = Bench(board, RECORDING)
+    bench.arm()
+    board.speed = -250.0  # the shaft coasts: DUT at +250 rpm
+    board.calls.clear()
+    bench.engage_prime_mover()
+    assert board.calls == [(SPEED_REFERENCE, -250.0), (ENABLE, 1)]
+    bench.engage_prime_mover()  # already on: nothing is sent
+    assert len(board.calls) == 2
 
-    def enable_with_m1_on():
-        enable_system()
-        board.enabled[0] = True
 
-    board.enable_system = enable_with_m1_on
-    Bench(board, RECORDING, PLANT_REAL).arm()
-    assert board.sent("button") == [9, 2] and board.enabled[:2] == [True, True]
-
-
-def test_arm_software_model_touches_no_inverter_enable():
+def test_lost_prime_mover_switch_ends_the_run():
     board = FakeBoard()
-    Bench(board, RECORDING, PLANT_SWMODEL).arm()
-    assert board.calls == [("button", 10), "enable_system", "enable_control"]
+    bench = Bench(board, RECORDING)
+    bench.arm()
+    bench.engage_prime_mover()
+    set_variable = board.set_variable
+    board.set_variable = lambda name, value: None if name == ENABLE else set_variable(name, value)
+    # An episode must not start as a free-shaft episode while the prime mover holds the shaft.
+    with pytest.raises(BenchError, match="prime mover to switch off"):
+        bench.disable_prime_mover()
+    board.prime_mover = False
+    with pytest.raises(BenchError, match="prime mover to switch on"):
+        bench.engage_prime_mover()
 
 
-def test_arm_from_another_state_goes_through_idle():
+def test_arm_from_another_backend_goes_through_idle():
     board = FakeBoard()
     board.platform = pmsm_bench.PLATFORM_CONTROL
-    board.plant = PLANT_REAL
-    Bench(board, RECORDING, PLANT_SWMODEL).arm()
-    assert board.calls[:2] == ["stop", ("button", 10)]
-    assert board.plant == PLANT_SWMODEL and board.platform == pmsm_bench.PLATFORM_CONTROL
+    Bench(board, RECORDING).arm()
+    assert board.calls[:2] == ["stop", ("button", 9)]
+    assert board.plant == PLANT_REAL and board.platform == pmsm_bench.PLATFORM_CONTROL
 
 
 def test_error_state_ends_the_run_instead_of_being_cleared():
     board = FakeBoard()
     board.platform = pmsm_bench.PLATFORM_ERROR
     with pytest.raises(BenchError, match="error state"):
-        Bench(board, RECORDING, PLANT_REAL).arm()
+        Bench(board, RECORDING).arm()
     assert board.calls == []
 
 
 def test_run_episode_returns_exactly_the_logged_episode():
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_SWMODEL)
+    bench = Bench(board, RECORDING)
     bench.arm()
     bench.set_speed(-250.0)
     bench.wait_speed(-250.0)
@@ -268,13 +276,13 @@ def test_run_episode_returns_exactly_the_logged_episode():
     assert data[f"{PREFIX}sample"].to_list() == list(range(1, 101))
     assert segment["recording"] == RECORDING["handle"]
     assert before <= segment["start"] < segment["stop"] <= board.count
-    episode = pmsm.validated_episode(data, 0.0, TRAINING, PLANT_SWMODEL)
+    episode = pmsm.validated_episode(data, 0.0, TRAINING, PLANT_REAL)
     assert episode.complete and episode.speed_rpm == -250.0
 
 
 def test_refused_start_reports_the_firmware_reason():
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_SWMODEL)  # not armed: platform idle
+    bench = Bench(board, RECORDING)  # not armed: platform idle
     with pytest.raises(StartRejected, match="control state") as error:
         bench.run_episode(TRAINING)
     assert error.value.reason == 3 and board.episodes == []
@@ -282,17 +290,18 @@ def test_refused_start_reports_the_firmware_reason():
 
 def test_free_shaft_episode_runs_with_the_prime_mover_disabled_from_standstill():
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_REAL)
+    bench = Bench(board, RECORDING)
     bench.collect(TRAINING, 400.0, free_shaft=True)
-    # Armed with M1, standstill, then M1 off (button 1 a second time) before the start.
-    assert board.calls[-2:] == [("button", 1), ("PMSM-Run", TRAINING)]
-    assert board.enabled[:2] == [False, True] and board.episodes[0][1] == 0.0
-    assert set(board.sent("m1_n_ref")) == {0.0}
-    # The next episode with prime mover enables M1 again and then sets the speed.
+    # Prime mover on, standstill, then off before the start.
+    assert board.calls[-2:] == [(ENABLE, 0), ("PMSM-Run", TRAINING)]
+    assert board.sent(ENABLE) == [1, 0]
+    assert not board.prime_mover and board.episodes[0][1] == 0.0
+    assert set(board.sent(SPEED_REFERENCE)) == {0.0}
+    # The next episode with prime mover switches it on again and then sets the speed.
     board.calls.clear()
     bench.collect(EVALUATION, 100.0)
-    assert board.calls[1] == ("button", 1) and board.calls[0][0] == "m1_n_ref"
-    assert board.enabled[:2] == [True, True] and board.episodes[1][1] == 100.0
+    assert board.calls[1] == (ENABLE, 1) and board.calls[0][0] == SPEED_REFERENCE
+    assert board.prime_mover and board.episodes[1][1] == 100.0
 
 
 def test_song_exploration_selects_the_song_and_sets_the_episode_length(tmp_path, monkeypatch):
@@ -330,7 +339,7 @@ def test_block_upload_sends_all_parameters_as_one_block(tmp_path, monkeypatch):
     args = SimpleNamespace(noise_sigma=0.1, weight_upload="block", device="10.0.0.5:1000",
                            exploration="gaussian")
     learner = PMSMDDPGLearner(args)
-    trainer = Trainer(args, Bench(board, RECORDING, PLANT_SWMODEL), learner,
+    trainer = Trainer(args, Bench(board, RECORDING), learner,
                       network_info("pmsm_ddpg"), ReplayBuffer(1000), np.random.default_rng(1))
     trainer.upload()
     trainer.upload()
@@ -442,26 +451,26 @@ def test_async_training_raises_an_error_of_the_background_updates(tmp_path):
 
 def test_free_shaft_without_catching_never_uses_the_prime_mover_for_training(tmp_path):
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_REAL)
+    bench = Bench(board, RECORDING)
     bench.collect(TRAINING, 400.0, free_shaft=True, catch=False)
     bench.collect(TRAINING, 400.0, free_shaft=True, catch=False)
-    # Armed with the DUT inverter only; no speed reference, no M1 enable.
-    assert ("button", 1) not in board.calls and board.sent("m1_n_ref") == []
-    assert board.calls[:4] == [("button", 9), "enable_system", ("button", 2), "enable_control"]
-    assert board.enabled[:2] == [False, True] and len(board.episodes) == 2
+    # No speed reference, and the prime mover is never switched on.
+    assert 1 not in board.sent(ENABLE) and board.sent(SPEED_REFERENCE) == []
+    assert board.calls[:3] == [("button", 9), "enable_system", "enable_control"]
+    assert not board.prime_mover and len(board.episodes) == 2
     # The evaluation still gets the prime mover, taken over at the speed of the shaft.
     board.calls.clear()
     bench.collect(EVALUATION, 100.0)
-    assert board.calls[0][0] == "m1_n_ref" and board.calls[1] == ("button", 1)
-    assert board.enabled[:2] == [True, True] and board.episodes[2][1] == 100.0
-    # After that, training switches M1 off again.
+    assert board.calls[0][0] == SPEED_REFERENCE and board.calls[1] == (ENABLE, 1)
+    assert board.prime_mover and board.episodes[2][1] == 100.0
+    # After that, training switches it off again.
     bench.collect(TRAINING, 0.0, free_shaft=True, catch=False)
-    assert board.enabled[:2] == [False, True]
+    assert not board.prime_mover
 
 
 def test_free_shaft_without_catching_waits_for_the_shaft_to_coast_down(monkeypatch):
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_REAL)
+    bench = Bench(board, RECORDING)
     speeds = iter([700.0, 650.0, 545.0, 539.0])
     latest = bench.latest
     seen = []
@@ -482,7 +491,7 @@ def test_free_shaft_without_catching_waits_for_the_shaft_to_coast_down(monkeypat
 
 def test_free_shaft_applies_to_training_episodes_only(tmp_path):
     board = FakeBoard()
-    trainer = make_trainer(board, tmp_path, plant=PLANT_REAL, mode="sweep", free_shaft=True,
+    trainer = make_trainer(board, tmp_path, mode="sweep", free_shaft=True,
                            sweep_speeds=(-300.0, 300.0))
     train_sweep(trainer, 1)
     assert [speed for _, speed, _ in board.episodes] == [0.0, 0.0]
@@ -490,18 +499,17 @@ def test_free_shaft_applies_to_training_episodes_only(tmp_path):
     evaluate(trainer)
     assert [(mode, speed) for mode, speed, _ in board.episodes[2:]] == [
         (SWEEP_EVALUATION, -300.0), (SWEEP_EVALUATION, 300.0)]
-    assert board.enabled[:2] == [True, True]
+    assert board.prime_mover
 
 
 def test_start_refused_for_the_speed_is_repeated_but_not_forever():
     board = FakeBoard(speed_rejects=2)
-    bench = Bench(board, RECORDING, PLANT_REAL)
+    bench = Bench(board, RECORDING)
     data, _ = bench.collect(TRAINING, 400.0)
     assert data.height == 100 and board.sent("PMSM-Run") == [TRAINING] * 3
-    # The DUT is to turn at +400 rpm: the prime mover is commanded the other way.
-    # It gets there in steps of 50 rpm, then the repeated starts find it at speed.
-    ramp = [-50.0 * step for step in range(1, 9)]
-    assert board.sent("m1_n_ref") == ramp + [-400.0] * 2 and board.episodes[0][1] == 400.0
+    # The DUT is to turn at +400 rpm: the prime mover is commanded the other way. The first
+    # reference is the speed of the shaft, then one per attempt; the firmware ramps them.
+    assert board.sent(SPEED_REFERENCE) == [0.0] + [-400.0] * 3 and board.episodes[0][1] == 400.0
     board.speed_rejects = pmsm_bench.START_RETRIES
     with pytest.raises(BenchError, match="did not stay settled"):
         bench.collect(TRAINING, 400.0)
@@ -509,7 +517,7 @@ def test_start_refused_for_the_speed_is_repeated_but_not_forever():
 
 def test_speed_that_never_settles_times_out():
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_SWMODEL)
+    bench = Bench(board, RECORDING)
     bench.arm()
     with pytest.raises(BenchError, match="speed 300 rpm"):
         bench.wait_speed(300.0)  # the reference was never sent
@@ -517,7 +525,7 @@ def test_speed_that_never_settles_times_out():
 
 def test_short_round_ends_at_a_trip_trains_on_it_and_rearms_after_the_upload(tmp_path):
     board = FakeBoard(trips={4})
-    trainer = make_trainer(board, tmp_path, plant=PLANT_REAL)
+    trainer = make_trainer(board, tmp_path)
     train_short(trainer, 2)
     assert [e[2] for e in board.episodes] == [False] * 3 + [True] + [False] * 30
     assert all(mode == TRAINING and abs(speed) <= 500 for mode, speed, _ in board.episodes)
@@ -533,7 +541,7 @@ def test_short_round_ends_at_a_trip_trains_on_it_and_rearms_after_the_upload(tmp
     systems = [i for i, call in enumerate(board.calls) if call == "enable_system"]
     assert len(uploads) == 2 and len(systems) == 2
     assert uploads[0] < systems[0] < uploads[1] < systems[1]
-    assert board.sent("button") == [9, 1, 2, 1, 2]  # the control mode stays selected
+    assert board.sent("button") == [9]  # the backend stays selected
     assert board.sent("DDPG-Noise") == [0.1, 0.1]
 
 
@@ -557,8 +565,8 @@ def test_host_updates_are_limited_to_the_collected_transitions(tmp_path):
 
 def test_no_update_without_a_transition(tmp_path):
     trainer = make_trainer(FakeBoard(), tmp_path, gradient_steps=100)
-    first_isr = pmsm.validated_episode(pmsm_episode(samples=1, termination=OVERCURRENT), 0.1,
-                                       TRAINING, PLANT_SWMODEL)
+    first_isr = pmsm.validated_episode(pmsm_episode(plant=PLANT_REAL, samples=1, termination=OVERCURRENT), 0.1,
+                                       TRAINING, PLANT_REAL)
     losses = trainer.learn([first_isr])
     assert losses["gradient_steps"] == 0 and np.isnan(losses["critic_loss"])
     assert not (tmp_path / "network.pt").exists()
@@ -770,19 +778,13 @@ def test_default_sweep_covers_standstill_and_both_directions():
     assert train_pt1_live.SWEEP_SPEEDS_RPM == pmsm_bench.SWEEP_SPEEDS_RPM
 
 
-def test_sweep_on_the_real_plant_turns_the_prime_mover_against_the_dut_speed(
-        tmp_path, short_sweep):
+def test_sweep_turns_the_prime_mover_against_the_dut_speed(tmp_path, short_sweep):
     board = FakeBoard()
-    trainer = make_trainer(board, tmp_path, plant=PLANT_REAL, mode="sweep",
-                           sweep_speeds=(-300.0, 300.0))
+    trainer = make_trainer(board, tmp_path, mode="sweep", sweep_speeds=(-300.0, 300.0))
     train_sweep(trainer, 1)
     order = sweep_order((-300.0, 300.0))
     assert [speed for _, speed, _ in board.episodes] == order
-    references = board.sent("m1_n_ref")
-    assert [-speed for speed in order] == [references[5], references[-1]]
-    # No reference step larger than the ramp step, also through the reversal.
-    assert np.max(np.abs(np.diff([0.0, *references]))) <= pmsm_bench.SPEED_RAMP_STEP_RPM
-    assert len(references) == 6 + 12
+    assert board.sent(SPEED_REFERENCE)[-2:] == [-speed for speed in order]
 
 
 def test_max_failed_episodes_ends_the_run_with_a_saved_checkpoint(tmp_path, short_sweep):
@@ -807,8 +809,7 @@ def test_short_evaluation_runs_the_setpoint_table_greedy_at_500_rpm(tmp_path):
     assert board.episodes == [(EVALUATION, 500.0, n == 3) for n in range(1, 23)]
     assert board.calls[0] == "upload" and board.sent("RL-Seed") == [1]
     assert summary == json.loads((tmp_path / "evaluation.json").read_text())
-    assert (summary["algorithm"], summary["plant"], summary["mode"]) == ("pmsm_ddpg", "swmodel",
-                                                                          "short")
+    assert (summary["algorithm"], summary["mode"]) == ("pmsm_ddpg", "short")
     assert summary["noise_sigma"] == 0.0 and summary["trips"] == 1
     assert [e["episode"] for e in summary["episodes"]] == list(range(1, 23))
     assert summary["episodes"][2]["tripped"] and summary["episodes"][2]["samples"] == 37
@@ -828,14 +829,14 @@ def test_sweep_evaluation_runs_one_table_episode_per_speed(tmp_path, short_sweep
 def test_aborted_episode_ends_the_run(tmp_path):
     board = FakeBoard()
     trainer = make_trainer(board, tmp_path)
-    aborted = pmsm_episode(samples=20, state=pmsm.STATE_ABORTED)
+    aborted = pmsm_episode(plant=PLANT_REAL, samples=20, state=pmsm.STATE_ABORTED)
     with patch.object(Bench, "collect", return_value=(aborted, {})), pytest.raises(
             BenchError, match="aborted by the firmware"):
         trainer.collect(TRAINING, 0.0)
 
 
 def run_arguments(tmp_path, **options):
-    args = SimpleNamespace(algorithm="pmsm_ddpg", plant="swmodel", mode="short", rounds=1,
+    args = SimpleNamespace(algorithm="pmsm_ddpg", mode="short", rounds=1,
                            passes=1, checkpoint=None, gradient_steps=2, replay_size=10_000, batch_size=32,
                            noise_sigma=0.1, overcurrent_penalty=-30.0, max_failed_episodes=0,
                            seed=7, output=tmp_path, manual_arm=False,
@@ -853,7 +854,7 @@ def fake_recording(uz, output):
     yield RECORDING
 
 
-def test_run_assigns_the_channels_trains_evaluates_and_clears_the_speed_reference(tmp_path):
+def test_run_assigns_the_channels_trains_and_evaluates(tmp_path):
     board = FakeBoard()
     with patch("train_pt1_live.continuous_recording", fake_recording), patch(
             "update_parameters_prototype.uz_nn_update_weights") as upload:
@@ -869,16 +870,14 @@ def test_run_assigns_the_channels_trains_evaluates_and_clears_the_speed_referenc
     assert sorted(p.name for p in (tmp_path / "export").iterdir()) == [
         f"layer{i}_{k}.csv" for i in (1, 2) for k in ("bias", "weights")]
     assert (tmp_path / "evaluation.json").is_file() and len(progress(tmp_path)) == 1
-    assert board.sent("m1_n_ref")[-1] == 0.0 and board.speed == 0.0
 
 
-def test_run_clears_the_speed_reference_when_training_fails(tmp_path):
+def test_failed_training_has_no_evaluation(tmp_path):
     board = FakeBoard(trips={1, 2})
     args = run_arguments(tmp_path, rounds=3, max_failed_episodes=2)
     with patch("train_pt1_live.continuous_recording", fake_recording), patch(
             "update_parameters_prototype.uz_nn_update_weights"), pytest.raises(BenchError):
         run_pmsm_training(args, board)
-    assert board.sent("m1_n_ref")[-1] == 0.0
     assert not (tmp_path / "evaluation.json").exists()
 
 
@@ -915,7 +914,7 @@ def test_upload_keeps_the_platform_state_and_uses_the_nn_buttons(feedback, wait,
     # No Stop: the prime mover keeps turning while the weights are uploaded.
     uz.stop.assert_not_called()
     uz.set_observable.assert_not_called()
-    assert [call.args[0] for call in uz.button.call_args_list] == [11, 12]
+    assert [call.args[0] for call in uz.button.call_args_list] == [10, 11]
     fields = [call.args for call in uz.set_variable.call_args_list]
     assert fields[0] == ("NN-Target", 3) and len(fields) == 1 + 4 * 770
     assert [name for name, _ in fields[1:5]] == ["NN-Layer", "NN-Type", "NN-Index", "NN-Value"]
@@ -936,14 +935,14 @@ def test_failed_upload_stops_the_platform(feedback, sleep):
 
 
 def test_pt1_demo_refuses_to_press_bench_buttons_of_this_firmware():
-    """Buttons 4 and 5 are m4_enable and ManualDuty here, not the PT1 demo of jax."""
+    """Buttons 4 and 5 start the iq sweep and select the duty mode, not the PT1 demo of jax."""
     from pt1_learner import DDPGLearner, DQNLearner
     from pt1_recording import run_actor
     from update_parameters_prototype import button_label, require_button
 
-    assert (button_label(4), button_label(5)) == ("m4_enable", "ManualDuty")
-    assert (button_label(11), button_label(12)) == ("nn_begin", "nn_finish")
-    require_button(11, "nn_begin")
+    assert (button_label(4), button_label(5)) == ("iq frequency sweep", "Mode = DUTY")
+    assert (button_label(10), button_label(11)) == ("nn_begin", "nn_finish")
+    require_button(10, "nn_begin")
     uz = MagicMock()
     for learner in (DQNLearner, DDPGLearner):
         with pytest.raises(RuntimeError, match="refusing to press"):
@@ -952,8 +951,8 @@ def test_pt1_demo_refuses_to_press_bench_buttons_of_this_firmware():
         with pytest.raises(RuntimeError, match="refusing to press"):
             run_actor(name, number, MagicMock(), "mapping", "profile", MagicMock())
     uz.button.assert_not_called()
-    with pytest.raises(ValueError, match="no button 13"):
-        button_label(13)
+    with pytest.raises(ValueError, match="no button 12"):
+        button_label(12)
 
 
 def operator(board, steps):
@@ -974,33 +973,30 @@ def operator(board, steps):
 
 def test_manual_arm_waits_for_the_operator_and_sends_no_arming_command(capsys):
     board = FakeBoard()
-    bench = Bench(board, RECORDING, PLANT_REAL, manual_arm=True)
-    pending = operator(board, [lambda: board.button(9), board.enable_system,
-                               lambda: board.button(1), lambda: board.button(2),
-                               board.enable_control])
+    bench = Bench(board, RECORDING, manual_arm=True)
+    pending = operator(board, [lambda: board.button(9), board.enable_system, board.enable_control,
+                               lambda: board.set_variable(ENABLE, 1)])
     board.calls.clear()
     bench.arm()
-    assert not pending and board.platform == pmsm_bench.PLATFORM_CONTROL
+    assert not pending and board.platform == pmsm_bench.PLATFORM_CONTROL and board.prime_mover
     # Every arming command in the log came from the operator, in the operator's order.
-    assert board.calls == [("button", 9), "enable_system", ("button", 1), ("button", 2),
-                           "enable_control"]
-    assert "rl_real -> Enable System -> m1_enable -> m2_enable -> Enable Control" in (
+    assert board.calls == [("button", 9), "enable_system", "enable_control", (ENABLE, 1)]
+    assert "rl_real -> Enable System -> Enable Control -> RL-PM-Enable = 1" in (
         capsys.readouterr().out)
     bench.arm()  # still armed: returns at once
-    assert len(board.calls) == 5
+    assert len(board.calls) == 4
 
 
-def test_manual_arm_is_not_satisfied_without_both_inverter_enables():
+def test_manual_arm_is_not_satisfied_without_the_prime_mover():
     board = FakeBoard()
     board.plant = PLANT_REAL
     board.platform = pmsm_bench.PLATFORM_CONTROL
-    board.enabled[1] = True  # M2 only: the prime mover would not turn
-    bench = Bench(board, RECORDING, PLANT_REAL, manual_arm=True)
+    bench = Bench(board, RECORDING, manual_arm=True)
     assert not bench.armed(bench.latest())
-    board.enabled[0] = True
+    board.prime_mover = True
     assert bench.armed(bench.latest())
     with patch.object(pmsm_bench, "MANUAL_ARM_TIMEOUT_S", 1.0):
-        board.enabled[0] = False
+        board.prime_mover = False
         with pytest.raises(BenchError, match="manual arming"):
             bench.arm()
     assert board.calls == []
@@ -1012,12 +1008,13 @@ def test_manual_arm_waits_again_after_a_trip(tmp_path):
     trainer.bench.manual_arm = True
     board.sigma = trainer.learner.noise_sigma  # as trainer.prepare() would set it
 
-    def arm_model():
-        board.button(10)
+    def arm_bench():
+        board.button(9)
         board.enable_system()
         board.enable_control()
+        board.set_variable(ENABLE, 1)
 
-    operator(board, [arm_model])
+    operator(board, [arm_bench])
     episode, _ = trainer.collect(TRAINING, 100.0)
     assert episode.complete
     tripped, _ = trainer.collect(TRAINING, 100.0)
@@ -1037,13 +1034,13 @@ def evaluation_report(path, limited=0.0, tripped=False, statistics=True):
     (path / "evaluation.json").write_text(json.dumps({"episodes": [episode]}))
 
 
-def test_checkpoint_without_a_finished_evaluation_is_not_for_the_real_plant(tmp_path):
+def test_checkpoint_without_a_finished_evaluation_is_not_for_the_bench(tmp_path):
     assert "no evaluation.json" in pmsm_bench.checkpoint_problems(tmp_path)[0]
     evaluation_report(tmp_path, statistics=False)
     assert "no limiter statistics" in pmsm_bench.checkpoint_problems(tmp_path)[0]
 
 
-def test_checkpoint_that_tripped_or_chattered_in_its_evaluation_is_not_for_the_real_plant(
+def test_checkpoint_that_tripped_or_chattered_in_its_evaluation_is_not_for_the_bench(
         tmp_path):
     evaluation_report(tmp_path, limited=0.64, tripped=True)
     tripped, chatter = pmsm_bench.checkpoint_problems(tmp_path)
@@ -1196,14 +1193,14 @@ def test_continued_sweep_training_falls_back_to_its_checkpoint(tmp_path, short_s
 
 def test_enable_control_that_does_not_take_effect_is_sent_again(clock):
     board = FakeBoard(lost_enable_control=2)
-    Bench(board, RECORDING, PLANT_SWMODEL).arm()
+    Bench(board, RECORDING).arm()
     assert board.calls.count("enable_control") == 3
     assert board.platform == pmsm_bench.PLATFORM_CONTROL
 
 
 def test_enable_system_that_does_not_take_effect_is_sent_again(clock):
     board = FakeBoard(lost_enable_system=2)
-    Bench(board, RECORDING, PLANT_SWMODEL).arm()
+    Bench(board, RECORDING).arm()
     assert board.calls.count("enable_system") == 3
     assert board.platform == pmsm_bench.PLATFORM_CONTROL
 
@@ -1211,5 +1208,5 @@ def test_enable_system_that_does_not_take_effect_is_sent_again(clock):
 def test_enable_control_is_given_up_after_three_attempts(clock):
     board = FakeBoard(lost_enable_control=3)
     with pytest.raises(BenchError, match="platform state control; platform running"):
-        Bench(board, RECORDING, PLANT_SWMODEL).arm()
+        Bench(board, RECORDING).arm()
     assert board.calls.count("enable_control") == 3

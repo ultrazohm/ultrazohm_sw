@@ -134,7 +134,7 @@
 #define UZ_PRNG_MAX_INSTANCES                           0U
 #define UZ_POS_TO_SPEED_PLL_MAX_INSTANCES               2U
 #if UZ_PT1_REPLAY == 1U
-#define UZ_PMSM_SWMODEL_MAX_INSTANCES                   1U /* plant of the PMSM RL software-model mode */
+#define UZ_PMSM_SWMODEL_MAX_INSTANCES                   1U /* plant of the episode sequencer, see uz_actor_pmsm_replay */
 #else
 #define UZ_PMSM_SWMODEL_MAX_INSTANCES                   0U
 #endif

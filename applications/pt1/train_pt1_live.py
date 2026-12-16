@@ -1,9 +1,8 @@
 """Train the PMSM RL current controller (DDPG or TD3) on the host, optionally watch live.
 
-The actor runs on the R5 of the 4-machine bench firmware of this branch, against
-uz_pmsm_swmodel (--plant swmodel) or the real DUT M2 with M1 as prime mover
-(--plant real); see pmsm_bench.py for the procedure and the README for the safety
-notes. The CLI and DataViewer must be built from this checkout. The launcher uses
+The actor runs on the R5 of the deskbench firmware of this branch and drives the real
+DUT (AM8141), with the AM8142 as prime mover; see pmsm_bench.py for the procedure and
+the README for the safety notes: this switches real inverters. The CLI and DataViewer must be built from this checkout. The launcher uses
 the firmware that is running on the board; --flash builds and programs it first
 through the CLI (Vitis/XSCT and JTAG). --no-viewer runs CLI-only. The launcher owns
 one acquisition service; close other board clients first.
@@ -27,13 +26,11 @@ ROOT = Path(__file__).resolve().parents[2]
 ALGORITHMS = ("pmsm_ddpg", "pmsm_td3")
 # Mirrors learners.BACKENDS (not imported: --help works without torch).
 BACKENDS = ("torch", "jax")
-# Gaussian action noise relative to the full voltage range. 0.1 is 2.8 V rms per axis;
-# the 0.3 that jax uses for TD3 trips the 5 A limit on exploration alone.
-# Exploration noise. The real plant trips at a third of the noise the model takes: with 0.1
-# the actor from the model tripped five times in a row at 600 rpm.
-NOISE_SIGMA = {"swmodel": 0.1, "real": 0.03}
+# Gaussian action noise relative to the full voltage range (27.7 V per axis). On the
+# 4-machine bench an actor with 0.1 tripped the 5 A limit five times in a row at 600 rpm.
+NOISE_SIGMA = 0.03
 # Sweep mode: start and final sigma, falling geometrically over the episodes of the run.
-SWEEP_NOISE_SIGMA = {"swmodel": (0.2, 0.05), "real": (0.06, 0.02)}
+SWEEP_NOISE_SIGMA = (0.06, 0.02)
 # Sweep mode from random weights: episodes with the P controller on the board before pass 1,
 # and the growth of the reference range per pass (2 A is the full range from pass 1 on).
 WARMUP_EPISODES = 3
@@ -48,7 +45,7 @@ SONG_SUFFIXES = (".mp3", ".wav", ".flac", ".ogg", ".m4a", ".mp4", ".webm", ".aac
 # Host updates per second of a song episode: as the 1000 of a 10 s sweep episode.
 SONG_GRADIENT_STEPS_PER_SECOND = 100
 # The melody's low octave drives more current than noise of the same sigma: 0.2 trips the model.
-MELODY_SIGMA = {"swmodel": (0.08, 0.03), "real": (0.06, 0.02)}
+MELODY_SIGMA = (0.06, 0.02)
 REFERENCE_STEP_A = 0.5
 REFERENCE_LIMIT_A = 2.0
 # Host updates per training call: per round of short episodes, per sweep episode. The
@@ -65,7 +62,7 @@ BATCH_SIZE = {"short": 32, "sweep": 256}
 MAX_SEED = 16_777_215  # sent to the R5 as float (RL-Seed)
 # Mirrors pmsm_bench.SWEEP_SPEEDS_RPM (not imported: --help works without torch).
 SWEEP_SPEEDS_RPM = tuple(float(speed) for speed in range(-900, 1000, 100))
-MAX_SPEED_RPM = 1000.0  # below the 1100 rpm limit of the prime mover's speed reference
+MAX_SPEED_RPM = 1000.0  # below the 1600 rpm limit of the prime mover's speed reference
 
 
 def parse_speeds(text):
@@ -235,17 +232,17 @@ def run_training(args, uz, viewer=None, viewer_process=None):
     run_pmsm_training(args, uz, viewer, viewer_process)
 
 
-def require_checkpoint_for_plant(args):
-    """Refuse to switch real inverters with a checkpoint that failed in its own evaluation."""
-    if args.plant != "real" or args.checkpoint is None or args.force:
+def require_clean_checkpoint(args):
+    """Refuse to switch the inverters with a checkpoint that failed in its own evaluation."""
+    if args.checkpoint is None or args.force:
         return
     from pmsm_bench import checkpoint_problems
 
     problems = checkpoint_problems(args.checkpoint)
     if problems:
         raise SystemExit(
-            "This checkpoint is not used on the real plant:\n- " + "\n- ".join(problems)
-            + "\nTrain it further or evaluate it with --plant swmodel; --force overrides."
+            "This checkpoint is not used on the bench:\n- " + "\n- ".join(problems)
+            + "\n--force overrides, e.g. to evaluate it again with --evaluate-only."
         )
 
 
@@ -306,13 +303,6 @@ def parse_args(argv=None):
         "is continued with the backend that wrote it (default: torch)",
     )
     parser.add_argument(
-        "--plant",
-        choices=("swmodel", "real"),
-        default="swmodel",
-        help="swmodel: uz_pmsm_swmodel on the R5, all inverters tristated. real: DUT M2 "
-        "with M1 as speed-controlled prime mover; switches real inverters (default: swmodel)",
-    )
-    parser.add_argument(
         "--mode",
         choices=("short", "sweep"),
         default="short",
@@ -348,7 +338,7 @@ def parse_args(argv=None):
         "--checkpoint",
         type=Path,
         help="start from the run directory of a previous run of the same algorithm (actor, "
-        "critics and its newest replay transitions). With --plant real the run must have "
+        "critics and its newest replay transitions). The run must have "
         "finished its evaluation without a trip and without chatter",
     )
     parser.add_argument(
@@ -368,7 +358,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--force",
         action="store_true",
-        help="use a --checkpoint with --plant real although its evaluation is missing, "
+        help="use a --checkpoint although its evaluation is missing, "
         "tripped or chattered",
     )
     parser.add_argument(
@@ -391,16 +381,13 @@ def parse_args(argv=None):
         "--noise-sigma",
         type=float,
         help="Gaussian action-noise sigma in (0, 1]; in sweep mode the sigma at the start "
-        f"(default: short mode {NOISE_SIGMA['swmodel']} on the model, {NOISE_SIGMA['real']} "
-        f"on the real plant; sweep mode {SWEEP_NOISE_SIGMA['swmodel'][0]} and "
-        f"{SWEEP_NOISE_SIGMA['real'][0]})",
+        f"(default: short mode {NOISE_SIGMA}, sweep mode {SWEEP_NOISE_SIGMA[0]})",
     )
     parser.add_argument(
         "--noise-final",
         type=float,
         help="sweep mode: sigma of the last training episode; the noise falls geometrically "
-        f"from --noise-sigma (default: {SWEEP_NOISE_SIGMA['swmodel'][1]} on the model, "
-        f"{SWEEP_NOISE_SIGMA['real'][1]} on the real plant; with a given --noise-sigma: "
+        f"from --noise-sigma (default: {SWEEP_NOISE_SIGMA[1]}; with a given --noise-sigma: "
         "that value, i.e. constant noise)",
     )
     parser.add_argument(
@@ -533,8 +520,8 @@ def parse_args(argv=None):
     parser.add_argument(
         "--free-shaft",
         action="store_true",
-        help="sweep mode on the real plant: training and warm-up episodes run without prime "
-        "mover. M1 brings the shaft to standstill and is then disabled (tristated) for the "
+        help="sweep mode: training and warm-up episodes run without prime mover. It "
+        "brings the shaft to standstill and is then switched off (tristated) for the "
         "episode, so the torque of the DUT sets the speed. The firmware mirrors a q "
         "reference that accelerates the shaft above 600 rpm and ends the episode at "
         "800 rpm (no trip, no penalty). A pass has --free-shaft-episodes training episodes; "
@@ -546,11 +533,11 @@ def parse_args(argv=None):
         type=parse_bool,
         default=True,
         metavar="true|false",
-        help="with --free-shaft: true: before every training episode M1 takes over the shaft "
-        "at the speed it has, brings it to standstill and is switched off again. false: M1 "
+        help="with --free-shaft: true: before every training episode the prime mover takes over the shaft "
+        "at the speed it has, brings it to standstill and is switched off again. false: it "
         "stays off during the training; an episode starts with the speed that the one before "
         "left, as soon as it is below 540 rpm (the firmware starts up to 600 rpm). The "
-        "evaluation uses M1 in both cases (default: true)",
+        "evaluation uses the prime mover in both cases (default: true)",
     )
     parser.add_argument(
         "--free-shaft-episodes",
@@ -587,10 +574,10 @@ def parse_args(argv=None):
     parser.add_argument(
         "--manual-arm",
         action="store_true",
-        help="the trainer does not select the control mode or enable anything: it waits "
-        "until you have armed the bench in the DataViewer (rl_real or rl_swmodel in idle, "
-        "Enable System, m1_enable and m2_enable on the real plant, Enable Control), also "
-        "after every trip. Enable Control is the click that starts the training",
+        help="the trainer does not select the RL backend or enable anything: it waits "
+        "until you have armed the bench in the DataViewer (rl_real in idle, Enable System, "
+        "Enable Control, send field RL-PM-Enable = 1), also after every trip. Switching the "
+        "prime mover on is the step that starts the training",
     )
     parser.add_argument("--device", default="192.168.1.233:1000")
     parser.add_argument("--endpoint", default="127.0.0.1:19740")
@@ -607,7 +594,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--output",
         type=Path,
-        help="new run directory (default: artifacts/pmsm-live-ALGORITHM-PLANT-TIMESTAMP)",
+        help="new run directory (default: artifacts/pmsm-live-ALGORITHM-TIMESTAMP)",
     )
     parser.add_argument("--seed", type=int, default=1,
                         help=f"host and R5 random seed, 1..{MAX_SEED} (default: 1)")
@@ -649,12 +636,12 @@ def parse_args(argv=None):
     if args.batch_size is None:
         args.batch_size = BATCH_SIZE[args.mode]
     sweep = args.mode == "sweep"
-    sweep_sigma = (SWEEP_NOISE_SIGMA if args.exploration == "gaussian" else MELODY_SIGMA)[args.plant]
+    sweep_sigma = (SWEEP_NOISE_SIGMA if args.exploration == "gaussian" else MELODY_SIGMA)
     if args.noise_final is None:
         # A given start value alone keeps its old meaning: constant noise.
         args.noise_final = sweep_sigma[1] if sweep and args.noise_sigma is None else args.noise_sigma
     if args.noise_sigma is None:
-        args.noise_sigma = sweep_sigma[0] if sweep else NOISE_SIGMA[args.plant]
+        args.noise_sigma = sweep_sigma[0] if sweep else NOISE_SIGMA
     if args.noise_final is None:
         args.noise_final = args.noise_sigma
     if args.warmup_episodes is None:
@@ -707,9 +694,8 @@ def parse_args(argv=None):
         parser.error("--reward-bad must be in (0, 1]")
     if args.async_training and args.mode != "sweep":
         parser.error("--async-training needs --mode sweep")
-    if args.free_shaft and (args.mode != "sweep" or args.plant != "real"):
-        parser.error("--free-shaft needs --mode sweep and --plant real: the software model "
-                     "on the board has an imposed speed")
+    if args.free_shaft and args.mode != "sweep":
+        parser.error("--free-shaft needs --mode sweep")
     if args.free_shaft_episodes < 1:
         parser.error("--free-shaft-episodes must be at least 1")
     if args.free_shaft and args.speed_schedule is None:
@@ -718,7 +704,7 @@ def parse_args(argv=None):
     if not args.catch_to_standstill and not args.free_shaft:
         parser.error("--catch-to-standstill=false needs --free-shaft")
     if args.free_shaft and args.manual_arm:
-        parser.error("--free-shaft enables and disables M1 itself; it cannot be used with "
+        parser.error("--free-shaft switches the prime mover itself; it cannot be used with "
                      "--manual-arm")
     if not 0 <= args.integrator_gain <= 1:
         parser.error("--integrator-gain must be in [0, 1]")
@@ -754,7 +740,7 @@ def parse_args(argv=None):
         parser.error("--evaluate-only needs --checkpoint or --actor-csv")
     if args.output is None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-        args.output = ROOT / "artifacts" / f"pmsm-live-{args.algorithm}-{args.plant}-{stamp}"
+        args.output = ROOT / "artifacts" / f"pmsm-live-{args.algorithm}-{stamp}"
 
     return args
 
@@ -864,7 +850,7 @@ def main(argv=None):
             )
         viewer_parser().parse_args(viewer_args)
 
-    require_checkpoint_for_plant(args)
+    require_clean_checkpoint(args)
     require_free_endpoint(args.endpoint)
     if use_viewer:
         require_free_endpoint(args.viewer_endpoint)

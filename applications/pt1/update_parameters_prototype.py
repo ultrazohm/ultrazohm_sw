@@ -4,7 +4,7 @@ Example:
     python applications/pt1/update_parameters_prototype.py pmsm_ddpg
 The board must run UZ_PT1_REPLAY=1 firmware. Close other device clients first.
 On this branch the upload uses send fields 21..25 (NN-Layer .. NN-Target) and the
-buttons nn_begin / nn_finish; only the PMSM actor is wired to a control mode.
+buttons nn_begin / nn_finish; only the PMSM actor is wired to the bench (RL backend).
 """
 
 import argparse
@@ -24,7 +24,7 @@ JAVASCOPE_HEADER = ROOT / "vitis/software/Baremetal/src/include/javascope.h"
 # Upload target name -> (example directory, NN-Target selector of uz_actor_pt1_replay).
 TARGETS = {"dqn": ("pt1_dqn", 1), "ddpg": ("pt1_ddpg", 2), "pmsm_ddpg": ("pmsm_ddpg", 3)}
 # My_Button numbers and labels of javascope.h.
-BEGIN_BUTTON, FINISH_BUTTON = 11, 12
+BEGIN_BUTTON, FINISH_BUTTON = 10, 11
 BUTTON_LABELS = {BEGIN_BUTTON: "nn_begin", FINISH_BUTTON: "nn_finish"}
 
 
@@ -56,8 +56,8 @@ def button_label(number, header=JAVASCOPE_HEADER):
 def require_button(number, label):
     """Refuse to press a button that means something else in this checkout's firmware.
 
-    Button numbers are firmware specific: on the 4-machine bench buttons 1..8 enable
-    inverters and select control modes.
+    Button numbers are firmware specific: on the deskbench buttons 1..8 select the DUT
+    backend, start experiments and apply duty cycles.
     """
     actual = button_label(number)
     if actual != label:

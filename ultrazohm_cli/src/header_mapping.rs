@@ -549,25 +549,25 @@ pub(crate) mod tests {
             (33..=40).collect::<Vec<_>>()
         );
         assert_eq!(
-            command_ids(commands, "My_Button_", 9..=12),
-            (41..=44).collect::<Vec<_>>()
+            command_ids(commands, "My_Button_", 9..=11),
+            (41..=43).collect::<Vec<_>>()
         );
-        assert_eq!(commands["Set_Send_Field_29"], 45);
-        assert_eq!(commands["Set_Send_Field_30"], 46);
-        assert_eq!(commands["Set_Send_Field_31"], 47);
-        assert_eq!(commands["Set_Send_Field_32"], 48);
-        assert_eq!(commands.len(), 49); // Zero marker, 3 lifecycle, 32 + 12, Error_Reset.
+        assert_eq!(commands["Set_Send_Field_29"], 44);
+        assert_eq!(commands["Set_Send_Field_30"], 45);
+        assert_eq!(commands["Set_Send_Field_31"], 46);
+        assert_eq!(commands["Set_Send_Field_32"], 47);
+        assert_eq!(commands.len(), 48); // Zero marker, 3 lifecycle, 32 + 11, Error_Reset.
 
         let data = &parsed.javascope;
         assert_eq!(data.send_fields.len(), 32);
-        assert_eq!(data.buttons.len(), 12);
+        assert_eq!(data.buttons.len(), 11);
         assert_eq!(data.receive_fields.len(), 20);
         for (index, field) in data.send_fields.iter().enumerate() {
             assert_eq!(field.slot, index as u32 + 1);
             assert_eq!(field.command, format!("Set_Send_Field_{}", index + 1));
             assert_eq!(parsed.variables[&field.label], commands[&field.command]);
-            assert_eq!(field.unit.as_deref(), Some("-"));
         }
+        assert_eq!(data.send_fields[6].label, "RL-PM-Enable");
         let labels: Vec<_> = data.send_fields[20..]
             .iter()
             .map(|field| field.label.as_str())
@@ -590,14 +590,14 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(parsed.variables.len(), 32);
-        assert_eq!(parsed.variables["m1_n_ref"], 4);
+        assert_eq!(parsed.variables["speed_ref_prime_mover"], 4);
         assert_eq!(parsed.variables["NN-Value"], 36);
         assert_eq!(parsed.variables["PMSM-Run"], 39);
         assert_eq!(parsed.variables["RL-Seed"], 40);
-        assert_eq!(parsed.variables["RL-Ref-Limit"], 45);
-        assert_eq!(parsed.variables["RL-Explore"], 46);
-        assert_eq!(parsed.variables["RL-Int-Gain"], 47);
-        assert_eq!(parsed.variables["RL-Song-Time"], 48);
+        assert_eq!(parsed.variables["RL-Ref-Limit"], 44);
+        assert_eq!(parsed.variables["RL-Explore"], 45);
+        assert_eq!(parsed.variables["RL-Int-Gain"], 46);
+        assert_eq!(parsed.variables["RL-Song-Time"], 47);
         for (index, button) in data.buttons.iter().enumerate() {
             assert_eq!(button.slot, index as u32 + 1);
             assert_eq!(button.command, format!("My_Button_{}", index + 1));
@@ -610,16 +610,15 @@ pub(crate) mod tests {
         assert_eq!(
             labels,
             [
-                "m1_enable",
-                "m2_enable",
-                "m3_enable",
-                "m4_enable",
-                "ManualDuty",
-                "m12_foc",
-                "m34_foc",
-                "m1234_foc",
+                "DUT=CIL",
+                "DUT=REAL",
+                "iqstepresponse",
+                "iqfrequencysweep",
+                "Mode=DUTY",
+                "PMphaseA",
+                "PMphaseB",
+                "PMphaseC",
                 "rl_real",
-                "rl_swmodel",
                 "nn_begin",
                 "nn_finish"
             ]
@@ -634,24 +633,23 @@ pub(crate) mod tests {
         let metadata = mapping.javascope.as_ref().unwrap();
         assert_eq!(
             (metadata.send_fields.len(), metadata.buttons.len()),
-            (32, 12)
+            (32, 11)
         );
         // Mapping JSON of the extended layout loads like any other mapping.
         let mapping: ChannelMapping =
             serde_json::from_value(serde_json::to_value(&mapping).unwrap()).unwrap();
         let settings = ProfileSettings::for_mapping(None, &mapping).unwrap();
         let profile = Profile::from_mapping(settings, mapping).unwrap();
-        assert_eq!(profile.variable("m1_n_ref").unwrap(), 4);
+        assert_eq!(profile.variable("speed_ref_prime_mover").unwrap(), 4);
         assert_eq!(profile.variable("NN-Value").unwrap(), 36);
         assert_eq!(profile.variable("PMSM-Run").unwrap(), 39);
         assert_eq!(profile.user_button(1).unwrap(), 24);
         assert_eq!(profile.user_button(8).unwrap(), 31);
         assert_eq!(profile.user_button(9).unwrap(), 41);
         assert_eq!(profile.user_button(11).unwrap(), 43);
-        assert_eq!(profile.user_button(12).unwrap(), 44);
-        for number in [0, 13] {
+        for number in [0, 12] {
             let error = profile.user_button(number).unwrap_err();
-            assert_eq!(error.to_string(), "button must be 1..12");
+            assert_eq!(error.to_string(), "button must be 1..11");
         }
         // The channel-selection IDs 201..240 stay clear of every command.
         assert_eq!(profile.observable("JSO_lifecheck", 40).unwrap().0, 240);
@@ -680,13 +678,13 @@ pub(crate) mod tests {
             ("RL-Seed,", "RL-Seed,\nextra_field,", "32 labels"),
             ("Set_Send_Field_32,", "", "31 labels"),
             // One caption fewer or more than My_Button_N commands.
-            ("nn_finish,", "", "MYBUTTONS_LABELS expected 12..=12"),
+            ("nn_finish,", "", "MYBUTTONS_LABELS expected 11..=11"),
             (
                 "nn_finish,",
                 "nn_finish,\nextra_button,",
-                "MYBUTTONS_LABELS expected 12..=12",
+                "MYBUTTONS_LABELS expected 11..=11",
             ),
-            ("My_Button_12,", "", "MYBUTTONS_LABELS expected 11..=11"),
+            ("My_Button_11,", "", "MYBUTTONS_LABELS expected 10..=10"),
             // One unit more than send fields.
             (
                 "SND_LABELS_ENDMARKER",

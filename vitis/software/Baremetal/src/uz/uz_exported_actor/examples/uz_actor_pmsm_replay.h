@@ -56,9 +56,9 @@
 #define UZ_ACTOR_PMSM_START_CURRENT_LIMIT_A 0.5f /**< Real plant: largest phase current at the start */
 /* Free shaft (real plant with the prime mover disabled): the torque of the DUT sets the speed. Above the soft
  * limit a q reference that accelerates the shaft further is mirrored, above the limit the episode ends. Both
- * stay below the safe operating region of the bench (1500 rpm, deskbench_control.c). They are set by the DC link:
- * a braking DUT charges it, and on the bench (about 6.5 mF, nothing absorbs the energy) a brake that starts
- * above about 850 rpm reaches the DC-link limit. A reference that is drawn
+ * stay below the safe operating region of both machines (3000 rpm, dut.c and prime_mover.c). They are set by the
+ * DC link: a braking DUT charges it, and on the 4-machine bench with the same inverter (about 6.5 mF, nothing
+ * absorbs the energy) a brake that starts above about 850 rpm reached the DC-link limit. A reference that is drawn
  * above the soft limit is mirrored at once; one that is already applied moves to its mirror image along the
  * inclined sine (uz_inclined_sine_jerk_free), without a step. */
 #define UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM 600.0f  /**< Free shaft: speed from which the q reference only brakes */
@@ -66,20 +66,21 @@
 #define UZ_ACTOR_PMSM_FREE_SHAFT_SPEED_LIMIT_RPM 800.0f /**< Free shaft: speed that ends the episode */
 #define UZ_ACTOR_PMSM_MIN_DC_VOLTAGE_V 40.0f     /**< Real plant: no start and no command below this DC-link voltage */
 /* A braking DUT feeds the DC link. With the prime mover the energy circulates; on a free shaft it charges the
- * DC link. The limit stays below the safe operating region of the bench (52 V, deskbench_control.c). */
+ * DC link. The limit stays below the safe operating region of both machines (60 V, dut.c and prime_mover.c). */
 #define UZ_ACTOR_PMSM_MAX_DC_VOLTAGE_V 51.0f     /**< Real plant: DC-link voltage above which the episode trips */
 
 /* Software model: speed deviation of the bench. The torque of the DUT disturbs the speed loop of
  * the prime mover, so the speed moves by some ten rpm at every reference step. With the deviation
  * n in rpm and the q current iq in A:
  *   dn/dt = GAIN * iq - DAMPING * n - z,   dz/dt = STIFFNESS * n
- * Identified on recordings of the real plant from -600 to 600 rpm. A gain of 0 keeps the speed
- * of the model constant. */
+ * Calculated, not measured: GAIN = 30 / pi * 1.5 * p * Psi_PM / J with the DUT of dut.c, DAMPING = Kp / J and
+ * STIFFNESS = Ki / J with the speed controller of prime_mover.c, J = 3.06e-4 kg m^2 of both rotors. Coupling and
+ * torque sensor add inertia. A gain of 0 keeps the speed of the model constant. */
 #ifndef UZ_ACTOR_PMSM_SPEED_DEVIATION_GAIN_RPM_PER_AS
-#define UZ_ACTOR_PMSM_SPEED_DEVIATION_GAIN_RPM_PER_AS 5200.0f
+#define UZ_ACTOR_PMSM_SPEED_DEVIATION_GAIN_RPM_PER_AS 7864.0f
 #endif
-#define UZ_ACTOR_PMSM_SPEED_DEVIATION_DAMPING_PER_S 169.0f        /**< Proportional action of the speed controller */
-#define UZ_ACTOR_PMSM_SPEED_DEVIATION_STIFFNESS_PER_S2 4552.0f    /**< Integral action of the speed controller */
+#define UZ_ACTOR_PMSM_SPEED_DEVIATION_DAMPING_PER_S 196.0f        /**< Proportional action of the speed controller */
+#define UZ_ACTOR_PMSM_SPEED_DEVIATION_STIFFNESS_PER_S2 4902.0f    /**< Integral action of the speed controller */
 
 /**
  * @brief Run mode of an episode. The numeric value is written to the send field PMSM-Run.

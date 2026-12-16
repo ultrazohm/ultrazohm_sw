@@ -285,7 +285,7 @@ void JavaScope_update(DS_Data* data){
 
     // ACT indicators represent the backend actually applied by deskbench_step.
     js_status_BareToRTOS &= ~((1U << 4) | (1U << 5) | (1U << 8) |
-                             (1U << 9) | (1U << 10) | (1U << 11));
+                             (1U << 9) | (1U << 10) | (1U << 11) | (1U << 13));
     if (data->av.dut_backend == DUT_BACKEND_CIL)
         js_status_BareToRTOS |= (1U << 4);
     else if (data->av.dut_backend == DUT_BACKEND_DESKBENCH)
@@ -304,6 +304,9 @@ void JavaScope_update(DS_Data* data){
             }
         }
     }
+    // Bit 13: feedback of send field 7 for the host training (pmsm_bench.py).
+    if (data->av.rl_prime_mover_active)
+        js_status_BareToRTOS |= (1U << 13);
 	platform_state			= (float)ultrazohm_state_machine_get_state();
 
 	// write data to shared memory

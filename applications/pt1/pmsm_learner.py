@@ -10,7 +10,7 @@ rated, see pmsm_ddpg_config.h):
           (V_dc 48 V, m 1/sqrt3, measured current), applied one ISR later.
 
 The episode sequencer (uz_actor_pmsm_replay) runs one episode per start command,
-against uz_pmsm_swmodel or the real DUT M2, and logs the 9 observations and the
+against the real DUT or uz_pmsm_swmodel (PC simulator), and logs the 9 observations and the
 (noisy) tanh action of every ISR. This module validates the recording of one
 episode, derives the post-action reward from the next observation and trains
 DDPG or TD3; both upload to the same firmware actor (NN target "pmsm_ddpg").
@@ -49,7 +49,7 @@ RATED_SPEED_RPM = 1000.0  # PMSM_DDPG_RATED_SPEED_RPM
 U_MAX_V = 48.0 / 1.732050808  # tanh action scaling and limiter radius
 # Mirrors of uz_actor_pmsm_replay.h.
 REFERENCE_LIMIT_A = 2.0  # UZ_ACTOR_PMSM_REFERENCE_LIMIT_A
-# Warm-up controller: gain of the M1 current controllers (deskbench_control.c).
+# Warm-up controller: P gain in V/A, as tuned for the FOC of the same machine.
 WARMUP_GAIN_V_PER_A = 5.8333
 TRIP_CURRENT_A = 5.0  # UZ_ACTOR_PMSM_TRIP_CURRENT_A
 STEPS_PER_EPISODE = 100
@@ -88,7 +88,7 @@ PENALIZED = (OVERCURRENT, PHASE_SUM)
 REJECT_REASONS = {
     1: "PMSM-Run value is not a run mode",
     2: "an episode is running",
-    3: "platform not in control state, no RL control mode selected, DUT inverter disabled, or "
+    3: "platform not in control state, RL backend not selected, or "
        "evaluation without prime mover",
     4: "weight upload active or no complete actor upload yet",
     5: "speed reference not finite or speed not settled",

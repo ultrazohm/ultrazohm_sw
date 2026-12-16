@@ -6,7 +6,7 @@ so a training run is limited by the host updates. libsim.so has one global state
 process.
 
 Usage: python fast_sim.py [trainer options]      (the options of train_pt1_live.py)
-       e.g. python fast_sim.py --plant real --mode sweep --passes 1 --warmup-episodes 0 \
+       e.g. python fast_sim.py --mode sweep --passes 1 --warmup-episodes 0 \
                 --speed-schedule=0,0,100 --output /tmp/run
 Environment: FAST_SIM_DIAG=1 adds actor and critic diagnostics to diagnostics.jsonl.
 """
@@ -113,8 +113,7 @@ class FastSim:
 
     # -- client API
     def status(self):
-        buttons = [bool(self.status_word & (1 << 4)), bool(self.status_word & (1 << 5))] + [False] * 6
-        return {"state": {"connected": True, "user_buttons": buttons},
+        return {"state": {"connected": True, "status": self.status_word},
                 "logging": {"fast": {"phase": "recording", "handle": RECORDING["handle"]}}}
 
     def stop(self):

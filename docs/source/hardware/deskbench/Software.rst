@@ -52,3 +52,19 @@ Additionally, controller adjustments can be made in real-time during operation u
 .. image:: Deskbench/controller_adjustment.png
   :height: 500
   :align: center
+
+RL current control
+==================
+
+The DUT backend ``rl_real`` replaces the current controller of the DUT by a neural network with 9 inputs, one hidden layer with 64 neurons and the d- and q-voltage as outputs.
+The network runs in the 10 kHz ISR of the R5 and is trained online on the host PC with DDPG or TD3.
+
+1. In ``idle_state`` press ``rl_real``, then ``Enable System`` and ``Enable Control``. The DUT inverter is enabled and stays tristated until an episode runs.
+
+2. Send field 7 ``RL-PM-Enable`` switches the prime mover on (1) or off (0). It takes over the shaft at its present speed and then follows ``speed_ref_prime_mover`` with 1000 rpm/s. With the prime mover off the shaft is free.
+
+3. ``applications/pt1/train_pt1_live.py`` does these steps by itself and runs the episodes, the training and the weight uploads. ``applications/pt1/train_song.py`` uses a song as exploration signal.
+
+A phase current of the DUT above 5 A, phase currents that do not sum to zero or a DC-link voltage above 51 V tristate the DUT in the same ISR and stop the platform.
+The firmware for this backend uses 40 JavaScope channels, so the Java JavaScope does not connect; use ``ultrazohm_cli`` and ``ultrazohm_dataviewer``.
+Interface, safety notes and all options are described in ``applications/pt1/README.md``.

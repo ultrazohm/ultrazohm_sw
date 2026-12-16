@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 import torch
 
+import pmsm_bench
 import pmsm_learner as pmsm
 from learners import LEARNERS
 from pmsm_learner import (
@@ -330,15 +331,15 @@ def test_channels_send_fields_and_buttons_exist_in_firmware_javascope():
     assert len(OBSERVABLES) == feedback_slots().start - 1 == 35
     labels = re.search(r"SND_FLD_ZEROVALUE=0,(.*?)SND_FLD_ENDMARKER", header, re.DOTALL).group(1)
     fields = [line.strip().rstrip(",") for line in labels.splitlines() if line.strip()]
-    assert fields[0] == "m1_n_ref"
+    assert fields[0] == pmsm_bench.PRIME_MOVER_SPEED and fields[6] == pmsm_bench.PRIME_MOVER_ENABLE
     assert fields[20:] == ["NN-Layer", "NN-Type", "NN-Index", "NN-Value", "NN-Target",
                            "DDPG-Noise", "PMSM-Run", "RL-Seed", "RL-Ref-Limit", "RL-Explore",
                            "RL-Int-Gain", "RL-Song-Time"]
     buttons = re.search(r"MYBUTTONS_LABELS_ZEROVALUE=0,(.*?)MYBUTTONS_LABELS_ENDMARKER", header,
                         re.DOTALL).group(1).split(",")
     buttons = [name.strip() for name in buttons if name.strip()]
-    assert buttons[:2] == ["m1_enable", "m2_enable"]
-    assert buttons[8:] == ["rl_real", "rl_swmodel", "nn_begin", "nn_finish"]
+    assert buttons[8:] == ["rl_real", "nn_begin", "nn_finish"]
+    assert buttons.index("rl_real") + 1 == pmsm_bench.BUTTON_RL_REAL
 
 
 def test_replay_buffer_keeps_the_newest_transitions():

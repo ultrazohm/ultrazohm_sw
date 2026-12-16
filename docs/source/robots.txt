@@ -1,1 +1,1 @@
-Sitemap: https://docs.ultrazohm.com/sitemap.xml
+Sitemap: https://ultrazohm.org/sitemap.xml

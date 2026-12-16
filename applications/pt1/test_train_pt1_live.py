@@ -92,7 +92,8 @@ class LiveLauncherTests(unittest.TestCase):
 
     def test_defaults_use_the_running_firmware(self):
         defaults = parse_args([])
-        self.assertFalse(defaults.no_viewer or defaults.flash)
+        self.assertFalse(defaults.no_viewer or defaults.flash or defaults.no_jump)
+        self.assertTrue(parse_args(["--no-jump"]).no_jump)
         self.assertEqual((defaults.algorithm, defaults.mode), ("pmsm_ddpg", "short"))
         self.assertEqual((defaults.rounds, defaults.passes, defaults.gradient_steps),
                          (20, 1, 3000))

@@ -47,6 +47,7 @@ class FakeBoard:
         self.prime_mover = False
         self.speed = 0.0
         self.sigma = 0.0
+        self.no_jump = False
         self.reject = 0
         self.state = 0
         self.isr = 100
@@ -91,7 +92,8 @@ class FakeBoard:
             tripped = number in self.trips
             frame = pmsm_episode(mode, self.plant, self.sigma, seed=number, isr_start=self.isr,
                                  samples=37 if tripped else None,
-                                 termination=OVERCURRENT if tripped else 0, speed=self.dut_speed())
+                                 termination=OVERCURRENT if tripped else 0, speed=self.dut_speed(),
+                                 no_jump=self.no_jump)
             self.isr += frame.height
             self.episodes.append((mode, self.dut_speed(), tripped))
             self.state = STATE_TRIPPED if tripped else STATE_DONE
@@ -134,6 +136,8 @@ class FakeBoard:
             self.speed = float(value)
         elif name == "RL-PM-Enable":
             self.prime_mover = bool(value)
+        elif name == "RL-No-Jump":
+            self.no_jump = bool(value)
         elif name == "DDPG-Noise":
             self.sigma = float(value)
         elif name == "PMSM-Run":
@@ -769,6 +773,18 @@ def test_exploration_signal_is_selected_before_every_episode(tmp_path, short_swe
     train_sweep(make_trainer(board, tmp_path / "gaussian", mode="sweep"), 1)
     assert board.sent("RL-Explore") == [0] * 10
     assert set(board.sent("RL-Int-Gain")) == {1.0}
+
+
+def test_no_jump_is_set_for_training_and_evaluation_and_reported(tmp_path, short_sweep):
+    board = FakeBoard()
+    trainer = make_trainer(board, tmp_path, mode="sweep", no_jump=True)
+    train_sweep(trainer, 1)
+    assert evaluate(trainer)["no_jump"] is True
+    assert set(board.sent("RL-No-Jump")) == {1} and len(board.episodes) == 20
+    # A run without the option switches it off again, also when it only evaluates.
+    (tmp_path / "steps").mkdir()
+    assert evaluate(make_trainer(board, tmp_path / "steps", mode="sweep"))["no_jump"] is False
+    assert board.sent("RL-No-Jump")[-1] == 0
 
 
 def test_default_sweep_covers_standstill_and_both_directions():

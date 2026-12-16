@@ -104,8 +104,12 @@ void ipc_Control_func(uint32_t msgId, float value, DS_Data *data)
 			deskbench_set_rl_prime_mover_enable(data, value);
 			break;
 
-		case (Set_Send_Field_8):
-		data->av.snd_fld[8] = value;
+		case (Set_Send_Field_8): // RL-No-Jump
+			data->av.snd_fld[8] = value;
+#if UZ_PT1_REPLAY == 1U
+			/* 1: the current references of the episodes follow the inclined sine instead of steps. */
+			uz_actor_pmsm_replay_set_no_jump(value);
+#endif
 			break;
 
 		case (Set_Send_Field_9):

@@ -65,6 +65,8 @@ The network runs in the 10 kHz ISR of the R5 and is trained online on the host P
 
 3. ``applications/pt1/train_pt1_live.py`` does these steps by itself and runs the episodes, the training and the weight uploads. ``applications/pt1/train_song.py`` uses a song as exploration signal.
 
+By default the d- and q-current references change in steps. The option ``--no-jump`` (send field 8 ``RL-No-Jump``) moves them along the inclined sine instead, which reduces the stress on the bench.
+
 A phase current of the DUT above 5 A, phase currents that do not sum to zero or a DC-link voltage above 51 V tristate the DUT in the same ISR and stop the platform.
 The firmware for this backend uses 40 JavaScope channels, so the Java JavaScope does not connect; use ``ultrazohm_cli`` and ``ultrazohm_dataviewer``.
 Interface, safety notes and all options are described in ``applications/pt1/README.md``.

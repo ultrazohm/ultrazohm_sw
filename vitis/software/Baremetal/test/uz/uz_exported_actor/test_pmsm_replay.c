@@ -137,6 +137,7 @@ void setUp(void) {
 	uz_actor_pmsm_replay_set_exploration(0.0f);
 	uz_actor_pmsm_replay_set_song_episode_time(UZ_ACTOR_PMSM_SONG_EPISODE_DEFAULT_S);
 	uz_actor_pmsm_replay_set_integral_gain(PMSM_DDPG_INTEGRAL_GAIN_DEFAULT);
+	uz_actor_pmsm_replay_set_no_jump(0.0f);
 	uz_actor_pmsm_replay_set_seed(1.0f);
 	/* Outside control state: clears the phase-current sum counter. */
 	struct uz_actor_pmsm_replay_inputs idle = model_inputs(0.0f);
@@ -443,6 +444,136 @@ void test_free_shaft_mirrors_a_new_q_reference_above_the_soft_speed_limit_at_onc
 	TEST_ASSERT_EQUAL_FLOAT(-drawn_A, s->reference_A[1]);
 	(void)uz_actor_pmsm_replay_step(free_shaft_inputs(direction * (UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM + 1.0f)));
 	TEST_ASSERT_EQUAL_FLOAT(-drawn_A, s->reference_A[1]);
+}
+
+/* Inclined sine, written out independently of the firmware. */
+static float expected_transition(float start_A, float target_A, uint32_t step, uint32_t steps) {
+	const double z = (step >= steps) ? 1.0 : ((double)step / (double)steps);
+	const double pi = 3.14159265358979323846;
+	return (float)((double)start_A + (((double)target_A - (double)start_A) * (z - (sin(2.0 * pi * z) / (2.0 * pi)))));
+}
+
+/* Runs the episode once with steps to get its setpoints and once without jumps, and compares every reference. */
+static void assert_episode_without_jumps(float mode, uint32_t steps, uint32_t setpoint_steps) {
+	static float setpoint_A[100][2];
+	const uint32_t transition_steps = setpoint_steps / 2U;
+	const uint32_t last_start = steps - 1U - transition_steps;
+	uz_actor_pmsm_replay_set_no_jump(0.0f);
+	uz_actor_pmsm_replay_set_seed(5.0f);
+	uz_actor_pmsm_replay_start(mode);
+	for (uint32_t j = 0U; j < steps; ++j) {
+		(void)uz_actor_pmsm_replay_step(model_inputs(0.0f));
+		TEST_ASSERT_TRUE((j / setpoint_steps) < 100U);
+		setpoint_A[j / setpoint_steps][0] = s->reference_A[0];
+		setpoint_A[j / setpoint_steps][1] = s->reference_A[1];
+	}
+	TEST_ASSERT_EQUAL_FLOAT((float)UZ_PMSM_REPLAY_STATE_DONE, s->state);
+
+	uz_actor_pmsm_replay_set_no_jump(1.0f);
+	uz_actor_pmsm_replay_set_seed(5.0f);
+	uz_actor_pmsm_replay_start(mode);
+	float start_A[2] = {0.0f, 0.0f};
+	float target_A[2] = {0.0f, 0.0f};
+	float previous_A[2] = {0.0f, 0.0f};
+	uint32_t begin = 0U;
+	for (uint32_t j = 0U; j < steps; ++j) {
+		const bool last = (j == last_start);
+		if (last || (((j % setpoint_steps) == 0U) && (j < last_start))) {
+			begin = j;
+			for (uint32_t axis = 0U; axis < 2U; ++axis) {
+				start_A[axis] = previous_A[axis];
+				target_A[axis] = last ? 0.0f : setpoint_A[j / setpoint_steps][axis];
+			}
+		}
+		(void)uz_actor_pmsm_replay_step(model_inputs(0.0f));
+		for (uint32_t axis = 0U; axis < 2U; ++axis) {
+			TEST_ASSERT_FLOAT_WITHIN(1.0e-5f, expected_transition(start_A[axis], target_A[axis], j - begin, transition_steps),
+			                         s->reference_A[axis]);
+			/* Largest slope of the inclined sine over the largest distance, both ends of the range. */
+			TEST_ASSERT_TRUE(fabsf(s->reference_A[axis] - previous_A[axis]) <=
+			                 ((4.0f * UZ_ACTOR_PMSM_REFERENCE_LIMIT_A * 1.001f) / (float)transition_steps));
+			previous_A[axis] = s->reference_A[axis];
+		}
+	}
+	TEST_ASSERT_EQUAL_FLOAT((float)UZ_PMSM_REPLAY_STATE_DONE, s->state);
+	TEST_ASSERT_EQUAL_FLOAT(0.0f, s->reference_A[0]);
+	TEST_ASSERT_EQUAL_FLOAT(0.0f, s->reference_A[1]);
+}
+
+void test_no_jump_references_follow_the_inclined_sine_in_every_run_mode(void) {
+	upload_policy(0.0f);
+	assert_episode_without_jumps(1.0f, UZ_ACTOR_PMSM_STEPS_PER_EPISODE, UZ_ACTOR_PMSM_SETPOINT_STEPS);
+	assert_episode_without_jumps(2.0f, UZ_ACTOR_PMSM_STEPS_PER_EPISODE, UZ_ACTOR_PMSM_SETPOINT_STEPS);
+	assert_episode_without_jumps(3.0f, UZ_ACTOR_PMSM_SWEEP_STEPS, UZ_ACTOR_PMSM_SWEEP_SETPOINT_STEPS);
+	assert_episode_without_jumps(4.0f, UZ_ACTOR_PMSM_SWEEP_STEPS, UZ_ACTOR_PMSM_SWEEP_SETPOINT_STEPS);
+}
+
+void test_no_jump_song_episode_of_any_length_ends_at_zero(void) {
+	upload_policy(0.0f);
+	uz_actor_pmsm_replay_set_exploration(4.0f);
+	/* A setpoint would begin during the last transition, with it, and while the transition before still runs. */
+	const uint32_t steps[3] = {12300U, 12501U, 12700U};
+	for (uint32_t i = 0U; i < 3U; ++i) {
+		uz_actor_pmsm_replay_set_song_episode_time((float)steps[i] / 10000.0f);
+		assert_episode_without_jumps(5.0f, steps[i], UZ_ACTOR_PMSM_SWEEP_SETPOINT_STEPS);
+	}
+}
+
+void test_no_jump_free_shaft_turns_to_the_mirror_image_from_the_present_reference(void) {
+	upload_policy(0.0f);
+	const uint32_t transition_steps = UZ_ACTOR_PMSM_SWEEP_SETPOINT_STEPS / 2U;
+	/* The shaft becomes too fast during the first transition and after it, in both directions. */
+	for (uint32_t seed = 1U; seed <= 8U; ++seed) {
+		const uint32_t detected = ((seed % 2U) == 0U) ? 200U : 450U;
+		uz_actor_pmsm_replay_set_no_jump(0.0f);
+		uz_actor_pmsm_replay_set_seed((float)seed);
+		(void)start(3.0f, free_shaft_inputs(0.0f));
+		const float setpoint_A = s->reference_A[1];
+		const float direction = (setpoint_A > 0.0f) ? 1.0f : -1.0f;
+		uz_actor_pmsm_replay_stop();
+
+		uz_actor_pmsm_replay_set_no_jump(1.0f);
+		uz_actor_pmsm_replay_set_seed((float)seed);
+		uz_actor_pmsm_replay_start(3.0f);
+		float previous_A = 0.0f;
+		float start_A = 0.0f;
+		for (uint32_t j = 0U; j < UZ_ACTOR_PMSM_SWEEP_SETPOINT_STEPS; ++j) {
+			const bool fast = (j >= detected);
+			const float speed_rpm = fast ? (direction * (UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM + 1.0f)) : 0.0f;
+			if (j == detected) {
+				start_A = previous_A;
+			}
+			(void)uz_actor_pmsm_replay_step(free_shaft_inputs(speed_rpm));
+			const float expected_A = fast ? expected_transition(start_A, -setpoint_A, j - detected, transition_steps)
+			                              : expected_transition(0.0f, setpoint_A, j, transition_steps);
+			TEST_ASSERT_FLOAT_WITHIN(1.0e-5f, expected_A, s->reference_A[1]);
+			previous_A = s->reference_A[1];
+		}
+		TEST_ASSERT_EQUAL_FLOAT(-setpoint_A, s->reference_A[1]);
+		uz_actor_pmsm_replay_stop();
+	}
+}
+
+void test_no_jump_only_changes_between_episodes_and_takes_0_or_1(void) {
+	upload_policy(0.0f);
+	uz_actor_pmsm_replay_set_no_jump(1.0f);
+	const float invalid[4] = {0.5f, -1.0f, 2.0f, NAN};
+	for (uint32_t i = 0U; i < 4U; ++i) {
+		uz_actor_pmsm_replay_set_no_jump(invalid[i]);
+		(void)start(3.0f, model_inputs(0.0f));
+		TEST_ASSERT_EQUAL_FLOAT(0.0f, s->reference_A[0]);
+		TEST_ASSERT_EQUAL_FLOAT(0.0f, s->reference_A[1]);
+		uz_actor_pmsm_replay_stop();
+	}
+	(void)start(3.0f, model_inputs(0.0f));
+	uz_actor_pmsm_replay_set_no_jump(0.0f); /* Ignored: the episode runs. */
+	uz_actor_pmsm_replay_stop();
+	(void)start(3.0f, model_inputs(0.0f));
+	TEST_ASSERT_EQUAL_FLOAT(0.0f, s->reference_A[1]);
+	uz_actor_pmsm_replay_stop();
+	uz_actor_pmsm_replay_set_no_jump(0.0f);
+	(void)start(3.0f, model_inputs(0.0f));
+	TEST_ASSERT_TRUE(fabsf(s->reference_A[1]) > 0.0f);
 }
 
 void test_dc_link_overvoltage_trips_the_real_plant_like_an_overcurrent(void) {

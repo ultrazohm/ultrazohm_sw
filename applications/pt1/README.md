@@ -54,6 +54,7 @@ checkout.
 |---|---|
 | Send field 1 `speed_ref_prime_mover` | speed reference of the prime mover in rpm; the firmware ramps it with 1000 rpm/s |
 | Send field 7 `RL-PM-Enable` | RL backend: 1 switches the prime mover on, at the speed the shaft has; 0 switches it off (free shaft). Cleared by every platform stop. Status word bit 13 reports that it is on |
+| Send field 8 `RL-No-Jump` | 1: the id and iq references follow the inclined sine instead of steps; 0 (after boot): steps. Host option `--no-jump` |
 | Send fields 21–25 `NN-Layer`, `NN-Type`, `NN-Index`, `NN-Value`, `NN-Target` | weight upload |
 | Send field 26 `DDPG-Noise` | exploration noise sigma, relative to the voltage range |
 | Send field 27 `PMSM-Run` | 1 short training, 2 short evaluation, 3 sweep training, 4 sweep evaluation, 0 abort |
@@ -205,6 +206,15 @@ Control), switch the prime mover on, set its speed reference, wait until the spe
 - **Update limit**: a training call never runs more updates than there are transitions in
   the replay buffer. The first tripped episodes hold a few dozen transitions; thousands of
   updates on those make the critic diverge (see "What to expect").
+- **References without jumps** (`--no-jump`, also for `train_song.py`; off by default): every
+  change of the id and iq reference follows the inclined sine (`uz_inclined_sine_jerk_free`)
+  over half the duration of a setpoint, then the setpoint is held: 50 ms + 50 ms in sweep mode
+  and with songs, 2.5 ms + 2.5 ms in short mode. It applies to training and evaluation. An
+  episode starts at 0 A and ends at 0 A: its last transition ends with the last sample, so in
+  sweep mode the last setpoint is not held. The change to the mirror image on a free shaft
+  starts from the present reference. Only the reference is smooth: the voltage of an untrained
+  actor and the exploration signal still make current steps, and a trip still switches off at
+  once. The mean errors are not comparable with those of an evaluation in steps.
 - **Reward**: `-(|i_d,ref - i_d,next| + |i_q,ref - i_q,next|) / 8 A` from the next
   observation. The transition into a tripped ISR is terminal and gets
   `--overcurrent-penalty` (default -30). The worst sustained reward inside the 5 A limit

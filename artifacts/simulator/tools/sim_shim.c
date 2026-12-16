@@ -178,6 +178,7 @@ static void sim_command(uint32_t id, float value) {
 		break;
 	case Set_Send_Field_1: speed_reference = value; break;
 	case Set_Send_Field_7: prime_mover_enable = (value > 0.0f); break;
+	case Set_Send_Field_8: uz_actor_pmsm_replay_set_no_jump(value); break;
 	case Set_Send_Field_21: uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_LAYER, value); break;
 	case Set_Send_Field_22: uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_TYPE, value); break;
 	case Set_Send_Field_23: uz_actor_pt1_update_field(UZ_ACTOR_PT1_UPDATE_FIELD_INDEX, value); break;

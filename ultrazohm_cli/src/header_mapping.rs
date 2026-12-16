@@ -568,6 +568,7 @@ pub(crate) mod tests {
             assert_eq!(parsed.variables[&field.label], commands[&field.command]);
         }
         assert_eq!(data.send_fields[6].label, "RL-PM-Enable");
+        assert_eq!(data.send_fields[7].label, "RL-No-Jump");
         let labels: Vec<_> = data.send_fields[20..]
             .iter()
             .map(|field| field.label.as_str())

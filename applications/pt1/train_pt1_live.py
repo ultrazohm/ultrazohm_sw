@@ -547,6 +547,15 @@ def parse_args(argv=None):
         "with --speed-schedule, whose length then sets the number (default: 5)",
     )
     parser.add_argument(
+        "--no-jump",
+        action="store_true",
+        help="move the id and iq references along the inclined sine instead of in steps (send "
+        "field RL-No-Jump), in training and evaluation: every change takes half the duration "
+        "of a setpoint (50 ms in sweep mode and with songs, 2.5 ms in short mode), and every "
+        "episode starts and ends at 0 A. Less stress on the bench; evaluation errors are not "
+        "comparable with those of a run without it (default: off)",
+    )
+    parser.add_argument(
         "--integrator-gain",
         type=float,
         default=1.0,

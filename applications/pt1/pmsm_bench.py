@@ -358,6 +358,8 @@ class Trainer:
         self.rng = rng
         self.failed_in_a_row = 0
         self.reference_limit = pmsm.REFERENCE_LIMIT_A
+        # --no-jump: references along the inclined sine instead of steps.
+        self.no_jump = getattr(args, "no_jump", False)
         # --async-training: the updates that run while an episode is recorded.
         self.background = None
         self.background_rng = None
@@ -427,6 +429,7 @@ class Trainer:
         self.bench.uz.set_variable("RL-Ref-Limit", self.reference_limit)
         self.bench.uz.set_variable("RL-Explore", exploration)
         self.bench.uz.set_variable("RL-Int-Gain", getattr(self.args, "integrator_gain", 1.0))
+        self.bench.uz.set_variable("RL-No-Jump", int(self.no_jump))
         if self.args.exploration == "song":
             self.bench.uz.set_variable("RL-Song-Time", self.args.episode_seconds)
         time.sleep(0.1)
@@ -446,7 +449,8 @@ class Trainer:
         if last_read is not None:
             self.timing["last_read"], self.timing["last_read_rows"] = last_read
         self.timing["join"] = getattr(self.bench, "join_seconds", 0.0)
-        episode = pmsm.validated_episode(data, self.learner.noise_sigma, mode, pmsm.PLANT_REAL)
+        episode = pmsm.validated_episode(data, self.learner.noise_sigma, mode, pmsm.PLANT_REAL,
+                                         no_jump=self.no_jump)
         self.timing["check"] = wall_clock() - after
         if episode.state == pmsm.STATE_ABORTED:
             raise BenchError("Episode aborted by the firmware: the platform left control "
@@ -709,8 +713,9 @@ def evaluate(trainer):
     trainer.upload()
     # Restarts the evaluation setpoint table.
     uz.set_variable("RL-Seed", args.seed)
-    # --evaluate-only has no training episode that sets it.
+    # --evaluate-only has no training episode that sets them.
     uz.set_variable("RL-Int-Gain", getattr(args, "integrator_gain", 1.0))
+    uz.set_variable("RL-No-Jump", int(trainer.no_jump))
     time.sleep(0.1)
     if args.mode == "short":
         plan = [(pmsm.EVALUATION, EVALUATION_SPEED_RPM)] * pmsm.EVALUATION_SETPOINTS
@@ -728,6 +733,7 @@ def evaluate(trainer):
         "algorithm": trainer.learner.name,
         "mode": args.mode,
         "noise_sigma": 0.0,
+        "no_jump": trainer.no_jump,
         "recording": segments[0]["recording"],
         "start": segments[0]["start"],
         "stop": segments[-1]["stop"],

@@ -233,12 +233,13 @@ class Episode:
         return self.termination == SPEED_LIMIT
 
 
-def validated_episode(data, sigma, mode, plant):
+def validated_episode(data, sigma, mode, plant, no_jump=False):
     """Check the recorded rows of one episode (sample > 0, in order) and return it.
 
     Never train on a recording with missing, repeated or foreign ISRs: the sample index
     and the ISR counter must be contiguous, and the logged references and actual values
-    must be the ones the actor observed.
+    must be the ones the actor observed. no_jump: the references must follow the inclined
+    sine of the firmware (RL-No-Jump) instead of steps.
     """
     rows = data.select([f"{PREFIX}{name}" for name in CHANNELS]).to_numpy().astype(np.float64)
     count = rows.shape[0]
@@ -267,7 +268,12 @@ def validated_episode(data, sigma, mode, plant):
     obs = np.column_stack([col[f"obs_{i}"] for i in range(OBSERVATIONS)]).astype(np.float32)
     state, termination = check_end(col, count, steps)
     check_currents(col, plant, termination)
-    check_signals(col, obs, mode)
+    check_signals(col, obs)
+    reference = np.column_stack((col["id_ref"], col["iq_ref"]))
+    if no_jump:
+        check_no_jump(reference, mode, complete=state == STATE_DONE and count == steps)
+    else:
+        check_steps(reference, mode)
     return Episode(obs, actions, mode, plant, state, termination, float(col["speed_rpm"][0]),
                    float(np.mean(col["saturated"] != 0)))
 
@@ -311,7 +317,36 @@ def check_currents(col, plant, termination):
         raise ValueError("Overcurrent flag does not match the measured currents")
 
 
-def check_signals(col, obs, mode):
+def check_steps(reference, mode):
+    """References that change in steps are constant inside a setpoint segment."""
+    first = np.arange(reference.shape[0]) // setpoint_steps(mode) * setpoint_steps(mode)
+    # Free shaft: above its soft speed limit the firmware moves a q reference that accelerates
+    # the shaft to its mirror image, so inside a segment the q reference stays within its
+    # first value and the mirror image of it.
+    if not (np.array_equal(reference[:, 0], reference[first, 0])
+            and np.all(np.abs(reference[:, 1]) <= np.abs(reference[first, 1]) * (1 + 1e-6))):
+        raise ValueError("Reference changed inside a setpoint segment")
+
+
+def check_no_jump(reference, mode, complete):
+    """No-jump references start at 0 A, end a complete episode at 0 A and never change faster
+    than the inclined sine over the whole reference range; id then holds its setpoint (iq may
+    move to its mirror image on a free shaft)."""
+    transition = setpoint_steps(mode) // 2
+    largest_step = 2 * (2 * REFERENCE_LIMIT_A) / transition
+    if np.any(reference[0] != 0) or (complete and np.any(reference[-1] != 0)):
+        raise ValueError("No-jump episode does not start and end with references of 0 A")
+    steps = np.diff(reference, axis=0)
+    if np.any(np.abs(steps) > largest_step * (1 + 1e-3)):
+        raise ValueError("Reference jumps in a no-jump episode")
+    index = np.arange(1, reference.shape[0])
+    holds = ((index % setpoint_steps(mode) > transition)
+             & (index < episode_steps(mode) - transition))
+    if np.any(steps[holds, 0] != 0):
+        raise ValueError("Reference changed after its no-jump transition")
+
+
+def check_signals(col, obs):
     """Logged references/actual values must be the ones the actor observed."""
     def close(a, b, tolerance):
         return np.allclose(a, b, rtol=0, atol=tolerance)
@@ -328,13 +363,6 @@ def check_signals(col, obs, mode):
         raise ValueError("Logged references/actual values do not match the observations")
     if not np.all(np.abs(reference) <= REFERENCE_LIMIT_A * (1 + 1e-6)):
         raise ValueError("Reference outside the reference range")
-    first = np.arange(reference.shape[0]) // setpoint_steps(mode) * setpoint_steps(mode)
-    # Free shaft: above its soft speed limit the firmware moves a q reference that accelerates
-    # the shaft to its mirror image, so inside a segment the q reference stays within its
-    # first value and the mirror image of it.
-    if not (np.array_equal(reference[:, 0], reference[first, 0])
-            and np.all(np.abs(reference[:, 1]) <= np.abs(reference[first, 1]) * (1 + 1e-6))):
-        raise ValueError("Reference changed inside a setpoint segment")
     command = np.column_stack((col["vd_cmd"], col["vq_cmd"]))
     if not np.all(np.hypot(command[:, 0], command[:, 1]) <= U_MAX_V * (1 + 1e-5)):
         raise ValueError("Voltage command outside the limiter radius")

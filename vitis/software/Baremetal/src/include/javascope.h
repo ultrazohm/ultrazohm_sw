@@ -248,7 +248,7 @@ enum gui_button_mapping {
 	send_field_5,
 	Kp_iq_DUT,
 	RL-PM-Enable,
-	send_field_8,
+	RL-No-Jump,
 	send_field_9,
 	send_field_10,
 	send_field_11,

@@ -21,6 +21,13 @@
 /* The evaluation setpoints belong to the 4.2 A reference machine. */
 #define UZ_ACTOR_PMSM_TABLE_RATED_CURRENT_A 4.2f
 
+/* Transition of one reference along the inclined sine (no-jump references). */
+struct uz_actor_pmsm_replay_transition {
+	float start_A;
+	float target_A;
+	uint32_t step;
+};
+
 /* Single-instance module: all data of the sequencer. */
 struct uz_actor_pmsm_replay_t {
 	bool is_ready;
@@ -44,6 +51,8 @@ struct uz_actor_pmsm_replay_t {
 	bool mirror_active;
 	uint32_t mirror_step;
 	float mirror_start_A;
+	bool no_jump;
+	struct uz_actor_pmsm_replay_transition transition[2];
 	float noise_sigma;
 	float reference_limit_A;
 	enum uz_actor_pmsm_replay_exploration exploration;
@@ -77,6 +86,8 @@ static struct uz_actor_pmsm_replay_t sequencer = {
         .mirror_active = false,
         .mirror_step = 0U,
         .mirror_start_A = 0.0f,
+        .no_jump = false,
+        .transition = {{.start_A = 0.0f, .target_A = 0.0f, .step = 0U}, {.start_A = 0.0f, .target_A = 0.0f, .step = 0U}},
         .noise_sigma = 0.0f,
         .reference_limit_A = UZ_ACTOR_PMSM_REFERENCE_LIMIT_A,
         .exploration = UZ_PMSM_REPLAY_EXPLORE_GAUSSIAN,
@@ -98,11 +109,14 @@ static bool uz_actor_pmsm_replay_is_integer_in_range(float value, float minimum,
 static bool uz_actor_pmsm_replay_is_within(float value, float limit);
 static bool uz_actor_pmsm_replay_is_training(void);
 static enum uz_actor_pmsm_replay_mode uz_actor_pmsm_replay_to_mode(float requested);
-static void uz_actor_pmsm_replay_select_reference(uint32_t index);
+static void uz_actor_pmsm_replay_select_reference(uint32_t index, float setpoint_A[2]);
 static enum uz_actor_pmsm_replay_reject uz_actor_pmsm_replay_check_real_plant(const struct uz_actor_pmsm_replay_inputs *inputs,
                                                                                enum uz_actor_pmsm_replay_mode requested);
 static bool uz_actor_pmsm_replay_is_free_shaft(const struct uz_actor_pmsm_replay_inputs *inputs);
 static void uz_actor_pmsm_replay_limit_free_shaft_reference(float speed_rpm, bool new_reference);
+static void uz_actor_pmsm_replay_start_transition(uint32_t axis, float target_A);
+static void uz_actor_pmsm_replay_update_no_jump_reference(float speed_rpm, bool free_shaft, bool new_reference);
+static void uz_actor_pmsm_replay_update_reference(float speed_rpm, bool free_shaft);
 static enum uz_actor_pmsm_replay_reject uz_actor_pmsm_replay_check_start(const struct uz_actor_pmsm_replay_inputs *inputs,
                                                                           enum uz_actor_pmsm_replay_mode requested);
 static void uz_actor_pmsm_replay_begin_episode(const struct uz_actor_pmsm_replay_inputs *inputs,
@@ -183,7 +197,7 @@ static enum uz_actor_pmsm_replay_mode uz_actor_pmsm_replay_to_mode(float request
 }
 
 /* Training: id and iq each uniform in +/- the reference range set by the host. Evaluation: setpoint table. */
-static void uz_actor_pmsm_replay_select_reference(uint32_t index) {
+static void uz_actor_pmsm_replay_select_reference(uint32_t index, float setpoint_A[2]) {
 	/* Automatic id/iq setpoints of the reference implementation (id_setpoints.csv, iq_setpoints.csv),
 	 * scaled so that the largest entry stays inside the reference range. */
 	static const float evaluation_setpoints_A[UZ_ACTOR_PMSM_EVALUATION_SETPOINTS][2] = {
@@ -196,13 +210,13 @@ static void uz_actor_pmsm_replay_select_reference(uint32_t index) {
 	if (uz_actor_pmsm_replay_is_training()) {
 		const float unit_d = uz_actor_pmsm_replay_random_unit();
 		const float unit_q = uz_actor_pmsm_replay_random_unit();
-		sequencer.reference_A[0] = sequencer.reference_limit_A * ((2.0f * unit_d) - 1.0f);
-		sequencer.reference_A[1] = sequencer.reference_limit_A * ((2.0f * unit_q) - 1.0f);
+		setpoint_A[0] = sequencer.reference_limit_A * ((2.0f * unit_d) - 1.0f);
+		setpoint_A[1] = sequencer.reference_limit_A * ((2.0f * unit_q) - 1.0f);
 	} else {
 		const float scale = UZ_ACTOR_PMSM_REFERENCE_LIMIT_A / UZ_ACTOR_PMSM_TABLE_RATED_CURRENT_A;
 		const uint32_t entry = (sequencer.table_offset + index) % UZ_ACTOR_PMSM_EVALUATION_SETPOINTS;
-		sequencer.reference_A[0] = scale * evaluation_setpoints_A[entry][0];
-		sequencer.reference_A[1] = scale * evaluation_setpoints_A[entry][1];
+		setpoint_A[0] = scale * evaluation_setpoints_A[entry][0];
+		setpoint_A[1] = scale * evaluation_setpoints_A[entry][1];
 	}
 }
 
@@ -237,6 +251,66 @@ static void uz_actor_pmsm_replay_limit_free_shaft_reference(float speed_rpm, boo
 		sequencer.mirror_start_A = sequencer.reference_A[1];
 	} else {
 		/* The reference brakes, or the shaft is below the soft speed limit. */
+	}
+}
+
+/* A transition starts at the present reference, also when it replaces one that has not ended yet. */
+static void uz_actor_pmsm_replay_start_transition(uint32_t axis, float target_A) {
+	sequencer.transition[axis].start_A = sequencer.reference_A[axis];
+	sequencer.transition[axis].target_A = target_A;
+	sequencer.transition[axis].step = 0U;
+}
+
+/* No-jump references: every change of a reference takes half the duration of a setpoint along the inclined sine.
+ * The episode starts at 0 A, and its last transition reaches 0 A with the last sample; setpoints that would begin
+ * during that transition are left out. On a free shaft above the soft speed limit the q reference turns towards
+ * the mirror image of a setpoint that accelerates the shaft. */
+static void uz_actor_pmsm_replay_update_no_jump_reference(float speed_rpm, bool free_shaft, bool new_reference) {
+	const float sample_time_s = 1.0f / PMSM_DDPG_CONTROL_FREQUENCY_HZ;
+	const uint32_t transition_steps = sequencer.setpoint_steps / 2U;
+	const uint32_t remaining_steps = sequencer.episode_steps - (sequencer.episode_step + 1U);
+	if (remaining_steps == transition_steps) {
+		uz_actor_pmsm_replay_start_transition(0U, 0.0f);
+		uz_actor_pmsm_replay_start_transition(1U, 0.0f);
+	} else if (new_reference && (remaining_steps > transition_steps)) {
+		float setpoint_A[2] = {0.0f, 0.0f};
+		uz_actor_pmsm_replay_select_reference(sequencer.episode_step / sequencer.setpoint_steps, setpoint_A);
+		uz_actor_pmsm_replay_start_transition(0U, setpoint_A[0]);
+		uz_actor_pmsm_replay_start_transition(1U, setpoint_A[1]);
+	} else {
+		/* The transitions and setpoints go on. */
+	}
+	const bool above = !uz_actor_pmsm_replay_is_within(speed_rpm, UZ_ACTOR_PMSM_FREE_SHAFT_SOFT_SPEED_RPM);
+	if (free_shaft && above && ((sequencer.transition[1].target_A * speed_rpm) > 0.0f)) {
+		uz_actor_pmsm_replay_start_transition(1U, -sequencer.transition[1].target_A);
+	}
+	for (uint32_t axis = 0U; axis < 2U; axis++) {
+		struct uz_actor_pmsm_replay_transition *transition = &sequencer.transition[axis];
+		if (transition->step < transition_steps) {
+			sequencer.reference_A[axis] = uz_inclined_sine_jerk_free_transition(
+			        transition->start_A, transition->target_A, (float)transition->step * sample_time_s,
+			        (float)transition_steps * sample_time_s);
+			transition->step++;
+		} else {
+			sequencer.reference_A[axis] = transition->target_A;
+		}
+	}
+}
+
+/* References of this ISR. */
+static void uz_actor_pmsm_replay_update_reference(float speed_rpm, bool free_shaft) {
+	const bool new_reference = ((sequencer.episode_step % sequencer.setpoint_steps) == 0U);
+	if (sequencer.no_jump) {
+		uz_actor_pmsm_replay_update_no_jump_reference(speed_rpm, free_shaft, new_reference);
+	} else {
+		if (new_reference) {
+			uz_actor_pmsm_replay_select_reference(sequencer.episode_step / sequencer.setpoint_steps, sequencer.reference_A);
+		}
+		if (free_shaft) {
+			uz_actor_pmsm_replay_limit_free_shaft_reference(speed_rpm, new_reference);
+		} else {
+			sequencer.mirror_active = false;
+		}
 	}
 }
 
@@ -312,6 +386,8 @@ static void uz_actor_pmsm_replay_begin_episode(const struct uz_actor_pmsm_replay
 	sequencer.speed_deviation_integral_rpm_per_s = 0.0f;
 	sequencer.melody_phase_rad = 0.0f;
 	sequencer.mirror_active = false;
+	sequencer.reference_A[0] = 0.0f;
+	sequencer.reference_A[1] = 0.0f;
 	sequencer.table_offset = 0U;
 	if (requested == UZ_PMSM_REPLAY_EVALUATION) {
 		/* Consecutive short evaluation episodes walk through the setpoint table. */
@@ -545,16 +621,8 @@ static void uz_actor_pmsm_replay_run_step(const struct uz_actor_pmsm_replay_inpu
 	const float measured_A[2] = {real ? inputs->current_dq_A[0] : sequencer.pmsm.output.i_dq_A.d,
 	                             real ? inputs->current_dq_A[1] : sequencer.pmsm.output.i_dq_A.q};
 	const float speed_rpm = real ? inputs->speed_rpm : (sequencer.episode_speed_rpm + sequencer.speed_deviation_rpm);
-	const bool new_reference = ((sequencer.episode_step % sequencer.setpoint_steps) == 0U);
-	if (new_reference) {
-		uz_actor_pmsm_replay_select_reference(sequencer.episode_step / sequencer.setpoint_steps);
-	}
 	const bool free_shaft = uz_actor_pmsm_replay_is_free_shaft(inputs);
-	if (free_shaft) {
-		uz_actor_pmsm_replay_limit_free_shaft_reference(speed_rpm, new_reference);
-	} else {
-		sequencer.mirror_active = false;
-	}
+	uz_actor_pmsm_replay_update_reference(speed_rpm, free_shaft);
 	enum uz_actor_pmsm_replay_termination termination =
 	        uz_actor_pmsm_replay_detect_termination(inputs, measured_A, phase_sum_trip);
 	const bool tripped = (termination != UZ_PMSM_REPLAY_NOT_TERMINATED);
@@ -654,6 +722,12 @@ void uz_actor_pmsm_replay_set_seed(float seed) {
 void uz_actor_pmsm_replay_set_integral_gain(float gain) {
 	if (sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) {
 		pmsm_ddpg_set_integral_gain(gain);
+	}
+}
+
+void uz_actor_pmsm_replay_set_no_jump(float no_jump) {
+	if ((sequencer.state != UZ_PMSM_REPLAY_STATE_RUN) && uz_actor_pmsm_replay_is_integer_in_range(no_jump, 0.0f, 1.0f)) {
+		sequencer.no_jump = (no_jump > 0.5f);
 	}
 }
 

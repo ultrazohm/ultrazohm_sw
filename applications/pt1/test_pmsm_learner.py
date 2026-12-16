@@ -27,20 +27,42 @@ EXAMPLES = FIRMWARE / "uz/uz_exported_actor/examples"
 ARGS = SimpleNamespace(noise_sigma=0.1, overcurrent_penalty=-30.0)
 
 
+def no_jump_reference(setpoints, mode):
+    """References of a whole episode along the inclined sine, as the sequencer moves them."""
+    steps, segment = episode_steps(mode), setpoint_steps(mode)
+    transition = segment // 2
+    z = np.arange(transition) / transition
+    shape = (z - np.sin(2 * np.pi * z) / (2 * np.pi))[:, None]
+    reference = np.zeros((steps, 2))
+    present = np.zeros(2)
+    starts = [(first, setpoints[first // segment]) for first in range(0, steps, segment)
+              if first < steps - 1 - transition] + [(steps - 1 - transition, np.zeros(2))]
+    for (first, target), (end, _) in zip(starts, [*starts[1:], (steps, None)]):
+        moving = min(transition, end - first)
+        reference[first:first + moving] = present + (target - present) * shape[:moving]
+        reference[first + moving:end] = target
+        present = reference[end - 1]
+    return reference
+
+
 def pmsm_episode(mode=TRAINING, plant=PLANT_SWMODEL, sigma=0.1, seed=0, isr_start=65000,
-                 samples=None, termination=0, state=None, speed=300.0):
+                 samples=None, termination=0, state=None, speed=300.0, no_jump=False):
     """Rows of one episode as the sequencer logs them, with consistent signals.
 
     samples shortens the episode; termination sets the code of the last ISR and puts its
-    current above the trip level; state overrides the state of the last ISR (abort).
+    current above the trip level; state overrides the state of the last ISR (abort);
+    no_jump moves the references along the inclined sine.
     """
     rng = np.random.default_rng(seed)
     steps = episode_steps(mode)
     count = steps if samples is None else samples
     f32 = np.float32
-    segments = -(-count // setpoint_steps(mode))
-    reference = np.repeat(rng.uniform(-2, 2, (segments, 2)), setpoint_steps(mode),
-                          axis=0)[:count].astype(f32)
+    segments = -(-steps // setpoint_steps(mode))
+    setpoints = rng.uniform(-2, 2, (segments, 2))
+    if no_jump:
+        reference = no_jump_reference(setpoints, mode)[:count].astype(f32)
+    else:
+        reference = np.repeat(setpoints, setpoint_steps(mode), axis=0)[:count].astype(f32)
     current = rng.uniform(-1.5, 1.5, (count, 2)).astype(f32)
     phase = np.zeros((count, 3), dtype=f32)
     if plant == PLANT_REAL:
@@ -196,6 +218,33 @@ def test_free_shaft_may_move_the_q_reference_to_its_mirror_image_inside_a_segmen
         validated_episode(with_reference(reference), 0.1, TRAINING, PLANT_REAL)
 
 
+def test_no_jump_episodes_are_accepted_only_with_the_option():
+    for mode in (TRAINING, EVALUATION, SWEEP_TRAINING):
+        data = pmsm_episode(mode, PLANT_REAL, no_jump=True)
+        assert validated_episode(data, 0.1, mode, PLANT_REAL, no_jump=True).complete
+        with pytest.raises(ValueError, match="Reference changed inside"):
+            validated_episode(data, 0.1, mode, PLANT_REAL)
+        # A firmware that ignores RL-No-Jump is noticed.
+        with pytest.raises(ValueError, match="start and end with references of 0 A"):
+            validated_episode(pmsm_episode(mode, PLANT_REAL), 0.1, mode, PLANT_REAL, no_jump=True)
+    tripped = pmsm_episode(plant=PLANT_REAL, samples=40, termination=OVERCURRENT, no_jump=True)
+    assert validated_episode(tripped, 0.1, TRAINING, PLANT_REAL, no_jump=True).tripped
+
+
+@pytest.mark.parametrize("row, message", [
+    (60, "Reference jumps"), (40, "Reference changed after"), (99, "start and end")])
+def test_no_jump_episode_with_a_wrong_reference_is_rejected(row, message):
+    data = pmsm_episode(plant=PLANT_REAL, no_jump=True)
+    reference = column(data, "id_ref")
+    reference[row] += np.float32({60: -np.sign(reference[row]) * 1.5, 40: 1e-3, 99: 0.01}[row])
+    if abs(reference[row]) > 2:
+        reference[row] = 0
+    error = (reference - column(data, "id")) / np.float32(RATED_CURRENT_A)
+    moved = altered(altered(data, "id_ref", reference), "obs_0", error)
+    with pytest.raises(ValueError, match=message):
+        validated_episode(moved, 0.1, TRAINING, PLANT_REAL, no_jump=True)
+
+
 def test_dc_link_overvoltage_is_a_trip_without_penalty():
     data = pmsm_episode(plant=PLANT_REAL, samples=40, termination=DC_OVERVOLTAGE)
     episode = validated_episode(data, 0.1, TRAINING, PLANT_REAL)
@@ -332,6 +381,7 @@ def test_channels_send_fields_and_buttons_exist_in_firmware_javascope():
     labels = re.search(r"SND_FLD_ZEROVALUE=0,(.*?)SND_FLD_ENDMARKER", header, re.DOTALL).group(1)
     fields = [line.strip().rstrip(",") for line in labels.splitlines() if line.strip()]
     assert fields[0] == pmsm_bench.PRIME_MOVER_SPEED and fields[6] == pmsm_bench.PRIME_MOVER_ENABLE
+    assert fields[7] == "RL-No-Jump"
     assert fields[20:] == ["NN-Layer", "NN-Type", "NN-Index", "NN-Value", "NN-Target",
                            "DDPG-Noise", "PMSM-Run", "RL-Seed", "RL-Ref-Limit", "RL-Explore",
                            "RL-Int-Gain", "RL-Song-Time"]

@@ -253,6 +253,20 @@ void uz_actor_pmsm_replay_set_seed(float seed);
 void uz_actor_pmsm_replay_set_integral_gain(float gain);
 
 /**
+ * @brief Selects references without jumps for all run modes (send field RL-No-Jump).
+ *
+ * 0 after boot: the references change in steps. 1: every change of the id and iq reference, also the first one
+ * from 0 A, the one to 0 A at the end of the episode and the one to the mirror image on a free shaft, follows the
+ * inclined sine (uz_inclined_sine_jerk_free) within half the duration of a setpoint: 0.05 s in sweep and song
+ * episodes, 2.5 ms in short episodes. A transition that is replaced before its end goes on from the present
+ * reference. Trips and the speed limit of the free shaft still switch the DUT off at once.
+ * Ignored while an episode runs and for values other than 0 and 1.
+ *
+ * @param no_jump 0 or 1 as received from the host.
+ */
+void uz_actor_pmsm_replay_set_no_jump(float no_jump);
+
+/**
  * @brief Stops using a song of the catalog, because it is about to be replaced.
  *
  * If this song is the selected exploration signal, the selection falls back to Gaussian noise and the host has

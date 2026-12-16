@@ -97,7 +97,7 @@ Flash is an ultrazohm-cli-owned firmware job.
 It captures and validates headers, preserves compatible assignments, and replaces the acquisition session without rewriting saved startup preferences.
 
 ``tools.json`` remembers the selected XSCT launcher.
-The ultrazohm-cli resolves XSCT from an explicit ultrazohm-cli process option, then saved tools.json, then PATH.
+The ultrazohm-cli resolves XSCT from an explicit ultrazohm-cli process option, then saved tools.json, then the ``XSCT`` environment variable, then PATH, then the default Vitis 2022.2 install.
 Saving a launcher does not modify PATH; an attached DataViewer uses the tools on the machine running ultrazohm-cli.
 ``viewer.ini`` holds the window layout, ``viewer_cache`` holds optional analysis caches (unless overridden by ``UZ_DATAVIEWER_CACHE``), and ``logs`` holds default session output.
 Explicit export, script, session and recording destinations remain user-selected.

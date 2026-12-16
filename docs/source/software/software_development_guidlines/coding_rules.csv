@@ -37,3 +37,5 @@ Nr, Rule, Example, Comment
 37, Define loop variable in the initial part of the for loop, , Modern C [#modernC]_ takeaway 0.2.42
 38, Do not hide pointers in a typedef, , Modern C [#modernC]_ takeaway 2.11.2.1
 39, Favor *pure* functions for small tasks if possible, The return value of a *pure* functions only depend on the input arguments without any side effects of dependencies (e.g. ``sinf(x)``), Modern C [#modernC]_ takeaway 2.10.2.7
+40, No inline assembly, Non-compliant: ``asm`` and ``__asm__`` statements, Not portable and hidden from compiler checks and static analysis; use existing BSP macros such as ``dsb()`` from ``xpseudo_asm.h``
+41, No conditional operator ``?:``, Non-compliant: ``y = (x > 0.0f) ? x : 0.0f;``, Use ``if``/``else`` instead since it is easier to read and to debug

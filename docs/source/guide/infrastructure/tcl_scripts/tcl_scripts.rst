@@ -149,6 +149,7 @@ Command-line workspace operations
 ``vitis_headless.tcl`` is the shared XSCT entry point for workspace generation, building, and JTAG programming.
 The Makefile and Windows batch wrappers in ``vitis/`` delegate to it.
 It resolves the workspace relative to its own location, so callers can use an absolute script path from any working directory.
+It rejects any XSCT other than Vitis 2022.2 before it touches the workspace.
 
 With Vitis 2022.2's ``xsct`` on ``PATH``, run from the repository root:
 
@@ -189,8 +190,9 @@ The third incrementally builds, then programs and runs over JTAG (``flash``), de
 ``build``, ``build-clean`` and ``flash`` repeat a build step that another process blocks, see :ref:`vitis_patch_freertos_bsp_tcl`.
 Before programming, ``flash`` checks ``FreeRTOS.elf`` for the ``portMEMORY_BARRIER`` patch like the launch configurations of Vitis.
 Close Vitis before building/flashing.
-The wrappers locate the Tcl script relative to themselves, forward its exit status, and require ``xsct.bat`` on ``PATH``.
-Set the ``XSCT`` environment variable to an alternative launcher path if needed.
+The wrappers locate the Tcl script relative to themselves and forward its exit status.
+They run the launcher named by the ``XSCT`` environment variable, else ``xsct.bat`` on ``PATH``, else ``C:\Xilinx\Vitis\2022.2\bin\xsct.bat``.
+Started from Explorer or PowerShell, they wait for a key press before the window closes.
 In PowerShell, prefix the commands with ``.\``.
 
 ``generate`` creates and builds an empty workspace; only the placeholder file ``create_Vitis_workspace_here.txt`` may already exist.

@@ -2,14 +2,16 @@
 # These operations share Vitis metadata and must not run concurrently, even -j.
 .NOTPARALLEL:
 PROFILE ?= Run_UltraZohm
-XSCT ?= xsct
 # Invoke with make -C vitis <target> (or from the vitis directory).
 ifeq ($(OS),Windows_NT)
 CHECKED_XSCT := run_xsct_checked.bat
 else
 CHECKED_XSCT := bash ./run_xsct_checked.sh
 endif
+# Without XSCT the wrappers search PATH, then the default Vitis 2022.2 install.
+ifdef XSCT
 export XSCT
+endif
 
 .PHONY: help generate generate-open open build build-clean run flash build-run
 help:

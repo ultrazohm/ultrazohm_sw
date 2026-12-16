@@ -10,6 +10,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_XSCT = (
+    Path(r"C:\Xilinx\Vitis\2022.2\bin\xsct.bat")
+    if os.name == "nt"
+    else Path("/tools/Xilinx/Vitis/2022.2/bin/xsct")
+)
 BIN = Path(
     os.environ.get(
         "UZ_CLI_BIN",
@@ -42,6 +47,7 @@ class VitisCommandTest(unittest.TestCase):
             "PATH": str(self.bin),
             "UZ_TEST_INVOCATION": str(self.result),
         }
+        self.env.pop("XSCT", None)
         stub = self.bin / "fake.py"
         stub.write_text(
             "import json, os, sys\nfrom pathlib import Path\n"
@@ -157,13 +163,17 @@ class VitisCommandTest(unittest.TestCase):
             self.repo.resolve(),
         )
 
-    def test_missing_repository_and_tool(self):
+    def test_missing_repository(self):
         result = self.cli("build", "--local")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--repo", result.stderr)
         result = self.cli("build", "--local", "--repo", str(self.base))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not an UltraZohm repository", result.stderr)
+        self.assertFalse(self.result.exists())
+
+    @unittest.skipIf(DEFAULT_XSCT.exists(), "default Vitis install present")
+    def test_missing_tool(self):
         empty = self.base / "empty"
         empty.mkdir()
         result = self.cli(
@@ -174,8 +184,33 @@ class VitisCommandTest(unittest.TestCase):
             env={**self.env, "PATH": str(empty)},
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("not found on PATH", result.stderr)
+        self.assertIn("XSCT not found", result.stderr)
         self.assertFalse(self.result.exists())
+
+    def test_xsct_variable_precedes_path(self):
+        missing = self.base / "missing xsct"
+        result = self.cli(
+            "build",
+            "--local",
+            "--repo",
+            str(self.repo),
+            env={**self.env, "XSCT": str(missing)},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+        self.assertFalse(self.result.exists())
+        empty = self.base / "empty"
+        empty.mkdir()
+        launcher = self.bin / ("xsct.bat" if os.name == "nt" else "xsct")
+        result = self.cli(
+            "build",
+            "--local",
+            "--repo",
+            str(self.repo),
+            env={**self.env, "PATH": str(empty), "XSCT": str(launcher)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.result.exists())
 
     def test_child_failure_and_invalid_profile(self):
         result = self.cli(

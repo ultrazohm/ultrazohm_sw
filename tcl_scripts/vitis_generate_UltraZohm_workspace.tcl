@@ -196,6 +196,8 @@ proc vitis_main {} {
 
   #add math library to linker option
   app config -name Baremetal -add libraries m
+  # Vitis sometimes omits the BSP library path from the generated makefile
+  app config -name Baremetal -add library-search-path [file join $WS_PATH $PLATFORM_NAME export $PLATFORM_NAME sw $PLATFORM_NAME Baremetal_domain bsplib lib]
 
 
   #Application FreeRTOS A53_0
@@ -229,6 +231,7 @@ proc vitis_main {} {
 
   # add math library to linker option
   app config -name FreeRTOS -add libraries m
+  app config -name FreeRTOS -add library-search-path [file join $WS_PATH $PLATFORM_NAME export $PLATFORM_NAME sw $PLATFORM_NAME FreeRTOS_domain bsplib lib]
 
   ##Application FSBL (Standalone) A53_0
   #####################################################

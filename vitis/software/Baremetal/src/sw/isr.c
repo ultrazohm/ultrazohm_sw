@@ -53,6 +53,12 @@ static void uz_r5_gic_reset_active_pl_interrupts(XScuGic *Gic);
 void ISR_Control(void *data)
 {
     uz_SystemTime_ISR_Tic(); // Reads out the global timer, has to be the first function in the isr
+#if (UZ_ISR_STARVATION_CHECK_ENABLE == 1U)
+    if (uz_SystemTime_IsrStarvesMainLoop(Global_Data.av.isr_samplerate_s) && (ultrazohm_state_machine_get_state() != error_state))
+    {
+        ultrazohm_state_machine_set_error(true); // ISR_Control leaves the main loop too little time: outputs off, error state
+    }
+#endif
     ReadAllADC();
     update_speed_and_position_of_encoder_on_D5(&Global_Data);
 

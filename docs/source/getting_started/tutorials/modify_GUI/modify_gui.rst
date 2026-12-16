@@ -122,7 +122,7 @@ Guideline
 
 #. To be able to disable the three-phase wave again, assign in the case ``case (My_Button_5):`` the variable ``is_three_phase_active`` the value *false*.
 #. Set the ``ultrazohm_state_machine_set_userLED()`` to true, if ``My_Button_4`` is pressed and to false, if ``My_Button_5`` is pressed. This will turn the *userLED* on, when the three-phase wave is active.
-#. Comment in the code of ``Bit_7`` and ``Bit_8`` for ``My_Button_4`` and ``My_Button_5`` and change it to the following.
+#. Replace the default feedback for ``JAVASCOPE_STATUS_BUTTON_4`` and ``JAVASCOPE_STATUS_BUTTON_5`` with the following.
 
    * These status bits relay information from the R5 back to the GUI.
    * They are, e.g., used to sync the *Ready LED*, *Running LED* etc.
@@ -130,7 +130,7 @@ Guideline
 
    .. code-block:: c
      :linenos:
-     :emphasize-lines: 2,8,9,13,14,17-29
+     :emphasize-lines: 2,8,9,13,14,17-22
      :caption: ipc_ARM.c code after changes. ``//....`` marks left-out code.
 
       //....
@@ -149,19 +149,12 @@ Guideline
             ultrazohm_state_machine_set_userLED(false);
             break;
          //.... 
-         /* Bit 7 - My_Button_4 */
-         if (is_three_phase_active) {
-            js_status_BareToRTOS |= 1 << 7;
-         } else {
-            js_status_BareToRTOS &= ~(1 << 7);
-         }
-
-         /* Bit 8 - My_Button_5 */
-         if (!is_three_phase_active) {
-            js_status_BareToRTOS |= 1 << 8;
-         } else {
-            js_status_BareToRTOS &= ~(1 << 8);
-	      }
+         js_status_BareToRTOS = uz_javascope_set_status_bit(
+             js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_4,
+             is_three_phase_active);
+         js_status_BareToRTOS = uz_javascope_set_status_bit(
+             js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_5,
+             !is_three_phase_active);
          //....
       }
 
@@ -241,19 +234,12 @@ Guideline
             offset = value;
             break;
          //....
-         /* Bit 7 - My_Button_4 */
-         if (is_three_phase_active) {
-            js_status_BareToRTOS |= 1 << 7;
-         } else {
-            js_status_BareToRTOS &= ~(1 << 7);
-         }
-
-         /* Bit 8 - My_Button_5 */
-         if (!is_three_phase_active) {
-            js_status_BareToRTOS |= 1 << 8;
-         } else {
-            js_status_BareToRTOS &= ~(1 << 8);
-	      }
+         js_status_BareToRTOS = uz_javascope_set_status_bit(
+             js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_4,
+             is_three_phase_active);
+         js_status_BareToRTOS = uz_javascope_set_status_bit(
+             js_status_BareToRTOS, JAVASCOPE_STATUS_BUTTON_5,
+             !is_three_phase_active);
          //....
       }
 

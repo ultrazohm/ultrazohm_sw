@@ -1,4 +1,5 @@
-# Batch entry point for Vitis 2022.2. Pass arguments as argv, not Tcl source text.
+# Batch entry point for Vitis XSCT. Pass arguments as argv, not Tcl source text.
+set required_xsct_version 2022.2
 set script_dir [file dirname [file normalize [info script]]]
 if {[info exists ::env(UZ_WORKSPACE_ROOT)]} {
     set workspace [file normalize [file join $::env(UZ_WORKSPACE_ROOT) vitis/workspace]]
@@ -8,6 +9,11 @@ if {[info exists ::env(UZ_WORKSPACE_ROOT)]} {
 
 # Keep this at global scope: the existing launch wrappers use global variables.
 if {[catch {
+    # Reject other Vitis versions before anything touches the workspace.
+    set xsct_version [lindex [split [version] \n] 0]
+    if {![regexp {^xsct (\d+\.\d+)} $xsct_version -> found] || $found ne $required_xsct_version} {
+        error "Vitis $required_xsct_version is required, found \"$xsct_version\". Set XSCT to the Vitis $required_xsct_version xsct launcher."
+    }
     set requested_action [lindex $argv 0]
     set action $requested_action
     if {$action ni {build build-clean run flash program-built generate generate-open open}} {

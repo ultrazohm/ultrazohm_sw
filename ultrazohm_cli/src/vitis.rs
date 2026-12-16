@@ -94,7 +94,18 @@ pub fn repository(explicit: Option<&Path>) -> Result<PathBuf> {
     )
 }
 
+/// XSCT launcher of the default Vitis 2022.2 install, searched after PATH.
+#[cfg(windows)]
+const DEFAULT_XSCT: &str = r"C:\Xilinx\Vitis\2022.2\bin\xsct.bat";
+#[cfg(not(windows))]
+const DEFAULT_XSCT: &str = "/tools/Xilinx/Vitis/2022.2/bin/xsct";
+
+/// The launcher named by `XSCT`, else the first on PATH, else the default install.
 pub(crate) fn xsct() -> Result<PathBuf> {
+    if let Some(path) = env::var_os("XSCT").filter(|path| !path.is_empty()) {
+        return crate::preferences::validate_xsct(Path::new(&path))
+            .context("XSCT environment variable");
+    }
     #[cfg(windows)]
     let names = ["xsct.exe", "xsct.cmd", "xsct.bat"];
     #[cfg(not(windows))]
@@ -108,8 +119,12 @@ pub(crate) fn xsct() -> Result<PathBuf> {
             }
         }
     }
+    let default = Path::new(DEFAULT_XSCT);
+    if default.is_file() {
+        return crate::preferences::validate_xsct(default);
+    }
     bail!(
-        "Vitis XSCT (xsct) not found on PATH. Load the Vitis 2022.2 environment (settings64.sh on Linux or a Vitis command prompt on Windows), then retry. These commands require XSCT, not only the Vitis GUI."
+        "Vitis XSCT not found: XSCT is not set, xsct is not on PATH, and {DEFAULT_XSCT} does not exist. Set XSCT to the Vitis 2022.2 xsct launcher or load the Vitis environment (settings64.sh on Linux, a Vitis command prompt on Windows). These commands require XSCT, not only the Vitis GUI."
     )
 }
 

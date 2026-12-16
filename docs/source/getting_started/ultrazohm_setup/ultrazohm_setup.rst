@@ -212,7 +212,8 @@ Generate the Vitis workspace
 Headless Vitis workflow (Linux)
 *******************************
 
-Source the Vitis 2022.2 ``settings64.sh`` so that ``xsct``, ``vitis``, and ``hw_server`` are on ``PATH``.
+Source the Vitis 2022.2 ``settings64.sh`` so that ``vitis`` and ``hw_server`` are on ``PATH``.
+``make`` runs the launcher named by ``XSCT``, else ``xsct`` on ``PATH``, else ``/tools/Xilinx/Vitis/2022.2/bin/xsct``.
 Run the following commands from the repository root.
 Close Vitis before modifying its workspace from the command line.
 
@@ -249,7 +250,7 @@ The headless launcher rejects these profiles until debugger session handling is 
 ``generate-open`` preserves the original generate-and-open workflow.
 Generation refuses a nonempty workspace, except for ``create_Vitis_workspace_here.txt``.
 The Ubuntu Makefile is a convenience wrapper around a shared Tcl entry point; Bash wrappers are not required.
-Override ``XSCT`` to select an executable outside ``PATH``.
+Set ``XSCT`` to run a launcher outside ``PATH`` and the default install.
 
 On Ubuntu or Windows, call the same Tcl entry point through XSCT directly.
 From the repository root:

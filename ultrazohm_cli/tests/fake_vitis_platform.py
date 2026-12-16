@@ -21,6 +21,7 @@ SCRIPTS = (
 # regenerate" leave no sources, like a BSP file held open by another process.
 # $::unpatched_builds makes that many platform builds generate the sources
 # first, i.e. compile the kernel without the patch.
+# $::failed_baremetal_bsp makes the platform builds export no Baremetal BSP.
 STUBS = f"""
 set fake_bsp {BSP}
 set fake_src {FREERTOS_SRC}
@@ -30,6 +31,7 @@ set fake_config_h {{{CONFIG_H}}}
 """
 STUBS += """set failed_regenerates 0
 set unpatched_builds 0
+set failed_baremetal_bsp 0
 proc fake_write {path content} {
     file mkdir [file dirname $path]
     set stream [open $path w]
@@ -69,6 +71,9 @@ proc platform {args} {
     fake_write [file join $export bspinclude include FreeRTOSConfig.h] $header
     fake_write [file join $export bsplib lib libfreertos.a] $library
     fake_write [file join $export system.mss] ""
+    if {!$::failed_baremetal_bsp} {
+        fake_write [file join [file dirname $export] Baremetal_domain bsplib lib libxil.a] ""
+    }
 }
 """
 

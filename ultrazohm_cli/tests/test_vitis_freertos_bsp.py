@@ -245,18 +245,25 @@ class FreertosBspTest(unittest.TestCase):
         self.assertNotIn("CALL exec", result.stdout)
         self.assertIn("FreeRTOS was not built (2 attempts)", result.stderr)
 
+    def build_baremetal_without_its_bsp(self):
+        result = self.fails(
+            "set failed_baremetal_bsp 1\n"
+            "uz_vitis_generate_platform $workspace 1 0\n"
+            "set compiler_error 1\nuz_vitis_build_apps $workspace Baremetal 2 0"
+        )
+        self.assertNotIn("CALL exec", result.stdout)
+        self.assertIn("Baremetal was not built (2 attempts)", result.stderr)
+
     def test_failed_bsp_build_is_not_reported_as_a_compiler_error(self):
         # A failed BSP build leaves the export of its domain without libraries,
         # make then fails on the missing BSP headers.
         domain = self.workspace / Path(fake.EXPORT).with_name("Baremetal_domain")
         domain.mkdir(parents=True)
         (domain / "system.mss").touch()
-        result = self.fails(
-            "uz_vitis_generate_platform $workspace 1 0\n"
-            "set compiler_error 1\nuz_vitis_build_apps $workspace Baremetal 2 0"
-        )
-        self.assertNotIn("CALL exec", result.stdout)
-        self.assertIn("Baremetal was not built (2 attempts)", result.stderr)
+        self.build_baremetal_without_its_bsp()
+
+    def test_missing_bsp_export_is_not_reported_as_a_compiler_error(self):
+        self.build_baremetal_without_its_bsp()
 
     def test_elf_of_make_is_replaced_by_a_build_with_a_new_platform(self):
         # The application compiles, so "app build" failed on the platform.

@@ -240,11 +240,11 @@ proc uz_vitis_app_elf {ws_path name} {
   return [file join $ws_path $name $config $name.elf]
 }
 
-# 1 if the last platform build exported the BSP libraries of every domain. A
+# 1 if the last platform build exported the BSP libraries of both domains. A
 # failed BSP build leaves the export of its domain without them.
 proc uz_vitis_platform_is_exported {ws_path} {
-  foreach mss [glob -nocomplain -- [file join $ws_path * export * sw * * system.mss]] {
-    set libs [glob -nocomplain -- [file join [file dirname $mss] bsplib lib *.a]]
+  foreach domain {FreeRTOS_domain Baremetal_domain} {
+    set libs [glob -nocomplain -- [file join $ws_path * export * sw * $domain bsplib lib *.a]]
     if {[llength $libs] == 0} {
       return 0
     }

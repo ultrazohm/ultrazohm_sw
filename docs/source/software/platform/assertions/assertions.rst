@@ -62,7 +62,9 @@ The assertion callback tells the UltraZohm to execute the function ``uz_assertCa
     Xil_AssertSetCallback((Xil_AssertCallback) uz_assertCallback);
 
 The function ``uz_assertCallback`` prints the file and line to the terminal in which the assertion failed.
-Furthermore,  the callback turns the system and the ISR off.
+Furthermore, the callback calls ``ultrazohm_state_machine_set_error(true)`` (see :ref:`r5_statemachine`), which disables the FPGA outputs and turns on the error LED.
+The ISR is not stopped: after an assertion in the main loop, ``ISR_Control`` keeps running without the control algorithm; after an assertion in the ISR, the processor stays in the ISR.
+If an assertion fires before the GPIOs are initialized in ``main.c``, the drivers that ``ultrazohm_state_machine_set_error`` uses assert as well and that second assertion is printed, too.
 Use the Vitis Serial Terminal to display the messages.
 After that, the system is kept in an infinite error loop.
 To reset the error, you have to reboot.

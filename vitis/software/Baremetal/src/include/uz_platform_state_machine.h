@@ -17,6 +17,9 @@ typedef enum
 
 /**
  * @brief Returns the current state of the ultrazohm
+ *
+ * Returns ``error_state`` from the moment ``ultrazohm_state_machine_set_error(true)`` was called,
+ * also before the main loop has completed the transition.
  * 
  * @return platform_state_t 
  */
@@ -66,9 +69,16 @@ void ultrazohm_state_machine_set_stop(bool stop);
 void ultrazohm_state_machine_set_userLED(bool onoff);
 
 /**
- * @brief Sets the input signal error of the state machine
+ * @brief Requests the error state. Can be called from any context, including ISR_Control.
+ *
+ * ``true`` switches PWM and power electronics off and the error LED on in the same call. From then on
+ * ``ultrazohm_state_machine_get_state`` returns ``error_state`` and ``ultrazohm_state_machine_is_control_state``
+ * returns false, so ISR_Control skips the control algorithm.
+ * The state machine itself does not run in the caller's context: the next ``ultrazohm_state_machine_step`` in the
+ * main loop completes the transition, replaces a transition that is still pending, and prints one line on the UART.
+ * The error state is left with stop. Passing ``false`` has no effect.
  * 
- * @param error 
+ * @param error Set to ``true`` to request the error state.
  */
 void ultrazohm_state_machine_set_error(bool error);
 
@@ -90,6 +100,7 @@ bool ultrazohm_state_machine_get_enable_control(void);
 
 /**
  * @brief Special function to check if the state machine is in the state "control" - should only be used in the ISR!
+ * Returns false as soon as ``ultrazohm_state_machine_set_error(true)`` was called.
  * 
  * @return true 
  * @return false 

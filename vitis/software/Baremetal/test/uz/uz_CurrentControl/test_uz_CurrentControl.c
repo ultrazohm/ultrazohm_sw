@@ -225,13 +225,34 @@ void test_uz_CurrentControl_adjust_Kp_NULL(void) {
 }
 
 void test_uz_CurrentControl_init_kp_d_q_limit_assert(void) {
-    //test if the kp adjustment is written properly 
     config.Kp_adjustment_flag = true;
     config.Kp_d_limit = 0.0f;
     TEST_ASSERT_FAIL_ASSERT(uz_CurrentControl_init(config));
     config.Kp_d_limit = 20.0f;
     config.Kp_q_limit = 0.0f;
     TEST_ASSERT_FAIL_ASSERT(uz_CurrentControl_init(config));
+}
+
+void test_uz_CurrentControl_set_Kp_adjustment_flag_limit_assert(void) {
+    config.Kp_d_limit = 0.0f;
+    config.Kp_q_limit = 0.0f;
+    uz_CurrentControl_t* instance = uz_CurrentControl_init(config);
+    TEST_ASSERT_FAIL_ASSERT(uz_CurrentControl_set_Kp_adjustment_flag(instance, true));
+}
+
+void test_uz_CurrentControl_adjust_Kp_keeps_Kp_for_small_error(void) {
+    config.Kp_adjustment_flag = true;
+    uz_CurrentControl_t* instance = uz_CurrentControl_init(config);
+    flux_approx_real.d = 0.00040f;
+    flux_approx_real.q = 0.0019f;
+    flux_approx_reference.d = 0.00045f;
+    flux_approx_reference.q = 0.002f;
+    i_actual_Ampere.d = i_reference_Ampere.d - 0.0005f;
+    i_actual_Ampere.q = i_reference_Ampere.q - 0.0005f;
+    uz_CurrentControl_set_flux_approx(instance, flux_approx_real, flux_approx_reference);
+    uz_CurrentControl_adjust_Kp(instance, i_reference_Ampere, i_actual_Ampere, factor);
+    TEST_ASSERT_EQUAL_FLOAT(config.config_id.Kp, uz_CurrentControl_get_Kp_id(instance));
+    TEST_ASSERT_EQUAL_FLOAT(config.config_iq.Kp, uz_CurrentControl_get_Kp_iq(instance));
 }
 
 void test_uz_CurrentControl_adjust_Kp(void){

@@ -43,6 +43,8 @@ typedef struct uz_CurrentControl_t {
 
 static uz_3ph_dq_t uz_CurrentControl_sample_pi_controllers(uz_CurrentControl_t* self, uz_3ph_dq_t i_reference_Ampere, uz_3ph_dq_t i_actual_Ampere);
 static uz_3ph_dq_t uz_CurrentControl_decoupling(uz_CurrentControl_t* self, uz_3ph_dq_t actual_Ampere, float omega_el_rad_per_sec);
+// Below this current error, the flux difference divided by the error amplifies noise instead of giving an inductance.
+static const float min_current_error_for_Kp_adjustment_Ampere = 0.001f;
 static uint32_t instances_counter_CurrentControl = 0;
 
 static uz_CurrentControl_t instances_CurrentControl[UZ_CURRENTCONTROL_MAX_INSTANCES] = {0};
@@ -133,7 +135,7 @@ void uz_CurrentControl_adjust_Kp(uz_CurrentControl_t* self, uz_3ph_dq_t i_refere
 	uz_3ph_dq_t current_error = {0};
 	if(self->config.Kp_adjustment_flag) {
 		current_error.d = i_reference_Ampere.d - i_actual_Ampere.d;
-		if (fabsf(current_error.d) >= 0.001f) {//Only update Kp if error is significant enough
+		if (fabsf(current_error.d) >= min_current_error_for_Kp_adjustment_Ampere) {
 			self->kp_adjustment_parameter.d = ((self->flux_approx_reference.d - self->flux_approx_real.d) / current_error.d) / (BO_factor * self->config.config_id.samplingTime_sec * 2.0f);
 			if (self->kp_adjustment_parameter.d > self->config.Kp_d_limit) {
 				self->kp_adjustment_parameter.d = self->config.Kp_d_limit;
@@ -142,7 +144,7 @@ void uz_CurrentControl_adjust_Kp(uz_CurrentControl_t* self, uz_3ph_dq_t i_refere
 		}
 
 		current_error.q = i_reference_Ampere.q - i_actual_Ampere.q ;
-		if (fabsf(current_error.q) >= 0.001f) {//Only update Kp if error is significant enough
+		if (fabsf(current_error.q) >= min_current_error_for_Kp_adjustment_Ampere) {
 			self->kp_adjustment_parameter.q = ((self->flux_approx_reference.q - self->flux_approx_real.q)/current_error.q) / (BO_factor * self->config.config_iq.samplingTime_sec * 2.0f);
 			if (self->kp_adjustment_parameter.q > self->config.Kp_q_limit) {
 				self->kp_adjustment_parameter.q = self->config.Kp_q_limit;
@@ -304,6 +306,10 @@ void uz_CurrentControl_set_Kp_adjustment_flag(uz_CurrentControl_t *self, bool fl
 {
 	uz_assert_not_NULL(self);
 	uz_assert(self->is_ready);
+	if(flag) {
+		uz_assert(self->config.Kp_d_limit > 0.0f);
+		uz_assert(self->config.Kp_q_limit > 0.0f);
+	}
 	self->config.Kp_adjustment_flag = flag;
 }
 #endif

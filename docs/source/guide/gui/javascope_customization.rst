@@ -30,22 +30,33 @@ Common settings used by both GUI generations
    Use the delimiter ``;`` to separate the values for the channels.
 #. ``preSelectedChannelVisibility`` sets the initial visibility for each of the 20 channels in the scope.
    Using ``0`` disables the visibility of the specific channel, while ``1`` turns it on.
-   The visibility can still be changed during runtime by clicking the appropriate channel in the scope legend.
+   During runtime, change the visibility with the ``CHx`` buttons in the :ref:`Setup Scope tab <javascope_setup_scope>`.
+   In the legacy GUI, click the channel in the scope legend instead.
 #. ``ParameterID`` selects whether the extension panel is visible. Setting the variable to ``1`` enables the panel.
 
 Current GUI optional settings
 """""""""""""""""""""""""""""
 
-#. ``autoDetectSamplingRate`` automatically detects the effective sampling rate from the incoming packet rate during the first 5 seconds after establishing the connection.
+#. ``autoDetectSamplingRate`` sets whether the GUI measures the sampling rate from the incoming packet rate.
+   If the value is ``1``, the GUI waits 5 s after the connection is established and then counts packets for 5 s.
+   If the measured rate is within 5 % of the rate given by ``smallestTimeStepUSEC``, the GUI uses that rate.
    If the value is ``0``, the GUI uses ``smallestTimeStepUSEC`` instead.
+
+   .. warning::
+      The detection rounds the sampling rate to whole kHz, so the time axis of scope and log is only right if the ISR rate is a whole number of kHz.
+      For example, 2.5 kHz becomes 2 kHz or 3 kHz, and below 500 Hz the rate becomes 0 Hz and the time axis is unusable.
+      For other ISR rates, set ``autoDetectSamplingRate = 0``, set ``smallestTimeStepUSEC`` to the ISR period, and do not press ``detect sampling rate``.
+
 #. ``triggerChannel`` selects the trigger source at startup.
    ``0`` selects automatic triggering, ``1`` selects ``CH1``, ``2`` selects ``CH2``, and so on.
 #. ``triggerEdge`` selects the trigger edge.
    The current GUI accepts ``rising`` or ``falling`` and also the numeric values ``1`` and ``2``.
-#. ``triggerValue`` sets the trigger threshold in plot units.
+#. ``triggerValue`` sets the trigger threshold in the unit of the received channel value, before offset and scaling.
+   For example, with scaling ``100`` and offset ``0``, the level 0.5 in the plot needs ``triggerValue = 50``.
 #. ``pretrigger`` sets the fraction of the buffer that is shown before the trigger event.
 #. ``sendZeroAckCommand`` enables the idle ``0x00`` acknowledge commands sent by the GUI.
-   Keep this value at ``1`` unless the FreeRTOS side of the UltraZohm project was adapted accordingly.
+   Keep the delivered value ``0``: since v2.0.14, the A53 streams without waiting for these commands.
+   Firmware up to v2.0.13 waits for one command after each packet and needs ``1``.
 #. ``ScopeDevTab`` shows or hides the optional ``ScopeDev`` tab with extended functions for development and testing.
 
 Add variables to the scope drop-down menus
@@ -73,7 +84,7 @@ Add variables to SlowData table
 
 To add a variable to the ``SlowData`` table, follow these two steps:
 
-1. Open ``javascope.h`` (Vitis: ``Baremetal\src\include\``) and add the name that should appear in the ``SlowData`` table to the enum ``JS_SlowData`` inside ``javascope.h``. Pay attention to the naming convention starting with ``JSSD_INT_`` or ``JSSD_FLOAT_``.
+1. Open ``javascope.h`` (Vitis: ``Baremetal\src\include\``) and add the name that should appear in the ``SlowData`` table to the enum ``JS_SlowData`` inside ``javascope.h``. Start the name with ``JSSD_FLOAT_``: the firmware sends every ``SlowData`` value as ``float``, and the GUI shows names without this prefix as integers.
 2. Open ``javascope.c`` (Vitis: ``Baremetal\src\sw\``) and assign a variable to be viewed in the ``SlowData`` table to the new enum entry from step 1.
 
 The GUI parses the enum ``JS_SlowData`` at startup and your new variable appears in the ``SlowData`` table.

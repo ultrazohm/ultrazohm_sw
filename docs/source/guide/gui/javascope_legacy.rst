@@ -82,7 +82,7 @@ The Setup Scope page is used to adjust the scope settings during operation.
 
 #. Up to 20 channels, out of a predefined variable selection, can be chosen and displayed.
 
-   If other variables than the predefined ones are necessary, just change them in the ``ipc_ARM.c`` file of the R5 processor (see :ref:`javascope_customizing`).
+   If other variables than the predefined ones are necessary, add them in ``javascope.h`` and ``javascope.c`` of the R5 processor (see :ref:`javascope_customizing`).
    Do not forget to press the ``sendSelectData (all)`` button after selecting signals from the drop-down menus if you want to change them!
 
 #. Each channel can have a specific scale factor and an offset.

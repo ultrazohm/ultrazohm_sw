@@ -1,8 +1,8 @@
 [FILE_INFO]
 Identification=CANape-Configuration-File
 FileName=uz_xcp.cna
-FileNameAbsolute=C:\Users\ga92wum\git\uz\uz_sw_xcp_lite_test\CANape\UZ_XCP\uz_xcp.cna
-WorkingDirectory=C:\Users\ga92wum\git\uz\uz_sw_xcp_lite_test\CANape\UZ_XCP
+FileNameAbsolute=C:\Example\uz_xcp.cna
+WorkingDirectory=C:\Example
 ProjectId=07ea-0007-0011-000c-002d-0024-0000
 FileVersion=2400
 PrgVersion=Version 24.0.41.3815 HF1

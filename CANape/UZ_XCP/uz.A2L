@@ -1079,7 +1079,7 @@ DUAL: on falling and rising edge*/
         0x00
       /end PGM
       /begin XCP_ON_UDP_IP
-        0x0103
+        0x0104
         0x15B4
         ADDRESS "192.168.1.233"
       /end XCP_ON_UDP_IP

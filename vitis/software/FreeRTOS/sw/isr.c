@@ -63,7 +63,6 @@ void APU_IPI_ISR(void *data)
 	struct RPU_to_APU_user_data_t volatile * const rpu_to_apu_user_data = (struct RPU_to_APU_user_data_t*)MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU;
 	struct APU_to_RPU_user_data_t volatile * const apu_to_rpu_user_data = (struct APU_to_RPU_user_data_t*)MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU;
 	int status;
-	BaseType_t xHigherPriorityTaskWoken = pdFALSE;
 
 
 	// R5 writes this shared region; invalidate A53 cache lines before reading it.
@@ -72,22 +71,14 @@ void APU_IPI_ISR(void *data)
 	// Queue samples only while a JavaScope TCP client is active.
 	if(js_connection_established!=0)
 	{
-		size_t queue_status = xQueueSendToBackFromISR(js_queue, javascope_data, &xHigherPriorityTaskWoken);
+		// No task blocks on js_queue (the stream task polls its depth), so no task can be woken here.
+		size_t queue_status = xQueueSendToBackFromISR(js_queue, javascope_data, NULL);
 
 		if (queue_status == errQUEUE_FULL)
 		{
 			js_queue_overflow_dropped_samples++;
 			js_queue_purge_requested = 1;
 			// The TCP worker observes this flag and purges the queued backlog.
-		}
-		else
-		{
-			// Yield to the JavaScope stream task only when the queue just crossed the send
-			// threshold. Avoids a context switch on every ISR invocation while
-			// still waking the sender without busy-poll delay.
-			if (uxQueueMessagesWaitingFromISR(js_queue) == JS_SAMPLES_PER_PACKET) {
-				portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-			}
 		}
 	}
 
@@ -96,7 +87,8 @@ void APU_IPI_ISR(void *data)
 
 	// Consume at most one pending control command per ISR to preserve ordering.
 	// If no command is pending, send an explicit no-op (id=0) to avoid re-sending old commands.
-	BaseType_t control_command_available = xQueueReceiveFromISR(js_control_queue, &ControlData, &xHigherPriorityTaskWoken);
+	// The stream task never blocks on sending to js_control_queue, so no task can be woken here.
+	BaseType_t control_command_available = xQueueReceiveFromISR(js_control_queue, &ControlData, NULL);
 	if (control_command_available != pdTRUE) {
 		ControlData.id = 0U;
 		ControlData.value = 0.0f;
@@ -132,11 +124,6 @@ void APU_IPI_ISR(void *data)
 	if(i_lifecheck_apu_ipi_isr > 25000){
 		i_lifecheck_apu_ipi_isr =0;
 	}
-
-	// Not required in the current design: the JavaScope stream task polls queue depth and
-	// uses non-blocking queue receive, so it is usually not blocked waiting to be
-	// woken by this ISR.
-	// portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
 }
 
 

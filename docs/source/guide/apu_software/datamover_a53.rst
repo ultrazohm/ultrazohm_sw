@@ -58,7 +58,7 @@ Streaming path
 
 - ``APU_IPI_ISR`` is triggered by the IPI issued from ``ISR_Control`` on the R5, so its sample handling runs synchronously with the R5 control ISR.
 - ``APU_IPI_ISR`` invalidates the cache lines for ``MEM_SHARED_START_OCM_BANK_3_JAVASCOPE``, reads the current ``javascope_data_t`` sample, and appends it to ``js_queue`` only while a JavaScope client is connected.
-- The ISR updates the local ``javascope_data_status`` mirror and only calls ``portYIELD_FROM_ISR`` when the queue depth reaches one full batch, i.e. ``JS_SAMPLES_PER_PACKET`` samples.
+- The ISR updates the local ``javascope_data_status`` mirror.
 - ``javascope_stream_thread`` only starts building an Ethernet payload once at least one full batch is queued.
   While fewer samples are queued, it blocks for one FreeRTOS tick, which is 10 ms at the default tick rate of 100 Hz.
   This lets lower-priority tasks such as the lwIP thread run, also while the R5 sends no samples. Received control commands wait up to one tick.

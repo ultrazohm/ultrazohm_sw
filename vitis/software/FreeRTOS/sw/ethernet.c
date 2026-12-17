@@ -177,7 +177,8 @@ void javascope_stream_thread(void *p)
 
 			if (tx_pending_len == 0U) {
 				if (uxQueueMessagesWaiting(js_queue) < NETWORK_SEND_FIELD_SIZE) {
-					taskYIELD();
+					// Block instead of taskYIELD(): yielding never lets the lower-priority lwIP thread run.
+					vTaskDelay(1U);
 					continue;
 				}
 

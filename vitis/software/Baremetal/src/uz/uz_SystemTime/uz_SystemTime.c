@@ -4,7 +4,7 @@
 #include "../uz_global_configuration.h"
 
 #define ISR_STARVATION_TRIP_CYCLES 10U // consecutive ISR cycles that leave the main loop too little time until the check reports it
-#define ISR_STARVATION_PRINT_INTERVAL_S 5U // a lasting overload trips the check many times per second: print at most one line per interval
+#define ISR_STARVATION_PRINT_INTERVAL_US 5000000U // a lasting overload trips the check many times per second: print at most one line per interval
 
 static void uz_SystemTime_update();
 
@@ -24,7 +24,7 @@ typedef struct {
 	float starvation_isr_execution_time_us;	// execution time of the ISR cycle that made the check report
 	float starvation_max_isr_execution_time_us;	// longest execution time that was allowed in that cycle
 	volatile _Bool starvation_print_pending;	// set in the ISR, printed and cleared in the main loop
-	uint64_t starvation_next_print_ticks;	// timer value from which the main loop may print the next line
+	uint64_t starvation_last_print_us;	// uptime at the last printed line
 } uz_SystemTime;
 
 // private variables
@@ -102,10 +102,11 @@ bool uz_SystemTime_IsrStarvesMainLoop(float isr_period_s) {
 void uz_SystemTime_PrintIsrStarvation(void) {
 	if (timingR5.starvation_print_pending) {
 		// a request inside the interval stays pending: the line at the end of the interval shows the latest trip
-		const uint64_t now_ticks = uz_AxiTimer64Bit_ReadValue64Bit();
-		if (now_ticks >= timingR5.starvation_next_print_ticks) {
+		// the cached uptime avoids timer reads over AXI; the subtraction limits a torn 64-bit read to one extra line
+		const uint64_t now_us = uz_SystemTime_GetUptimeInUs();
+		if ((now_us - timingR5.starvation_last_print_us) >= ISR_STARVATION_PRINT_INTERVAL_US) {
 			timingR5.starvation_print_pending = false;
-			timingR5.starvation_next_print_ticks = now_ticks + ((uint64_t) ISR_STARVATION_PRINT_INTERVAL_S * UZ_AXI_TIMER_CLOCK_FREQ);
+			timingR5.starvation_last_print_us = now_us;
 			// uz_printf has no float support: print the times with one decimal as integers
 			const int execution_time_tenth_us = (int) lroundf(timingR5.starvation_isr_execution_time_us * 10.0f);
 			const int max_execution_time_tenth_us = (int) lroundf(timingR5.starvation_max_isr_execution_time_us * 10.0f);

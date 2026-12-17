@@ -11,7 +11,7 @@ The output voltage is bipolar with a range of +-5V (differential).
 Each DAC8831 is connected to an individual data channel and all 8 DAC8831 share the chip select (CS) as well as the clock (CLK) of the SPI interface.
 The DAC8831 features an LDAC pin that determines when new set-points are applied to the output.
 This pin is not used in the design (pulled up).
-Therefore, all ADC channels change their set-point according to the data they receive with each rising edge on the CS signal (all channels simultaneously).
+Therefore, all DAC channels change their set-point according to the data they receive with each rising edge on the CS signal (all channels simultaneously).
 
 .. _dac_colored:
 
@@ -84,7 +84,7 @@ References
 ==========
 
 * :download:`Schematic <SCH_UZ_A_DAC_THS_Rev01.pdf>`
-* `uz_dac8831 Repository with Altium project <https://bitbucket.org/ultrazohm/uz_a_dac8831/>`_
+* `uz_dac8831 Repository with Altium project <https://github.com/ultrazohm/uz_a_dac8831/>`_
 * Data sheet of DAC8831: https://www.ti.com/lit/ds/slas449d/slas449d.pdf?ts=1653291212982
 
 Designed by 

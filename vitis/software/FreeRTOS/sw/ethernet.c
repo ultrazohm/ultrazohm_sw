@@ -167,8 +167,7 @@ void javascope_stream_thread(void *p)
 			taskEXIT_CRITICAL();
 
 			xQueueReset(js_queue);
-			tx_pending_len = 0U;
-			tx_pending_offset = 0U;
+			// Keep tx_pending_*: the client reads fixed-size frames, so a partly sent frame must be finished.
 			uz_printf("APU: JavaScope queue overflow -> purged %lu queued + %d overflow-dropped samples\r\n",
 					(unsigned long)queued_samples_to_purge,
 					dropped_samples_from_overflow);

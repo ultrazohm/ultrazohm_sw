@@ -1,10 +1,12 @@
 #ignore everything inside workspace folder except the txt file
 /vitis/workspace/*
 !/vitis/workspace/create_Vitis_workspace_here.txt
+/vitis/logs/
 
 ip_cores/*/simulation/slprj/*
 ip_cores/vv_index.xml
 
+javascope/build/
 
 
 vitis/software/Baremetal/src/slprj/
@@ -24,3 +26,25 @@ vitis/software/Baremetal/src/Codegen/uz_codegen0_ert_rtw/html/
 control_algorithms/uz_FOC.slxc
 
 *.sw[a-p]
+vitis/Packages/*
+*.slxc
+*cpAnnotation.mat
+
+# Ignore generated artifacts.
+/artifacts/
+*.ini
+/ultrazohm_cli_channel_mappings/
+
+# Python/test tooling caches
+.pytest_cache/
+*.egg-info/
+ultrazohm_dataviewer/build/native/
+
+# Shared launcher environment
+/.venv/
+/__pycache__/
+
+/ultrazohm_dataviewer/dist-wheels/
+
+# Shared build output locks
+/.uz-build-locks/

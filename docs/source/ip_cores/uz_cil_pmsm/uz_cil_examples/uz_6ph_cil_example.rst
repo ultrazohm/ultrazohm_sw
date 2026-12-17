@@ -21,7 +21,7 @@ The trigger and refresh signals of the Transformation are connected with the RS-
    To simplify the usage of the CIL and to reduce possible errors, a Tcl script was created, that places all necessary IP cores automatically and connects them.
    To use this, open the Vivado block design in a clean project and run the following commands separately in the Tcl console.
    "cd [ get_property DIRECTORY [current_project] ]" 
-   "source ../../docs/source/mpsoc/ip_cores/uz_cil_pmsm/uz_cil_examples/sixphase_cil.tcl"
+   "source ../../docs/source/ip_cores/uz_cil_pmsm/uz_cil_examples/sixphase_cil.tcl"
 
 
 .. figure:: vivado_6ph.jpg
@@ -102,7 +102,7 @@ The init functions are called during the init process of all IP cores.
     .Tristate_HB1 = false,
     .Tristate_HB2 = false,
     .Tristate_HB3 = false,
-    .min_pulse_width = 0.01f,
+    .min_pulse_width_in_microseconds   = 1.0f,
     .PWM_freq_Hz = UZ_PWM_FREQUENCY,
     .PWM_mode = normalized_input_via_AXI,
     .PWM_en = true,
@@ -112,8 +112,8 @@ The init functions are called during the init process of all IP cores.
     .ip_clk_frequency_Hz=100000000.0f,
     .Tristate_HB1 = false,
     .Tristate_HB2 = false,
-    .Tristate_HB3 = false,
-    .min_pulse_width = 0.01f,
+    .Tristate_HB3 = false,  
+    .min_pulse_width_in_microseconds   = 1.0f,
     .PWM_freq_Hz = UZ_PWM_FREQUENCY,
     .PWM_mode = normalized_input_via_AXI,
     .PWM_en = true,

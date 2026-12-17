@@ -258,12 +258,26 @@ Math
 
 
 
-Links
-^^^^^
+Links and Downloads
+^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: rst
 
     `UltraZohm <ultrazohm.com>`_ 
+
+One can create links to internal (e.g., PDF) files that Sphinx automatically copies into the generated output (using the integrated `":download:" rule <https://www.sphinx-doc.org/en/master/usage/referencing.html#role-download>`_):
+
+.. code-block:: rst
+
+    See the :download:`schematic <my_subdirectory/my_schematic.pdf>`
+
+A custom extension (cf. the ``_extensions`` directory in Sphinx' root) enables links to specific PDF pages (which is not supported by :download:):
+
+.. code-block:: rst
+
+    See :uz_pdfpg:`page 42 of the schematic <schematic.pdf#page=42>`
+
+Note that ``:download:`` and ``:uz_pdfpg:`` can be used simultaneously on one file.
 
 Mermaid
 ^^^^^^^

@@ -191,7 +191,7 @@ Functions
 - Default safety interaction between the System Controller (S3C) and the five D-Slot Controllers
 
   - The carrier board’s standard safety concept relies on a fixed set of hand-shake lines that flow between the Digital Slots, the System Controller (S3C), and the D-Slot CPLDs.
-  - The schematic of this interface can be found in the carrier-board design documentation (see page 60 of the :download:`carrier board schematic <altium_output/SCH_UZ_CarrierBoard_Rev05Batch00_05.pdf>`)
+  - The schematic of this interface can be found in the carrier-board design documentation (see page 60 of the :uz_pdfpg:`carrier board schematic <altium_output/SCH_UZ_CarrierBoard_Rev05Batch00_05.pdf#page=60>`)
   - See :ref:`signal_groups_s3cdslot` below for an extended explanation of the signals
 
 .. _signal_groups_s3cdslot:

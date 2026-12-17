@@ -241,6 +241,15 @@ class XcpUdp:
             raise RuntimeError("DAQ timestamps are not 32-bit (mode 0x%02X)" % mode)
         return ticks * 10.0 ** (unit - 9 if unit <= 9 else unit - 22)
 
+    def daq_event_period_s(self, event):
+        """Cycle time of a DAQ event in seconds, from GET_DAQ_EVENT_INFO (same
+        unit coding as the timestamp); None for a sporadic event."""
+        resp = self._cmd_checked("GET_DAQ_EVENT_INFO", bytes([0xD7, 0x00]) + struct.pack("<H", event))
+        cycle, unit = resp[4], resp[5]
+        if cycle == 0:
+            return None
+        return cycle * 10.0 ** (unit - 9 if unit <= 9 else unit - 22)
+
     def daq_setup_single(self, address, size, ext=0, event=0):
         """Dynamic DAQ: 1 list / 1 ODT / 1 entry on `event`, timestamped.
         Returns the FIRST_PID of the DAQ list (DTO identification byte)."""
@@ -542,8 +551,10 @@ def run_stress(xcp, args, max_dto):
     print("[i] stress: %d B/cycle in %d ODTs (MAX_DTO %d) @ base 0x%08X, event %d (%s), %gs" %
           (per_cycle, len(odts), max_dto, args.stress_base, args.daq_event,
            R5_EVENT_NAMES.get(args.daq_event, "?"), args.daq_seconds))
-    print("[i]         (at 10 kHz control rate = %.0f Mbit/s DAQ payload)" %
-          (per_cycle * 10e3 * 8 / 1e6))
+    period_s = xcp.daq_event_period_s(args.daq_event)
+    if period_s is not None:
+        rate_hz = 1.0 / (period_s * args.prescaler)
+        print("[i]         (at %.0f Hz = %.0f Mbit/s DAQ payload)" % (rate_hz, per_cycle * rate_hz * 8 / 1e6))
     # What the R5 DAQ budget counts (uz_xcp_check_daq_start): per DTO the
     # 4-byte TL header, the 4-byte ODT header, the timestamp in the first ODT
     # and the entries, aligned to 4.

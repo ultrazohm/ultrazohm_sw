@@ -28,6 +28,8 @@ struct uz_CurrentControl_config {
 	uz_PMSM_t config_PMSM; /**< Configuration struct for PMSM parameters */
 	bool Kp_adjustment_flag; /**<Flag to turn the adjustment of Kp via nonlinear flux-maps (gain scheduling) on or off */
 	float max_modulation_index; /**< Max possible modulation index for the chosen modulation method. I.e. 1/sqrt(3) for Space-Vector-Modulation*/
+	float Kp_d_limit; /**< Upper limit in V/A for the Kp of the d-axis set by the gain scheduling, e.g. 2x the Kp calculated with the linear Ld. Must be > 0 if Kp_adjustment_flag is true */
+	float Kp_q_limit; /**< Upper limit in V/A for the Kp of the q-axis set by the gain scheduling, e.g. 2x the Kp calculated with the linear Lq. Must be > 0 if Kp_adjustment_flag is true */
 };
 
 /**

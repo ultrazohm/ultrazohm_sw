@@ -215,9 +215,6 @@ u32 Apu_GicInit(XScuGic *GIC_instance_ptr, u32 IntId, Xil_ExceptionHandler Handl
 {
 	u32 Status = XST_SUCCESS;
 
-	// Connect the interrupt controller interrupt handler to the hardware interrupt handling logic in the processor
-	Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,(Xil_ExceptionHandler)XScuGic_InterruptHandler,GIC_instance_ptr);
-
 	// Make the connection between the IntId of the interrupt source and the
 	// associated handler that is to run when the interrupt is recognized.
 	XScuGic_SetPriorityTriggerType(GIC_instance_ptr, IntId, UZ_GIC_INTERRUPT_PRIORITY_FREERTOS_SAFE, UZ_GIC_TRIGGER_LEVEL_SENSITIVE);

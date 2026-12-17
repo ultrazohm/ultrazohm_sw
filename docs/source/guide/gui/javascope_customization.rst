@@ -43,8 +43,7 @@ Current GUI optional settings
    If the value is ``0``, the GUI uses ``smallestTimeStepUSEC`` instead.
 
    .. warning::
-      The detection rounds the sampling rate to whole kHz, so the time axis of scope and log is only right if the ISR rate is a whole number of kHz.
-      For example, 2.5 kHz becomes 2 kHz or 3 kHz, and below 500 Hz the rate becomes 0 Hz and the time axis is unusable.
+      The detection rounds the sampling rate to whole kHz, so the time axis of scope and log is only right if the ISR rate is a whole number of kHz and below 500 Hz the rate becomes 0 Hz and the time axis is unusable.
       For other ISR rates, set ``autoDetectSamplingRate = 0``, set ``smallestTimeStepUSEC`` to the ISR period, and do not press ``detect sampling rate``.
 
 #. ``triggerChannel`` selects the trigger source at startup.

@@ -168,7 +168,8 @@ class HeaderMappingTest(unittest.TestCase):
         text = text.replace("\tsend_field_1,", "\t speed_reference, /* new label */")
         text = text.replace("\tMyButton1,", "\tCalibrate motor, // caption")
         text = text.replace("\treceive_field_1,", "\tElapsed time,")
-        text = text.replace("\tRPM,", "\tseconds,")
+        text = text.replace("\tRPM,", "\tseconds,")  # first send-field unit
+        text = text.replace("\ts,", "\tseconds,")  # first receive-field unit
         header.write_text(text)
         geometry = self.repo / HEADERS[4]
         geometry.write_text(

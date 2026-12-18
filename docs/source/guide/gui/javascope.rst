@@ -40,8 +40,10 @@ The ``javascope`` folder contains:
 
    JavaScope folder structure
 
-GUI source and build changes are maintained in the JavaScope source repository.
-To run the binary in ``uz_sw``, install :ref:`JDK 21 or higher <install_java>`.
+The GUI source is in ``javascope/src``.
+On Linux, ``javascope/build.sh`` builds it into ``javascope/UZ_GUI.jar``.
+On Windows, ``javascope/build.ps1`` builds it into ``javascope/dist/UZ_GUI.jar``.
+To build or run the GUI, install :ref:`JDK 21 or higher <install_java>`.
 
 
 Basics
@@ -251,7 +253,11 @@ The ``Control`` tab is the main interface for state-machine control, user inputs
       The GUI just provides an interface.
 
 
-Vitis-side user C-code integration is unchanged: ``send_field_x`` values, ``receive_field_x`` mappings, error-code handling, button labels, and the eight ``my buttons`` are configured in ``javascope.h`` and ``javascope.c``.
+Vitis-side user C-code integration is unchanged:
+
+- ``ipc_ARM.c`` handles the ``send_field_x`` values, the eight ``my buttons`` and ``Error Reset``.
+- ``javascope.h`` sets the field and button labels, the units and the ``receive_field_x`` mapping.
+- ``javascope.c`` assigns the variables behind the ``SlowData`` entries, including ``JSSD_FLOAT_Error_Code``.
 
 
 More Send and Receive tab

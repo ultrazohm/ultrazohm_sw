@@ -63,8 +63,8 @@ steps:
    depends_on: [ Vivado_build_tcl ]
    commands:
    - hostname -I
-   - cppcheck vitis/software/Baremetal/src/ vitis/software/Baremetal/src 
-   - cppcheck vitis/software/Baremetal/src/ --addon=misra --inline-suppr vitis/software/Baremetal/src
+   - cppcheck -i vitis/software/Baremetal/src/third_party vitis/software/Baremetal/src/
+   - cppcheck -i vitis/software/Baremetal/src/third_party --addon=misra --inline-suppr vitis/software/Baremetal/src/
    when:
      branch:
      - main

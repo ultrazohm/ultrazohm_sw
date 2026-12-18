@@ -49,8 +49,10 @@
     - -:test/support
   :source:
     - src/**
+    - ../shared # code both processors share (uz_ocmRing.c, uz_xcp_frame.c)
   :include:
     - src/**
+    - ../shared
   :support:
     - test/support
   :libraries: []

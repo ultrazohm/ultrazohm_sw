@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""
+isr_jitter.py - record the timing of the UltraZohm control ISR in every
+control cycle over XCP (Option Z) and show where its jitter comes from.
+
+One DAQ list on DAQ_R5 carries, for every control cycle:
+  - the DAQ time stamp: the start of ISR_Control (uz_SystemTime timer, 10 ns),
+  - timingR5.isr_period_us, .isr_execution_time_us (of the previous cycle)
+    and .interrupt_counter.
+Optional load that resembles a CANape measurement:
+  --load-r5 N        N more bytes per cycle on DAQ_R5, read from Global_Data
+  --load-1ms N       N bytes on daq_1ms, read from Global_Data
+                     daq_1ms (92 bytes, 9 ODT entries); or a number of bytes
+
+The evaluation shows the spread of execution time, period and start delay,
+the average over the phase of a 1 ms period (the time slices fire once per
+ms) and the pattern of the execution-time spikes.
+
+Requirements: Python 3.7+, no packages. Symbols come from the workspace
+Baremetal.elf (--elf): flash exactly that build.
+
+Usage:
+    python isr_jitter.py --ip 192.168.1.233 --seconds 20
+    python isr_jitter.py --ip 192.168.1.233 --seconds 20 --load-r5 160 --load-1ms 92
+    python isr_jitter.py --ip 192.168.1.233 --out run.bin
+    python isr_jitter.py --analyze run.bin
+"""
+
+import argparse
+import array
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xcp_poll as xp  # noqa: E402
+
+TIMING_LEN = 16                # timingR5: isr_period_us f32, isr_execution_time_us f32, interrupt_counter u64
+REC = struct.Struct("<IIff")  # ts, counter low word, period, exec
+MAGIC = b"ISRJITTER2\n"
+MAX_ENTRY = 240
+
+
+def nm_symbols(elf, nm):
+    """name -> (address, size) of all sized symbols (nm -S)."""
+    tool = nm if os.path.isfile(nm) else "nm"
+    out = subprocess.check_output([tool, "-S", elf], text=True, stderr=subprocess.DEVNULL)
+    syms = {}
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) == 4:
+            try:
+                syms[p[3]] = (int(p[0], 16), int(p[1], 16))
+            except ValueError:
+                pass
+    return syms
+
+
+def split_entries(addr, size):
+    out = []
+    while size > 0:
+        n = min(MAX_ENTRY, size)
+        out.append((addr, n))
+        addr += n
+        size -= n
+    return out
+
+
+def group_odts(entries, max_dto):
+    """Fill ODTs in order up to MAX_DTO - 4 (header), ODT 0 also holds the
+    4-byte time stamp. Entries keep their order, so the first ones sit at
+    fixed offsets of ODT 0."""
+    odts, cur, room = [], [], max_dto - 8
+    for e in entries:
+        if cur and e[1] > room:
+            odts.append(cur)
+            cur, room = [], max_dto - 4
+        cur.append(e)
+        room -= e[1]
+    odts.append(cur)
+    return odts
+
+
+def daq_setup(x, lists):
+    """lists: [(event, odts)] -> first PID of every list. Dynamic DAQ,
+    time stamps on, prescaler 1, all lists started together."""
+    x._cmd_checked("FREE_DAQ", bytes([0xD6]))
+    x._cmd_checked("ALLOC_DAQ", bytes([0xD5, 0]) + struct.pack("<H", len(lists)))
+    for d, (_ev, odts) in enumerate(lists):
+        x._cmd_checked("ALLOC_ODT", bytes([0xD4, 0]) + struct.pack("<H", d) + bytes([len(odts)]))
+    for d, (_ev, odts) in enumerate(lists):
+        for o, entries in enumerate(odts):
+            x._cmd_checked("ALLOC_ODT_ENTRY", bytes([0xD3, 0]) + struct.pack("<H", d) + bytes([o, len(entries)]))
+    for d, (_ev, odts) in enumerate(lists):
+        for o, entries in enumerate(odts):
+            x._cmd_checked("SET_DAQ_PTR", bytes([0xE2, 0]) + struct.pack("<H", d) + bytes([o, 0]))
+            for addr, size in entries:
+                x._cmd_checked("WRITE_DAQ", bytes([0xE1, 0xFF, size, 0]) + struct.pack("<I", addr))
+    pids = []
+    for d, (ev, _odts) in enumerate(lists):
+        x._cmd_checked("SET_DAQ_LIST_MODE", bytes([0xE0, 0x10]) + struct.pack("<HH", d, ev) + bytes([1, 0]))
+        resp = x._cmd_checked("START_STOP_DAQ_LIST", bytes([0xDE, 0x02]) + struct.pack("<H", d))
+        pids.append(resp[1] if len(resp) > 1 else 0)
+    x._cmd_checked("START_STOP_SYNCH", bytes([0xDD, 0x01]))
+    return pids
+
+
+def record(args):
+    syms = nm_symbols(args.elf, args.nm)
+    if "timingR5" not in syms:
+        raise SystemExit("[x] timingR5 not found in %s" % args.elf)
+    entries = [(syms["timingR5"][0], TIMING_LEN)]
+    if args.load_r5 > 0:
+        base, size = syms[args.load_symbol]
+        if args.load_r5 > size:
+            print("[!] %s has %d bytes, the load reads past it" % (args.load_symbol, size))
+        entries += split_entries(base, args.load_r5)
+    lists = [(0, None, entries)]
+    load_1ms = []
+    if args.load_1ms not in ("", "none", "0"):
+        load_1ms = split_entries(syms[args.load_symbol][0], int(args.load_1ms))
+    if load_1ms:
+        lists.append((1, None, load_1ms))
+
+    x = xp.XcpUdp(args.ip, args.port)
+    x.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
+    ts_a, cnt_a = array.array("I"), array.array("I")
+    per_a, exe_a = array.array("f"), array.array("f")
+    n_1ms = 0
+    try:
+        info = x.connect()
+        x.daq_stop()
+        x.drain()
+        tick_s = x.daq_timestamp_tick_s()
+        ql_addr = syms.get("uz_xcp_transport_dto_lost_count", (None,))[0]
+        ql0 = struct.unpack("<I", x.short_upload(ql_addr, 4))[0] if ql_addr else 0
+        daq_lists = [(ev, group_odts(ent, info["max_dto"])) for ev, _n, ent in lists]
+        per_cycle = sum(s for _a, s in entries)
+        print("[i] DAQ_R5: %d bytes per cycle in %d ODT(s)%s" %
+              (per_cycle, len(daq_lists[0][1]),
+               (", daq_1ms: %d bytes" % sum(s for _a, s in load_1ms)) if load_1ms else ""))
+        # DTO header [odt u8][fill u8][daq u16]: the ODT number counts from 0
+        # in every list (RELATIVE_WORD_ALIGNED), so the DAQ number tells the
+        # lists apart. List 0 = DAQ_R5, list 1 = daq_1ms.
+        daq_setup(x, daq_lists)
+        need = 8 + TIMING_LEN
+        print("[+] recording %g s ..." % args.seconds)
+        x.sock.settimeout(0.5)
+        buf = bytearray(65536)
+        t_end = time.monotonic() + args.seconds
+        while time.monotonic() < t_end:
+            try:
+                n = x.sock.recv_into(buf)
+            except socket.timeout:
+                continue
+            o = 0
+            while o + 4 <= n:
+                dlc = buf[o] | buf[o + 1] << 8
+                if dlc == 0 or o + 4 + dlc > n:
+                    break
+                p = o + 4
+                if buf[p] == 0 and buf[p + 2] == 0 and buf[p + 3] == 0 and dlc >= need:
+                    ts, per, exe, cnt = struct.unpack_from("<IffI", buf, p + 4)
+                    ts_a.append(ts)
+                    per_a.append(per)
+                    exe_a.append(exe)
+                    cnt_a.append(cnt)
+                elif buf[p] == 0 and buf[p + 2] == 1 and buf[p + 3] == 0:
+                    n_1ms += 1
+                o += 4 + dlc
+        x.daq_stop()
+        x.drain()
+        ql1 = struct.unpack("<I", x.short_upload(ql_addr, 4))[0] if ql_addr else 0
+    finally:
+        x.disconnect()
+        x.close()
+    meta = {"ip": args.ip, "seconds": args.seconds, "tick_s": tick_s, "bytes_r5": per_cycle,
+            "bytes_1ms": sum(s for _a, s in load_1ms), "samples_1ms": n_1ms,
+            "queue_lost": (ql1 - ql0) & 0xFFFFFFFF, "elf": os.path.abspath(args.elf),
+            "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+    data = [(ts_a[i], cnt_a[i], per_a[i], exe_a[i]) for i in range(len(ts_a))]
+    if args.out:
+        with open(args.out, "wb") as f:
+            f.write(MAGIC)
+            f.write((json.dumps(meta) + "\n").encode())
+            for r in data:
+                f.write(REC.pack(*r))
+        print("[i] written %s (%d samples)" % (args.out, len(data)))
+    return meta, data
+
+
+def load(path):
+    with open(path, "rb") as f:
+        if f.readline() != MAGIC:
+            raise SystemExit("[x] %s is not an isr_jitter.py recording" % path)
+        meta = json.loads(f.readline())
+        raw = f.read()
+    return meta, [REC.unpack_from(raw, o) for o in range(0, len(raw) - REC.size + 1, REC.size)]
+
+
+# --- evaluation ---------------------------------------------------------------
+
+def pct(sorted_v, p):
+    if not sorted_v:
+        return float("nan")
+    return sorted_v[min(len(sorted_v) - 1, int(round(p / 100.0 * (len(sorted_v) - 1))))]
+
+
+def stats_line(name, v, unit="us"):
+    s = sorted(v)
+    if not s:
+        return "    %-16s (no data)" % name
+    mean = sum(s) / len(s)
+    return ("    %-16s mean %7.2f  p50 %7.2f  p99 %7.2f  p99.9 %7.2f  max %7.2f  min %7.2f %s"
+            % (name, mean, pct(s, 50), pct(s, 99), pct(s, 99.9), s[-1], s[0], unit))
+
+
+def median(v):
+    s = sorted(v)
+    return pct(s, 50)
+
+
+def fold_profile(phase, values, fold):
+    sums = [0.0] * fold
+    cnts = [0] * fold
+    for ph, v in zip(phase, values):
+        sums[ph] += v
+        cnts[ph] += 1
+    return [sums[i] / cnts[i] if cnts[i] else float("nan") for i in range(fold)]
+
+
+def print_profile(name, prof, ref, thr):
+    marks = ["%2d:%+.2f" % (i, v - ref) for i, v in enumerate(prof) if abs(v - ref) >= thr]
+    print("    %-16s ref %6.2f us; phases off by >= %.2f us: %s"
+          % (name, ref, thr, " ".join(marks) if marks else "none"))
+
+
+def analyze(meta, data, spike_us=0.5, fold=None):
+    n = len(data)
+    print("\n=== %d samples, %s, DAQ_R5 %d B/cycle, daq_1ms %d B (%d samples), queue_lost %d"
+          % (n, meta.get("time", ""), meta["bytes_r5"], meta["bytes_1ms"],
+             meta["samples_1ms"], meta["queue_lost"]))
+    if n < 100:
+        print("[x] too few samples")
+        return
+    tick_us = meta["tick_s"] * 1e6
+    cnt = [r[1] for r in data]
+    per = [r[2] for r in data]
+    exe = [r[3] for r in data]
+    gaps = sum(((cnt[i] - cnt[i - 1]) & 0xFFFFFFFF) - 1 for i in range(1, n))
+    print("    cycles %d, samples missing %d" % (((cnt[-1] - cnt[0]) & 0xFFFFFFFF) + 1, gaps))
+
+    # Start delay against the ideal grid: unwrapped time stamps fitted to
+    # a + b * cycle; the residual is the ISR start relative to its grid point.
+    t, acc, prev = [], 0, data[0][0]
+    for r in data:
+        acc += (r[0] - prev) & 0xFFFFFFFF
+        prev = r[0]
+        t.append(acc)
+    k = [((c - cnt[0]) & 0xFFFFFFFF) for c in cnt]
+    mk, mt = sum(k) / n, sum(t) / n
+    b = sum((ki - mk) * (ti - mt) for ki, ti in zip(k, t)) / sum((ki - mk) ** 2 for ki in k)
+    a = mt - b * mk
+    res = [(ti - (a + b * ki)) * tick_us for ki, ti in zip(k, t)]
+    rmin = min(res)
+    lat = [v - rmin for v in res]
+    period_us = b * tick_us
+    if fold is None:
+        fold = int(round(1000.0 / period_us)) if 0.5 <= period_us <= 1000.0 else 1
+    fold = min(max(fold, 1), 2000)
+    print("    period from the time stamps %.4f us (%.3f Hz); 1 ms = %d cycles" %
+          (period_us, 1e6 / period_us, fold))
+    print(stats_line("exec time", exe))
+    print(stats_line("period", per))
+    print(stats_line("start delay", lat))
+
+    # exec of sample i belongs to cycle cnt[i] - 1; the start delay to cnt[i]
+    ph_prev = [(c - 1) % fold for c in cnt]
+    ph_now = [c % fold for c in cnt]
+    print("\n  Average over the phase within 1 ms (cycle number mod %d):" % fold)
+    print_profile("exec time", fold_profile(ph_prev, exe, fold), median(exe), 0.1)
+    print_profile("start delay", fold_profile(ph_now, lat, fold), median(lat), 0.1)
+
+    thr = median(exe) + spike_us
+    spikes = [cnt[i] - 1 for i in range(n) if exe[i] > thr]
+    print("\n  Execution-time spikes > p50 + %.2f us (%.2f us): %d (%.3f %% of the cycles)"
+          % (spike_us, thr, len(spikes), 100.0 * len(spikes) / n))
+    if len(spikes) > 1:
+        iv = {}
+        for i in range(1, len(spikes)):
+            d = (spikes[i] - spikes[i - 1]) & 0xFFFFFFFF
+            iv[d] = iv.get(d, 0) + 1
+        top = sorted(iv.items(), key=lambda kv: -kv[1])[:8]
+        print("    distance to the previous spike [cycles: count]: " +
+              ", ".join("%d: %d" % kv for kv in top))
+        ph = {}
+        for s in spikes:
+            ph[s % fold] = ph.get(s % fold, 0) + 1
+        top = sorted(ph.items(), key=lambda kv: -kv[1])[:6]
+        print("    phase within 1 ms [phase: count]: " + ", ".join("%d: %d" % kv for kv in top))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ip", help="board IP address")
+    ap.add_argument("--port", type=int, default=5556)
+    ap.add_argument("--seconds", type=float, default=10.0, help="recording time (default 10)")
+    ap.add_argument("--elf", default=xp.DEFAULT_ELF, help="R5 ELF (default: workspace Baremetal.elf)")
+    ap.add_argument("--nm", default=xp.DEFAULT_NM)
+    ap.add_argument("--load-r5", type=int, default=0, help="extra bytes per cycle on DAQ_R5 (from --load-symbol)")
+    ap.add_argument("--load-1ms", default="none", help="bytes on daq_1ms (from --load-symbol)")
+    ap.add_argument("--load-symbol", default="Global_Data", help="source of the byte loads (default Global_Data)")
+    ap.add_argument("--spike-us", type=float, default=0.5, help="spike threshold above the median (default 0.5)")
+    ap.add_argument("--fold", type=int, default=None, help="cycles per 1 ms profile (default from the period)")
+    ap.add_argument("--out", default="", help="save the recording (binary, for --analyze)")
+    ap.add_argument("--analyze", default="", help="evaluate a saved recording instead of recording")
+    args = ap.parse_args()
+    if args.analyze:
+        meta, data = load(args.analyze)
+    else:
+        if not args.ip:
+            ap.error("--ip is required for a recording")
+        meta, data = record(args)
+    analyze(meta, data, args.spike_us, args.fold)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -22,6 +22,7 @@
 #include "APU_RPU_shared.h"
 
 #include "../main.h"
+#include "xcp_gateway/uz_xcp_gateway.h"
 
 extern QueueHandle_t js_queue;
 extern QueueHandle_t js_control_queue;
@@ -74,13 +75,57 @@ static BaseType_t js_is_active_client(const int clientfd)
 
 
 //==============================================================================================================================================================
+// Both applications take their logging path from vitis/software/shared/uz_logging_path.h.
+// They can still disagree when only one of them was rebuilt or flashed; the symptom is
+// plain silence on the PC side, so say it on the console.
+static const char *logging_path_name(uint32_t path)
+{
+    return (path == UZ_LOGGING_PATH_JAVASCOPE) ? "JavaScope" : ((path == UZ_LOGGING_PATH_XCP) ? "XCP" : "unknown");
+}
+
+static void warn_on_rpu_logging_path_mismatch(void)
+{
+    uint32_t word = read_rpu_logging_path();
+    if ((word & 0xFFFFFF00U) != UZ_LOGGING_PATH_WORD_MAGIC) {
+        uz_printf("APU: Warning: the RPU did not publish its logging path (old RPU build?)\r\n");
+    } else if ((word & 0xFFU) != (uint32_t)UZ_LOGGING_PATH) {
+        uz_printf("APU: Warning: logging path mismatch - APU built for %s, RPU built for %s.\r\n",
+                logging_path_name((uint32_t)UZ_LOGGING_PATH), logging_path_name(word & 0xFFU));
+        uz_printf("APU:          Rebuild and flash BOTH applications (shared/uz_logging_path.h).\r\n");
+    }
+}
+
+//==============================================================================================================================================================
 void print_javascope_app_header(ip_addr_t *ip)
 {
+    warn_on_rpu_logging_path_mismatch();
     uz_printf("\r\n");
     uz_printf("APU: Connect JavaScope GUI to %d.%d.%d.%d:%d\r\n",
             ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip), TCPPORT);
     uz_printf("\r\n");
 }
+
+//==============================================================================================================================================================
+// Start the XCP gateway (sw/xcp_gateway/uz_xcp_gateway.c) and print its endpoint
+// on the serial console, so the board IP is discoverable without a router/DHCP
+// lookup. Mirrors the JavaScope banner above; XCP runs on UDP.
+// Only in an XCP build, so a JavaScope build does not link the gateway.
+#if LOGGING_PATH_XCP_R5_GATEWAY
+void start_xcp_gateway(ip_addr_t *ip)
+{
+    warn_on_rpu_logging_path_mismatch();
+    uz_printf("\r\n");
+    uz_printf("APU: XCPlite slave (UDP) at %d.%d.%d.%d:%d\r\n",
+            ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip), (int)UZ_XCP_GATEWAY_UDP_PORT);
+    uz_printf("APU:   test with  python tools/xcp_test/xcp_poll.py --ip %d.%d.%d.%d\r\n",
+            ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip));
+    uz_printf("\r\n");
+    const uz_xcp_gateway_status_t status = uz_xcp_gateway_init(2048U, (uint32_t)THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
+    if (status != UZ_XCP_GATEWAY_OK) {
+        uz_printf("APU: Error: XCP R5 gateway init failed (%d)\r\n", (int)status);
+    }
+}
+#endif /* LOGGING_PATH_XCP_R5_GATEWAY */
 
 //==============================================================================================================================================================
 /*---------------------------------------------------------------------------*

@@ -15,6 +15,19 @@ spec.loader.exec_module(updater)
 
 
 class UpdateTest(unittest.TestCase):
+    def test_cpld_channel_and_environment_are_independent(self):
+        commands = dict(updater.commands('uv', 'stable', 'requirements.txt', 'prerelease'))
+        self.assertIn('allow', commands['CPLD'])
+        self.assertIn('disallow', commands['DataViewer'])
+        self.assertNotIn('--with-requirements', commands['CPLD'])
+        self.assertIn(updater.CPLD_REQUIREMENT, commands['CPLD'])
+        custom = dict(updater.commands('uv', 'stable', 'requirements.txt', 'prerelease', 'ultrazohm-cpld-user>=2,<3'))
+        self.assertIn('ultrazohm-cpld-user>=2,<3', custom['CPLD'])
+
+    def test_cpld_requirement_matches_extension_constant(self):
+        source = (Path(updater.__file__).resolve().parent / 'cpld-tools.js').read_text()
+        self.assertIn(f"const CPLD_REQUIREMENT = '{updater.CPLD_REQUIREMENT}';", source)
+
     def test_failure_stops_before_other_environments(self):
         with patch.object(sys, 'argv', ['update', '--uv', 'uv', '--channel', 'stable', '--requirements', 'requirements.txt']), patch.object(updater.subprocess, 'run', side_effect=subprocess.CalledProcessError(7, 'uv')) as run:
             self.assertEqual(updater.main(), 7)
@@ -49,20 +62,25 @@ class UpdateTest(unittest.TestCase):
                 args = [*args[:3], '--no-index', *args[3:]]
                 return subprocess.check_output(args, env=env, text=True, timeout=120).strip()
 
-            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer', 'matplotlib']:
-                wheel(name, '1.0.0', '1.0.0' if name == 'ultrazohm-dataviewer' else None)
+            # CPLD versions follow the extension's major-version bound (<1).
+            old_version = {'ultrazohm-cpld-user': '0.6.0.dev1'}
+            new_version = {'ultrazohm-cpld-user': '0.7.0'}
+            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer', 'matplotlib', 'ultrazohm-cpld-user']:
+                wheel(name, old_version.get(name, '1.0.0'), '1.0.0' if name == 'ultrazohm-dataviewer' else None)
             normal = [uv, 'tool', 'run', '--isolated', '--python', '3.12', '--prerelease', 'allow']
-            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer']:
-                self.assertEqual(run([*normal, name]), '1.0.0')
+            launch = lambda name: [*normal, *(['--from', updater.CPLD_REQUIREMENT] if name == 'ultrazohm-cpld-user' else []), name]
+            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer', 'ultrazohm-cpld-user']:
+                self.assertEqual(run(launch(name)), old_version.get(name, '1.0.0'))
             old_shell = updater.commands(uv, 'prerelease', str(requirements))[-1][1]
             old_shell.remove('--refresh')
             self.assertIn('matplotlib==1.0.0', run(old_shell))
-            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer', 'matplotlib']:
-                wheel(name, '2.0.0', '2.0.0' if name == 'ultrazohm-dataviewer' else None)
-            for _, command in updater.commands(uv, 'prerelease', str(requirements)):
-                self.assertIn('2.0.0', run(command))
-            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer']:
-                self.assertEqual(run([*normal, name]), '2.0.0')
+            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer', 'matplotlib', 'ultrazohm-cpld-user']:
+                wheel(name, new_version.get(name, '2.0.0'), '2.0.0' if name == 'ultrazohm-dataviewer' else None)
+            wheel('ultrazohm-cpld-user', '1.0.0')  # Incompatible major version: never selected.
+            for label, command in updater.commands(uv, 'prerelease', str(requirements), 'prerelease'):
+                self.assertIn('0.7.0' if label == 'CPLD' else '2.0.0', run(command))
+            for name in ['ultrazohm-cli', 'ultrazohm-dataviewer', 'ultrazohm-cpld-user']:
+                self.assertEqual(run(launch(name)), new_version.get(name, '2.0.0'))
             shell = updater.commands(uv, 'prerelease', str(requirements))[-1][1]
             shell.remove('--refresh')
             self.assertIn('matplotlib==2.0.0', run(shell))

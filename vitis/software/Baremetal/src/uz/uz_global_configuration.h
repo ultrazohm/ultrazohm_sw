@@ -106,6 +106,7 @@
 #define UZ_HLS_TESTIP_MAX_INSTANCES                     0U
 #define UZ_ENDAT_INTERFACE_MAX_INSTANCES				0U
 #define UZ_SSI_INTERFACE_MAX_INSTANCES					0U
+#define UZ_ADCMAX11331_MAX_INSTANCES                    0U
 #endif
 
 // Configuration defines for the number of used instances for testing with ceedling
@@ -179,4 +180,5 @@
     #define UZ_ENDAT_INTERFACE_MAX_INSTANCES		    	30U
     #define UZ_SSI_INTERFACE_MAX_INSTANCES		    		30U
     #define UZ_HLS_TESTIP_MAX_INSTANCES                     20U
+    #define UZ_ADCMAX11331_MAX_INSTANCES                    50U
 #endif

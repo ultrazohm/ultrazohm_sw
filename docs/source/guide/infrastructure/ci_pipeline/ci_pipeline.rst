@@ -9,7 +9,7 @@ The UltraZohm project uses two different build pipelines to test the builds of t
 * The Github pipeline (actions) tests and deploys the docs
   
   * Tests the build of the Sphinx docs
-  * Deploys the docs of the main branch to docs.ultrazohm.com
+  * Deploys the docs of the main branch to ultrazohm.org
 
 * The Drone test pipeline builds UltraZohm Vivado and Vitis projects
 

@@ -78,6 +78,9 @@ The main loop calls ``uz_SystemTime_PrintIsrStarvation()``, which prints one lin
 
     RPU: ISR_Control left the main loop too little time in 10 consecutive cycles: execution time 105.1 us, allowed 97.5 us
 
+A lasting overload trips the check again after every short enough cycle.
+The function prints at most one line every 5 s, with the times of the latest trip.
+
 The execution time and the period of ``ISR_Control`` are also slow data of the :ref:`JavaScope` (``ISR_ExecTime_us``, ``ISR_Period_us``).
 
 .. doxygenfunction:: uz_SystemTime_IsrStarvesMainLoop

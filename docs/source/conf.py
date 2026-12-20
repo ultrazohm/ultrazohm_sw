@@ -9,6 +9,8 @@ import sys
 
 # ultrazohm_dataviewer library API (ultrazohm_dataviewer.api does not import the GUI stack)
 sys.path.insert(0, str(pathlib.Path(__file__).parents[2] / "ultrazohm_dataviewer" / "src"))
+# Other extensions (not appending as per https://www.sphinx-doc.org/en/master/usage/extensions/index.html#where-to-put-your-own-extensions, but following TS's lead)
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / '_extensions'))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -35,6 +37,7 @@ extensions = [
     "matplotlib.sphinxext.plot_directive",
     "sphinx_design",
     "sphinx_sitemap",
+    "uz_pdfpage",
 ]
 
 autodoc_default_options = {

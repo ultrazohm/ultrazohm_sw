@@ -1,7 +1,7 @@
 # UltraZohm
 *A powerful real-time computation platform for research, development, and rapid-control prototyping of power electronics and drive systems.*
 
-![UltraZohmIMage](https://docs.ultrazohm.com/_images/front_lowres.png)
+![UltraZohmIMage](docs/source/guide/front_lowres.png)
 
 The UltraZohm is a powerful real-time computation platform for research, development, and rapid-control prototyping of power electronics and drive systems.
 Development is driven by researchers for researches to accelerate research by establishing a common control platform.
@@ -13,14 +13,14 @@ Having a common platform enables the active research community to focus on publi
 - **Modularity**: Extend the platform with your own hardware (adapter cards), IP-Cores and software components.
 - **Usability**: Novice friendly with tutorials and existing codebase. Expert friendly with access *to the last bit*.
 - **Community**: Connect to other researchers working on the same platform and solve infrastructure problems only once!
-- **Documentation**: Comprehensive and ever-growing documentation for the Ultrazohm on [docs.ultrazohm.com](docs.ultrazohm.com).
+- **Documentation**: Comprehensive and ever-growing documentation for the Ultrazohm on [ultrazohm.org](https://ultrazohm.org/).
 - **Funded**: Project development is funded by the [BMBF with the research grant KI-Power](https://elektronikforschung.de/projekte/ki-power).
 
 ## Getting-started
 
 - How to get an UltraZohm? Please shoot us a Mail at info@ultrazohm.com
 - More information on [ultrazohm.com](ultrazohm.com)
-- Check the [docs](https://docs.ultrazohm.com/) 
+- Check the [docs](https://ultrazohm.org/) 
 
 ## ultrazohm-cli and DataViewer
 
@@ -184,7 +184,7 @@ The primary use of the UltraZohm is the research of modern control algorithms fo
 
 ## Documentation
 
-Refer to the [docs](https://docs.ultrazohm.com/) for the documentation of the UltraZohm.
+Refer to the [docs](https://ultrazohm.org/) for the documentation of the UltraZohm.
 
 ## Contributing
 

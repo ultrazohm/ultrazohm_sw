@@ -36,7 +36,8 @@ extensions = [
     "bokeh.sphinxext.bokeh_plot",
     "matplotlib.sphinxext.plot_directive",
     "sphinx_design",
-    "uz_pdfpage"
+    "sphinx_sitemap",
+    "uz_pdfpage",
 ]
 
 autodoc_default_options = {
@@ -100,6 +101,12 @@ html_theme_options = {
 }
 
 html_static_path = ['_static']
+
+# Also sets the canonical link of every page: pages under /dev/ point to the main version.
+html_baseurl = "https://ultrazohm.org/"
+html_extra_path = ["robots.txt"]
+sitemap_url_scheme = "{link}"
+sitemap_excludes = ["search.html", "genindex.html"]
 
 
 # The theme only loads the Plausible script. The site-specific pa-*.js script

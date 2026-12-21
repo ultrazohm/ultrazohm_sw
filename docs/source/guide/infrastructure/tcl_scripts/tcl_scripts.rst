@@ -143,6 +143,68 @@ To fix the workspace, run :ref:`vitis_update_platform.tcl <vitis_update_platform
 If another process blocks a build step, the scripts repeat the step after 30 s, with at most 4 attempts per step.
 
 
+.. _vitis_debug_run_ultrazohm_tcl:
+
+vitis_debug_run_UltraZohm.tcl
+-----------------------------
+
+Programs the UltraZohm over JTAG and starts FreeRTOS on the A53 and Baremetal on the R5.
+You do not run it yourself: the launch configurations of Vitis, ``ultrazohm-cli flash`` and ``vitis_headless.tcl`` source it.
+
+Before the script connects, it makes sure that the hardware server (``hw_server``) has no GDB ports.
+``hw_server`` opens one GDB port per processor architecture next to its JTAG port 3121: port 3000 for the R5 and port 3001 for the A53.
+Any TCP connection to such a port halts the processors of that architecture, even if the connection sends no data.
+They stay halted after the connection closes.
+The ports accept connections from other PCs, so a port scan in your network halts both processors of a running UltraZohm.
+The control loop then stops, and the PWM outputs keep their last duty cycles.
+
+The script handles the hardware server on port 3121 as follows:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Hardware server
+     - Action and message
+   * - None runs
+     - Starts ``hw_server`` with ``-p0``, which opens no GDB ports. ``INFO: Started hw_server without GDB ports.``
+   * - Without GDB ports
+     - Uses it. ``INFO: hw_server has no GDB ports.``
+   * - With GDB ports, used by this launch only
+     - Ends it and starts one with ``-p0``. ``INFO: Started hw_server without GDB ports.``
+   * - With GDB ports, used by another program, e.g. the Vivado hardware manager
+     - Uses it. ``WARNING: hw_server keeps its GDB ports. It is in use by: vivado.exe.``
+
+The hardware server that the script starts ends 10 s after its last client disconnects.
+Vitis and the Vivado hardware manager work with a hardware server without GDB ports.
+
+If you get the warning, close the ports as follows:
+
+#. Close the programs that the warning names. In Vivado, close the hardware manager.
+#. Launch again.
+   Expected: ``INFO: Started hw_server without GDB ports.``
+   If the warning appears again, it names the programs that still use the hardware server.
+#. Open the programs again. They use the running hardware server.
+
+To check the ports yourself, run this in PowerShell:
+
+.. code-block:: powershell
+
+   Get-NetTCPConnection -State Listen | Where-Object LocalPort -in 3000,3001,3002,3003
+
+No output means that no GDB port is open.
+
+Set the environment variable ``UZ_KEEP_GDB_PORTS`` to any value to skip the check.
+Use it only if a debugger has to attach through the GDB ports.
+The Debug action of the UltraZohm VS Code extension sets it.
+
+Limits:
+
+- The check runs on Windows. On Linux, the script prints a warning: start the hardware server with ``hw_server -p0`` before the launch.
+- The Vivado hardware manager starts a hardware server with GDB ports if none runs. Launch the UltraZohm first, or start ``hw_server -p0`` first.
+- The script checks the hardware server of this PC on port 3121 only.
+- Attach debugger of the VS Code extension needs the GDB ports. It fails while a hardware server without GDB ports runs: close Vitis, wait 10 s and attach again.
+
 Command-line workspace operations
 ---------------------------------
 

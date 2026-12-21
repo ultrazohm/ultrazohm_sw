@@ -320,6 +320,7 @@ class FreertosBspTest(unittest.TestCase):
         harness.write_text(
             "set ::env(XILINX_VITIS) /fake/vitis\n"
             "set UZ_PROGRAMMING_MODE RUN\n"
+            "set ::env(UZ_KEEP_GDB_PORTS) 1\n"
             f"proc getws {{}} {{return {{{self.workspace.as_posix()}}}}}\n"
             'proc connect {args} {puts "CALL connect"; error "end of the test"}\n'
             f"source {{{(SCRIPTS / 'vitis_debug_run_UltraZohm.tcl').as_posix()}}}\n"

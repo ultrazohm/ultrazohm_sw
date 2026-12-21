@@ -113,6 +113,131 @@ proc uz_fpga_holds_bitstream {bit_file} {
 }
 
 
+# hw_server opens GDB ports next to its TCF port. A TCP connection to a GDB
+# port halts the processors, also from another PC. The launch therefore uses a
+# hw_server without GDB ports. Behaviour, UZ_KEEP_GDB_PORTS and limits: section
+# "vitis_debug_run_UltraZohm.tcl" of
+# docs/source/guide/infrastructure/tcl_scripts/tcl_scripts.rst.
+
+# {local_port remote_address remote_port pid} of each IPv4 TCP socket of this PC.
+proc uz_hw_server_sockets {} {
+    set sockets {}
+    foreach line [split [exec netstat -ano -p tcp] \n] {
+        # Windows translates the state column, so the pattern skips it.
+        if {[regexp {^\s*TCP\s+\S+:(\d+)\s+(\S+):(\d+)\s.*\s(\d+)\s*$} $line -> \
+                local_port remote_address remote_port pid]} {
+            lappend sockets [list $local_port $remote_address $remote_port $pid]
+        }
+    }
+    return $sockets
+}
+
+# The program that listens on 'tcf_port': {} if there is none, otherwise a dict
+# with pid, ports (all its listening ports) and clients (process IDs on this
+# PC and addresses of other PCs that are connected to 'tcf_port', without this
+# process).
+proc uz_hw_server_state {tcf_port} {
+    set sockets [uz_hw_server_sockets]
+    set server ""
+    foreach socket $sockets {
+        lassign $socket local_port remote_address remote_port pid
+        if {$local_port == $tcf_port && $remote_port == 0} { set server $pid }
+    }
+    if {$server eq ""} { return {} }
+    set ports {}
+    set clients {}
+    foreach socket $sockets {
+        lassign $socket local_port remote_address remote_port pid
+        if {$pid != $server} { continue }
+        if {$remote_port == 0} { lappend ports $local_port }
+        if {$local_port != $tcf_port || $remote_port == 0} { continue }
+        set client $remote_address
+        foreach peer $sockets {
+            lassign $peer peer_local_port peer_address peer_remote_port peer_pid
+            if {$peer_local_port == $remote_port && $peer_remote_port == $tcf_port && $peer_pid != $server} {
+                set client $peer_pid
+            }
+        }
+        if {$client ne [pid] && $client ni $clients} { lappend clients $client }
+    }
+    return [dict create pid $server ports [lsort -integer -unique $ports] clients $clients]
+}
+
+# File name of the program of a process, "" if the process has ended.
+proc uz_hw_server_program {pid} {
+    if {[catch {exec tasklist /FI "PID eq $pid" /FO CSV /NH} line]} { return "" }
+    if {[regexp {^"([^"]+)"} [string trim $line] -> name]} { return $name }
+    return ""
+}
+
+# 1 as soon as a program listens on 'tcf_port' ('listening' 1) or none does
+# ('listening' 0), 0 if that does not happen within 20 checks.
+proc uz_hw_server_wait {tcf_port listening} {
+    for {set check 0} {$check < 20} {incr check} {
+        if {([uz_hw_server_state $tcf_port] ne {}) == $listening} { return 1 }
+        after 100
+    }
+    return 0
+}
+
+# Makes the hw_server on 'tcf_port' one without GDB ports: starts one with -p0
+# if none runs, and replaces a hw_server with GDB ports that no other program
+# uses. Errors if the new hw_server does not start.
+proc uz_hw_server_close_gdb_ports {tcf_port} {
+    if {[info exists ::env(UZ_KEEP_GDB_PORTS)]} {
+        puts "INFO: UZ_KEEP_GDB_PORTS is set, hw_server keeps its GDB ports."
+        return
+    }
+    if {$::tcl_platform(platform) ne "windows"} {
+        puts "WARNING: The launch closes the GDB ports of hw_server on Windows only.\
+            A TCP connection to a GDB port halts the processors: start hw_server with -p0."
+        return
+    }
+    set state [uz_hw_server_state $tcf_port]
+    set ended 0
+    if {$state ne {}} {
+        set pid [dict get $state pid]
+        set ports [dict get $state ports]
+        if {[llength $ports] == 1} {
+            puts "INFO: hw_server has no GDB ports."
+            return
+        }
+        if {![string equal -nocase [uz_hw_server_program $pid] hw_server.exe]} {
+            puts "WARNING: The program on port $tcf_port is not hw_server, its ports $ports stay open."
+            return
+        }
+        if {[llength [dict get $state clients]]} {
+            set users {}
+            foreach client [dict get $state clients] {
+                set program ""
+                if {[string is integer -strict $client]} { set program [uz_hw_server_program $client] }
+                lappend users [expr {$program ne "" ? $program : $client}]
+            }
+            puts "WARNING: hw_server keeps its GDB ports. It is in use by: [join [lsort -unique $users] {, }].\
+                A TCP connection to a GDB port halts the processors.\
+                Close these programs and launch again to close the ports."
+            return
+        }
+        exec taskkill /F /PID $pid
+        set ended 1
+    }
+    set code [catch {
+        if {$ended && ![uz_hw_server_wait $tcf_port 0]} { error "hw_server with GDB ports did not end" }
+        exec hw_server -d -I10 -p0 -s tcp:127.0.0.1:$tcf_port <NUL >NUL 2>NUL
+        if {![uz_hw_server_wait $tcf_port 1]} { error "hw_server -p0 did not start" }
+        puts "INFO: Started hw_server without GDB ports."
+    } message options]
+    if {$ended} {
+        # XSDB has to handle the closed connection to the ended hw_server here:
+        # inside the next "rst", its handler fails on the hardware design that
+        # the Vitis IDE has open, and the launch stops with both cores in reset.
+        after 300
+        update
+    }
+    return -options $options $message
+}
+
+
 puts "\n\n====================================================="
 puts "INFO: UZ_PROGRAMMING_MODE = $UZ_PROGRAMMING_MODE"
 puts "=====================================================\n\n"
@@ -122,6 +247,10 @@ cd [getws]
 source [file join $::uz_vitis_script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
 uz_vitis_check_freertos_elf [file join [getws] $FREERTOS_ELF]
 #####################################################
+if {[catch {uz_hw_server_close_gdb_ports 3121} uz_hw_server_message]} {
+    puts "WARNING: The GDB ports of hw_server may be open ($uz_hw_server_message).\
+        A TCP connection to a GDB port halts the processors."
+}
 connect -url tcp:127.0.0.1:3121
 puts "INFO: Connected to target on host '127.0.0.1' and port '3121'."
 #####################################################

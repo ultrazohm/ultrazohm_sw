@@ -44,7 +44,7 @@ function controller(context, refresh) {
     report('Waiting for hw_server GDB ports 3000/3001.');
     const deadline = Date.now() + 15000;
     while (!(await portInUse('127.0.0.1:3000')) || !(await portInUse('127.0.0.1:3001'))) {
-      if (Date.now() > deadline) throw new Error('hw_server GDB ports 3000/3001 are unavailable. Check the Hardware Server terminal and close other debuggers.');
+      if (Date.now() > deadline) throw new Error('hw_server GDB ports 3000/3001 are unavailable. If a hw_server without GDB ports runs, close Vitis, wait 10 s and attach again. Otherwise check the Hardware Server terminal and close other debuggers.');
       await pause(200);
     }
     environments.set(root, { python, env, adapter: tools.adapter });

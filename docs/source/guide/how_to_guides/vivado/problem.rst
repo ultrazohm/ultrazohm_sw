@@ -22,3 +22,14 @@ Cannot support older hw_server version
 * It is not possible with Xilinx/Vivado to use different hw_server instances for different Vivado versions.
 
 
+Processors halt while Vitis or Vivado is connected
+--------------------------------------------------
+
+* Symptom: Both processors of a running UltraZohm halt at a random time, without a breakpoint and without a click on Suspend.
+  The XSCT console of Vitis prints ``Cortex-R5 #0 ... (Suspended)`` and ``Cortex-A53 #0 ... (External Debug Request)``.
+* Affected versions: Vitis and Vivado 2022.2 and 2024.2, while a hardware server (``hw_server``) with GDB ports runs on the PC.
+* Explanation: A TCP connection to a GDB port of the hardware server halts the processors, see :ref:`vitis_debug_run_UltraZohm.tcl <vitis_debug_run_ultrazohm_tcl>`.
+* Solution: On Windows, program the UltraZohm with the launch configurations of Vitis or with ``ultrazohm-cli flash``. They start the hardware server without GDB ports.
+  On Linux, or if you use only the Vivado hardware manager, start the hardware server yourself with ``hw_server -p0`` before you connect.
+
+

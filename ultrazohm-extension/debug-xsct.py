@@ -39,7 +39,9 @@ def run(config_path, arguments, validate=False):
         if matches:
             proof = Path(config['proof'])
             proof.unlink(missing_ok=True)
-            env = dict(os.environ, UZ_DEBUG_ENTRY=arguments[script_index], UZ_DEBUG_PROOF=str(proof), UZ_DEBUG_REQUEST=request['request_id'])
+            # The R5 and A53 debuggers attach through the GDB ports, so the launch script must not close them.
+            env = dict(os.environ, UZ_DEBUG_ENTRY=arguments[script_index], UZ_DEBUG_PROOF=str(proof), UZ_DEBUG_REQUEST=request['request_id'],
+                       UZ_KEEP_GDB_PORTS='1')
             arguments[script_index] = str(Path(__file__).with_name('debug-main.tcl'))
             code = subprocess.call([config['xsct'], *arguments], env=env)
             if code:

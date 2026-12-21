@@ -31,7 +31,6 @@ Common settings used by both GUI generations
 #. ``preSelectedChannelVisibility`` sets the initial visibility for each of the 20 channels in the scope.
    Using ``0`` disables the visibility of the specific channel, while ``1`` turns it on.
    During runtime, change the visibility with the ``CHx`` buttons in the :ref:`Setup Scope tab <javascope_setup_scope>`.
-   In the legacy GUI, click the channel in the scope legend instead.
 #. ``ParameterID`` selects whether the extension panel is visible. Setting the variable to ``1`` enables the panel.
 
 Current GUI optional settings
@@ -83,7 +82,7 @@ Add variables to SlowData table
 
 To add a variable to the ``SlowData`` table, follow these two steps:
 
-1. Open ``javascope.h`` (Vitis: ``Baremetal\src\include\``) and add the name that should appear in the ``SlowData`` table to the enum ``JS_SlowData`` inside ``javascope.h``. Start the name with ``JSSD_FLOAT_``: the firmware sends every ``SlowData`` value as ``float``, and the GUI shows names without this prefix as integers.
+1. Open ``javascope.h`` (Vitis: ``Baremetal\src\include\``) and add the name that should appear in the ``SlowData`` table to the enum ``JS_SlowData`` inside ``javascope.h``. Start the name with ``JSSD_FLOAT_``: the firmware sends every ``SlowData`` value as a 32-bit ``float``. Without the prefix, the GUI shows the raw bits as an unsigned integer, for example ``1065353216`` for ``1.0``.
 2. Open ``javascope.c`` (Vitis: ``Baremetal\src\sw\``) and assign a variable to be viewed in the ``SlowData`` table to the new enum entry from step 1.
 
 The GUI parses the enum ``JS_SlowData`` at startup and your new variable appears in the ``SlowData`` table.

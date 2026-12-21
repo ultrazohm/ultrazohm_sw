@@ -4,7 +4,7 @@ Published versions are `0.1.<CI run number>`; the GitHub Release `ultrazohm-exte
 
 ## Unreleased
 
-- Keep the GDB ports of `hw_server` open for Debug only; explain a failed attach to a `hw_server` without GDB ports.
+- Keep the GDB ports of `hw_server` open for Debug only; Attach waits for a `hw_server` without GDB ports to end and then starts its own.
 - Authenticate shared CI image pulls; validate release commit, channel and VS Code test receipts.
 - Centralize release decisions, preserve failed-build diagnostics, and discard stale local receipts.
 - Require the current CLI command contract instead of legacy firmware fallbacks.

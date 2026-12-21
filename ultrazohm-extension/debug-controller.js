@@ -32,19 +32,24 @@ function controller(context, refresh) {
     if (active()) throw new Error('Disconnect the existing UltraZohm debugger sessions first.');
     // Check both ELFs before starting a hardware server or attaching either core.
     tools.cores.forEach(core => configuration(core, root, 1));
-    if (!(await portInUse('127.0.0.1:3121'))) {
-      // Keep the server in a user-visible task. It may be used by CLI/XSCT too,
-      // so debugger disconnect never kills it or an externally started server.
-      const task = new vscode.Task({ type: 'ultrazohm', action: 'debugserver', repository: root }, scope,
-        'UltraZohm Hardware Server', 'UltraZohm', new vscode.ProcessExecution(python,
-          ['-B', path.join(context.extensionPath, 'debug-server.py'), tools.server], { cwd: root, env }), []);
-      task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, focus: false, panel: vscode.TaskPanelKind.Dedicated };
-      await vscode.tasks.executeTask(task);
-    }
     report('Waiting for hw_server GDB ports 3000/3001.');
-    const deadline = Date.now() + 15000;
-    while (!(await portInUse('127.0.0.1:3000')) || !(await portInUse('127.0.0.1:3001'))) {
-      if (Date.now() > deadline) throw new Error('hw_server GDB ports 3000/3001 are unavailable. If a hw_server without GDB ports runs, close Vitis, wait 10 s and attach again. Otherwise check the Hardware Server terminal and close other debuggers.');
+    let serverStarted = false;
+    let deadline = Date.now() + 15000;
+    for (;;) {
+      // A hw_server without GDB ports ends 10 s after its last client, so port 3121 can become free during the wait.
+      if (!serverStarted && !(await portInUse('127.0.0.1:3121'))) {
+        // Keep the server in a user-visible task. It may be used by CLI/XSCT too,
+        // so debugger disconnect never kills it or an externally started server.
+        const task = new vscode.Task({ type: 'ultrazohm', action: 'debugserver', repository: root }, scope,
+          'UltraZohm Hardware Server', 'UltraZohm', new vscode.ProcessExecution(python,
+            ['-B', path.join(context.extensionPath, 'debug-server.py'), tools.server], { cwd: root, env }), []);
+        task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, focus: false, panel: vscode.TaskPanelKind.Dedicated };
+        await vscode.tasks.executeTask(task);
+        serverStarted = true;
+        deadline = Date.now() + 15000;
+      }
+      if ((await portInUse('127.0.0.1:3000')) && (await portInUse('127.0.0.1:3001'))) break;
+      if (Date.now() > deadline) throw new Error('hw_server GDB ports 3000/3001 are unavailable. If Vitis or Vivado uses a hw_server without GDB ports, close that program and attach again. Otherwise check the Hardware Server terminal and close other debuggers.');
       await pause(200);
     }
     environments.set(root, { python, env, adapter: tools.adapter });

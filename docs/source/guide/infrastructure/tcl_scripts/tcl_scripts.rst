@@ -203,7 +203,7 @@ Limits:
 - The check runs on Windows. On Linux, the script prints a warning: start the hardware server with ``hw_server -p0`` before the launch.
 - The Vivado hardware manager starts a hardware server with GDB ports if none runs. Launch the UltraZohm first, or start ``hw_server -p0`` first.
 - The script checks the hardware server of this PC on port 3121 only.
-- Attach debugger of the VS Code extension needs the GDB ports. It fails while a hardware server without GDB ports runs: close Vitis, wait 10 s and attach again.
+- Attach debugger of the VS Code extension needs the GDB ports. It waits up to 15 s for a hardware server without GDB ports to end, then starts its own. It fails while Vitis or Vivado uses that server: close the program and attach again.
 
 Command-line workspace operations
 ---------------------------------

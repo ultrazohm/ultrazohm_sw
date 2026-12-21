@@ -94,7 +94,9 @@ class HwServerGdbPortsTest(unittest.TestCase):
 
     def calls(self, result, program):
         return [
-            line for line in result.stdout.splitlines() if line.startswith(f"CALL {program}")
+            line
+            for line in result.stdout.splitlines()
+            if line.startswith(f"CALL {program}")
         ]
 
     def assert_server_kept(self, result):
@@ -120,7 +122,9 @@ class HwServerGdbPortsTest(unittest.TestCase):
 
     def test_replaces_a_server_with_gdb_ports_that_only_this_launch_uses(self):
         result = self.launch(GDB_PORTS + TCF_PORT + OWN_CLIENT + CLOSED_CONNECTION)
-        self.assertEqual(self.calls(result, "taskkill"), [f"CALL taskkill /F /PID {SERVER}"])
+        self.assertEqual(
+            self.calls(result, "taskkill"), [f"CALL taskkill /F /PID {SERVER}"]
+        )
         self.assertLess(
             result.stdout.index("CALL taskkill"), result.stdout.index("CALL hw_server")
         )
@@ -131,7 +135,8 @@ class HwServerGdbPortsTest(unittest.TestCase):
         result = self.launch(GDB_PORTS + TCF_PORT + OWN_CLIENT + VIVADO_CLIENT)
         self.assert_server_kept(result)
         self.assertIn(
-            "WARNING: hw_server keeps its GDB ports. It is in use by: vivado.exe.", result.stdout
+            "WARNING: hw_server keeps its GDB ports. It is in use by: vivado.exe.",
+            result.stdout,
         )
 
     def test_keeps_a_server_with_gdb_ports_that_another_pc_uses(self):
@@ -142,7 +147,9 @@ class HwServerGdbPortsTest(unittest.TestCase):
     def test_does_not_end_a_program_that_is_not_hw_server(self):
         result = self.launch(GDB_PORTS + TCF_PORT, programs={SERVER: "other.exe"})
         self.assert_server_kept(result)
-        self.assertIn("WARNING: The program on port 3121 is not hw_server", result.stdout)
+        self.assertIn(
+            "WARNING: The program on port 3121 is not hw_server", result.stdout
+        )
 
     def test_warns_and_connects_if_the_new_server_does_not_start(self):
         result = self.launch(GDB_PORTS + TCF_PORT, setup="set start_fails 1")
@@ -154,7 +161,9 @@ class HwServerGdbPortsTest(unittest.TestCase):
         self.assertIn("CALL connect", result.stdout)
 
     def test_does_nothing_if_uz_keep_gdb_ports_is_set(self):
-        result = self.launch(GDB_PORTS + TCF_PORT, setup="set ::env(UZ_KEEP_GDB_PORTS) 1")
+        result = self.launch(
+            GDB_PORTS + TCF_PORT, setup="set ::env(UZ_KEEP_GDB_PORTS) 1"
+        )
         self.assertEqual(self.calls(result, "netstat"), [])
         self.assert_server_kept(result)
         self.assertIn("INFO: UZ_KEEP_GDB_PORTS is set", result.stdout)

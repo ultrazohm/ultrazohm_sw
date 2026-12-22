@@ -2,15 +2,8 @@
 
 Holds the generated FreeRTOS BSP sources, and Tcl stubs of ``domain``, ``bsp``
 and ``platform`` that write the files of a platform build like Vitis does.
-Runs the launch script up to its ``connect``.
 """
 
-import subprocess
-from pathlib import Path
-
-LAUNCH_SCRIPT = (
-    Path(__file__).resolve().parents[2] / "tcl_scripts/vitis_debug_run_UltraZohm.tcl"
-)
 MARKER = ".uz_freertos_memory_barrier"
 OLD_DEFINE = '#define portMEMORY_BARRIER() __asm volatile ( "" ::: "memory" )\n'
 ASSERT = "#define configASSERT( x ) if( ( x ) == 0 ) vApplicationAssert()\n"
@@ -106,27 +99,3 @@ def write_exported_platform(workspace, barrier=True):
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(MARKER if barrier else "")
-
-
-def write_freertos_elf(workspace, *sections):
-    """The FreeRTOS ELF of the Debug build, with the names of 'sections'."""
-    elf = workspace / "FreeRTOS/Debug/FreeRTOS.elf"
-    elf.parent.mkdir(parents=True, exist_ok=True)
-    elf.write_bytes(b"\x7fELF" + "\0".join(sections).encode() + b"\0")
-    return elf
-
-
-def run_launch_script(root, workspace, setup):
-    """Run the Tcl in 'setup', then the launch script up to its connect."""
-    harness = root / "launch.tcl"
-    harness.write_text(
-        "set ::env(XILINX_VITIS) /fake/vitis\n"
-        "set UZ_PROGRAMMING_MODE RUN\n"
-        f"{setup}\n"
-        f"proc getws {{}} {{return {{{workspace.as_posix()}}}}}\n"
-        'proc connect {args} {puts "CALL connect"; error "end of the test"}\n'
-        f"source {{{LAUNCH_SCRIPT.as_posix()}}}\n"
-    )
-    return subprocess.run(
-        ["tclsh", str(harness)], capture_output=True, text=True, timeout=10
-    )

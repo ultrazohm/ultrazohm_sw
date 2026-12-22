@@ -22,14 +22,41 @@ Cannot support older hw_server version
 * It is not possible with Xilinx/Vivado to use different hw_server instances for different Vivado versions.
 
 
-Processors halt while Vitis or Vivado is connected
---------------------------------------------------
+.. _processors_halt_without_breakpoint:
 
-* Symptom: Both processors of a running UltraZohm halt at a random time, without a breakpoint and without a click on Suspend.
+Processors halt without a breakpoint
+------------------------------------
+
+* Symptom: Both processors of a running UltraZohm halt at a random time.
   The XSCT console of Vitis prints ``Cortex-R5 #0 ... (Suspended)`` and ``Cortex-A53 #0 ... (External Debug Request)``.
-* Affected versions: Vitis and Vivado 2022.2 and 2024.2, while a hardware server (``hw_server``) with GDB ports runs on the PC.
-* Explanation: A TCP connection to a GDB port of the hardware server halts the processors, see :ref:`vitis_debug_run_UltraZohm.tcl <vitis_debug_run_ultrazohm_tcl>`.
-* Solution: On Windows, program the UltraZohm with the launch configurations of Vitis or with ``ultrazohm-cli flash``. They start the hardware server without GDB ports.
-  On Linux, or if you use only the Vivado hardware manager, start the hardware server yourself with ``hw_server -p0`` before you connect.
+* Affected versions: Vitis and Vivado 2022.2 and 2024.2.
+* Explanation: The hardware server (``hw_server``) opens GDB ports from 3000 to 3005 on all network interfaces.
+  Any TCP connection to port 3000 halts the R5, and any TCP connection to port 3001 halts the A53.
+  A port scan from another PC is enough.
+* Solution for Vitis on Windows: Use the launch configurations of the UltraZohm.
+  They replace the hardware server of Vitis by one without GDB ports.
+  This disconnects a connected Vivado hardware manager. Connect it again after the launch.
+* Solution for Linux, or for Vivado without Vitis: Run ``hw_server -p0 -s tcp:127.0.0.1:3121`` in a terminal before you open Vitis or Vivado.
+  ``-p0`` opens no GDB ports, and ``-s`` accepts JTAG connections from this PC only.
+* **Debug** and **Attach debugger** of the UltraZohm VS Code extension need the GDB ports.
+  Close Vitis and Vivado, stop a hardware server that you started yourself, and wait 20 s before you use them.
+  On Windows, close the GDB ports towards the network instead.
 
+Close the GDB ports towards the network on Windows
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+A firewall rule blocks the GDB ports for other PCs. Programs on your PC, such as the VS Code debuggers, can still use them.
+The rule also blocks access from other PCs to any other program that uses the ports 3000 to 3005.
+It has no effect if a firewall policy of your organization ignores local rules.
+
+#. Open PowerShell as administrator.
+#. Add the rule:
+
+   .. code-block:: powershell
+
+      New-NetFirewallRule -DisplayName "Block hw_server GDB ports" -Direction Inbound -Protocol TCP -LocalPort 3000-3005 -Action Block
+
+   Expected: the output contains ``Enabled : True`` and ``Action : Block``.
+   If you get ``Access is denied``, PowerShell does not run as administrator.
+
+To remove the rule, run ``Remove-NetFirewallRule -DisplayName "Block hw_server GDB ports"`` as administrator.

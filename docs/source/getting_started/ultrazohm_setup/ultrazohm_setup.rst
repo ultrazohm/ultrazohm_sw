@@ -226,12 +226,12 @@ Close Vitis before modifying its workspace from the command line.
    make -C vitis build
 
    # Start a local hardware server in another terminal if none is running.
-   hw_server -p0
+   hw_server -p0 -s tcp:127.0.0.1:3121
 
    # Build, then program the FPGA and download/start both processor applications.
    make -C vitis flash
 
-``-p0`` keeps the GDB ports of the hardware server closed, see :ref:`vitis_debug_run_UltraZohm.tcl <vitis_debug_run_ultrazohm_tcl>`.
+The options of ``hw_server`` keep other PCs from halting the processors, see :ref:`processors_halt_without_breakpoint`.
 
 ``build`` explicitly selects the ``Debug`` build configuration for Baremetal (R5_0) and FreeRTOS (A53_0), because the existing launch scripts load those ELF paths even in Run mode.
 It uses the existing exported hardware; it does not run Vivado synthesis.

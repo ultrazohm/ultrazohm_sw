@@ -289,8 +289,14 @@ class FreertosBspTest(unittest.TestCase):
         elf = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
         self.assertEqual(elf.read_text(), "fresh")
 
+    def write_elf(self, *sections):
+        elf = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
+        elf.parent.mkdir(parents=True, exist_ok=True)
+        elf.write_bytes(b"\x7fELF" + "\0".join(sections).encode() + b"\0")
+        return elf
+
     def launch_check(self, *sections):
-        elf = fake.write_freertos_elf(self.workspace, *sections)
+        elf = self.write_elf(*sections)
         return self.tcl(f"uz_vitis_check_freertos_elf {{{elf.as_posix()}}}")
 
     def test_launch_accepts_a_kernel_with_the_barrier(self):
@@ -309,9 +315,17 @@ class FreertosBspTest(unittest.TestCase):
         self.assertIn("missing.elf not found", result.stderr)
 
     def launch_script(self, *sections):
-        fake.write_freertos_elf(self.workspace, *sections)
-        return fake.run_launch_script(
-            self.root, self.workspace, "set ::env(UZ_KEEP_GDB_PORTS) 1"
+        self.write_elf(*sections)
+        harness = self.root / "launch.tcl"
+        harness.write_text(
+            "set ::env(XILINX_VITIS) /fake/vitis\n"
+            "set UZ_PROGRAMMING_MODE RUN\n"
+            f"proc getws {{}} {{return {{{self.workspace.as_posix()}}}}}\n"
+            'proc connect {args} {puts "CALL connect"; error "end of the test"}\n'
+            f"source {{{(SCRIPTS / 'vitis_debug_run_UltraZohm.tcl').as_posix()}}}\n"
+        )
+        return subprocess.run(
+            ["tclsh", str(harness)], capture_output=True, text=True, timeout=10
         )
 
     def test_launch_script_checks_the_kernel_before_it_connects(self):

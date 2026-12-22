@@ -109,28 +109,6 @@ class DebugTest(unittest.TestCase):
             self.assertFalse((root/'request.json').exists())
             client.shutdown.assert_not_called()
 
-    def test_debug_flash_keeps_the_gdb_ports_of_hw_server(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            config = {'root': directory, 'endpoint': '127.0.0.1:19740', 'ticket': str(root/'request.json'), 'proof': str(root/'proof'), 'xsct': 'xsct'}
-            (root/'bridge.json').write_text(json.dumps(config))
-            (root/'request.json').write_text(json.dumps({'request_id': 'request', 'service_id': 'service'}))
-            client = Mock()
-            client.status.return_value = {'repository': directory, 'service_id': 'service',
-                                          'active_job': {'request_id': 'request', 'action': 'flash', 'state': 'running'}}
-            def xsct(command, env):
-                Path(env['UZ_DEBUG_PROOF']).write_text(env['UZ_DEBUG_REQUEST'])
-                return 0
-            with patch.dict(sys.modules, {'ultrazohm_cli': Mock(Client=Mock(return_value=client))}), \
-                 patch.object(proxy.subprocess, 'call', side_effect=xsct) as call:
-                self.assertEqual(proxy.run(str(root/'bridge.json'), ['tcl_scripts/vitis_headless.tcl', 'program-built'], validate=True), 0)
-            self.assertEqual(call.call_args.kwargs['env']['UZ_KEEP_GDB_PORTS'], '1')
-            # An ordinary flash job has no request file and keeps the default: the launch script closes the GDB ports.
-            (root/'request.json').unlink()
-            with patch.object(proxy.subprocess, 'call', return_value=0) as call:
-                proxy.run(str(root/'bridge.json'), ['tcl_scripts/vitis_headless.tcl', 'program-built'])
-            self.assertNotIn('env', call.call_args.kwargs)
-
     def test_lost_monitor_keeps_request_for_accepted_job(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

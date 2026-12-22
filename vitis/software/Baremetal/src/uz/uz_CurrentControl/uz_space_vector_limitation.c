@@ -17,56 +17,32 @@
 
 #define ONE_DIVIDED_BY_SQRT_TWO  (1.0f / sqrtf(2.0f))
 
-static uz_3ph_dq_t uz_limit_dq_prio_d_axis(uz_3ph_dq_t v_input_Volts, float V_SV_max, float V_SV_max_squared);
-static uz_3ph_dq_t uz_limit_dq_prio_q_axis(uz_3ph_dq_t v_input_Volts, float V_SV_max, float V_SV_max_squared);
 uz_3ph_dq_t uz_CurrentControl_SpaceVector_Limitation(uz_3ph_dq_t v_input_Volts, float V_dc_volts, float max_modulation_index, float omega_el_rad_per_sec, uz_3ph_dq_t i_ref_Ampere, bool* ext_clamping){
 	uz_assert_not_NULL(ext_clamping);
 	uz_assert(V_dc_volts > 0.0f);
 	uz_assert(max_modulation_index > 0.0f);
+	// C04: omega and i_ref were used for the former d/q axis priority. They are kept in the signature for compatibility.
+	(void)omega_el_rad_per_sec;
+	(void)i_ref_Ampere;
 	uz_3ph_dq_t v_output_Volts = {0};
   	float V_SV_max = V_dc_volts * max_modulation_index;
-	float V_SV_max_squared = V_SV_max * V_SV_max;
 	float V_SV_abs = sqrtf(v_input_Volts.d * v_input_Volts.d + v_input_Volts.q * v_input_Volts.q);
-	bool if_omega_equal_q_current = (uz_signals_get_sign_of_value(omega_el_rad_per_sec) == uz_signals_get_sign_of_value(i_ref_Ampere.q));
 
 	if ( V_SV_abs > V_SV_max ){
 		//ext_clamping is a pointer, because it is needed for future time steps and the return of the function is already of type uz_3ph_dq_t
 		*ext_clamping = true;
-		if (if_omega_equal_q_current == true) {
-			v_output_Volts = uz_limit_dq_prio_d_axis(v_input_Volts, V_SV_max, V_SV_max_squared);
-		} else {
-			v_output_Volts = uz_limit_dq_prio_q_axis(v_input_Volts, V_SV_max, V_SV_max_squared);
-		}
+		// C04: scale v_d and v_q by the same factor (direction of the requested voltage is kept).
+		// The former priority rule (95 % to one axis, the rest to the other axis even if not requested)
+		// could keep the controller in limitation after a short DC-link dip and brake the motor.
+		float scale = V_SV_max / V_SV_abs;
+		v_output_Volts.d = v_input_Volts.d * scale;
+		v_output_Volts.q = v_input_Volts.q * scale;
 	} else {
 		v_output_Volts.d = v_input_Volts.d;
 		v_output_Volts.q = v_input_Volts.q;
 		*ext_clamping = false;
 	}
 	return (v_output_Volts);
-}
-
-static uz_3ph_dq_t uz_limit_dq_prio_d_axis(uz_3ph_dq_t v_input_Volts, float V_SV_max, float V_SV_max_squared){
-	uz_3ph_dq_t v_output_Volts = {0};
-	if ( (fabsf(v_input_Volts.d) ) > (0.95f * V_SV_max) ) {
-		v_output_Volts.d = uz_signals_get_sign_of_value(v_input_Volts.d) * 0.95f * V_SV_max;
-		v_output_Volts.q = uz_signals_get_sign_of_value(v_input_Volts.q) * sqrtf(V_SV_max_squared- (v_output_Volts.d * v_output_Volts.d));
-	} else {
-		v_output_Volts.d = v_input_Volts.d;
-		v_output_Volts.q = uz_signals_get_sign_of_value(v_input_Volts.q) * sqrtf(V_SV_max_squared - (v_output_Volts.d * v_output_Volts.d));
-	}
-	return(v_output_Volts);
-}
-
-static uz_3ph_dq_t uz_limit_dq_prio_q_axis(uz_3ph_dq_t v_input_Volts, float V_SV_max, float V_SV_max_squared){
-	uz_3ph_dq_t v_output_Volts = {0};
-	if ( (fabsf(v_input_Volts.q) ) > (0.95f * V_SV_max) ) {
-		v_output_Volts.q = uz_signals_get_sign_of_value(v_input_Volts.q) * 0.95f * V_SV_max;
-		v_output_Volts.d = uz_signals_get_sign_of_value(v_input_Volts.d) * sqrtf(V_SV_max_squared - (v_output_Volts.q * v_output_Volts.q));
-	} else {
-		v_output_Volts.q = v_input_Volts.q;
-		v_output_Volts.d = uz_signals_get_sign_of_value(v_input_Volts.d) * sqrtf(V_SV_max_squared- (v_output_Volts.q * v_output_Volts.q));
-	}
-	return(v_output_Volts);
 }
 
 

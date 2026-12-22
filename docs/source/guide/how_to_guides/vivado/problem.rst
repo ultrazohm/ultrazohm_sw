@@ -50,11 +50,11 @@ The rules apply to ``hw_server`` only, so other programs can still use the ports
 They have no effect if a firewall policy of your organization ignores local rules.
 
 #. Open PowerShell as administrator.
-#. Add a rule for each installed Vitis and Vivado version:
+#. Add a rule for each ``hw_server.exe`` of Vitis and Vivado. The search takes about 1 min:
 
    .. code-block:: powershell
 
-      Get-ChildItem C:\Xilinx\Vi*\*\bin\unwrapped\win64.o\hw_server.exe | ForEach-Object {
+      Get-ChildItem C:\Xilinx -Recurse -Filter hw_server.exe | ForEach-Object {
           New-NetFirewallRule -DisplayName "Block hw_server GDB ports" -Direction Inbound -Program $_.FullName -Protocol TCP -LocalPort 3000-3005 -Action Block
       }
 

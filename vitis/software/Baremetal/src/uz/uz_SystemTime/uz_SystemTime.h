@@ -18,7 +18,7 @@ void uz_SystemTime_ISR_Toc(); // stop the stopwatch
 bool uz_SystemTime_IsrStarvesMainLoop(float isr_period_s);
 
 /**
- * @brief Prints one line with the execution time of ISR_Control after uz_SystemTime_IsrStarvesMainLoop() started to return true. Call it in the main loop, not in the ISR.
+ * @brief Prints one line with the execution time of ISR_Control after uz_SystemTime_IsrStarvesMainLoop() started to return true, at most one line every 5 s. Call it in the main loop, not in the ISR.
  */
 void uz_SystemTime_PrintIsrStarvation(void);
 

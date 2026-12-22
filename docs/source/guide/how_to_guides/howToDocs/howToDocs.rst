@@ -10,7 +10,7 @@ These text files use `reStructuredText <https://rest-sphinx-memo.readthedocs.io/
 Sphinx takes the different RST files and builds them into the docs pages.
 The documentation is hosted on a web server, and the build and deployment are handled by the :ref:`build pipeline <ci>`.
 
-.. note:: The online version on docs.ultrazohm.com is always the documentation of the **main** branch.
+.. note:: The online version on ultrazohm.org is always the documentation of the **main** branch.
            If you build the documentation locally, you build the documentation of the specific branch that you have checked out!
            Building the documentation locally is useful for writing the documentation and getting a preview of the changes.
 
@@ -258,12 +258,26 @@ Math
 
 
 
-Links
-^^^^^
+Links and Downloads
+^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: rst
 
     `UltraZohm <ultrazohm.com>`_ 
+
+One can create links to internal (e.g., PDF) files that Sphinx automatically copies into the generated output (using the integrated `":download:" rule <https://www.sphinx-doc.org/en/master/usage/referencing.html#role-download>`_):
+
+.. code-block:: rst
+
+    See the :download:`schematic <my_subdirectory/my_schematic.pdf>`
+
+A custom extension (cf. the ``_extensions`` directory in Sphinx' root) enables links to specific PDF pages (which is not supported by :download:):
+
+.. code-block:: rst
+
+    See :uz_pdfpg:`page 42 of the schematic <schematic.pdf#page=42>`
+
+Note that ``:download:`` and ``:uz_pdfpg:`` can be used simultaneously on one file.
 
 Mermaid
 ^^^^^^^

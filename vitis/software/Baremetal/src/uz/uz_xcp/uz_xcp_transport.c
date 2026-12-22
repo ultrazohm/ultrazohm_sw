@@ -83,6 +83,7 @@ typedef struct
     uz_xcp_datagram_t datagram; /* stays valid until the record is released */
     uint32_t offset;            /* next frame                               */
     bool in_progress;
+    uint32_t packet_words[UZ_XCP_MAX_CTO_BYTES / sizeof(uint32_t)]; /* the packet the engine runs */
 } uz_xcp_transport_command_t;
 
 /* The engine's opaque transmit queue (queue.h) is this transport. */
@@ -450,9 +451,11 @@ static bool uz_xcp_transport_execute_frames(void)
              * (upstream xcpethtl.c checks it too). The gateway does not pass one on. */
             if (dlc <= UZ_XCP_MAX_CTO_BYTES)
             {
+                /* The engine reads the packet as words, but a frame can start at
+                 * any byte of the datagram: the engine gets a word-aligned copy. */
                 const uint8_t *const packet = &transport.command.datagram.bytes[transport.command.offset + UZ_XCP_TL_HEADER_BYTES];
-                // cppcheck-suppress misra-c2012-11.5 //. the engine API takes the command as uint32_t words, the R5 allows unaligned word loads
-                (void)XcpCommand((const uint32_t *)(const void *)packet, (uint8_t)dlc);
+                (void)memcpy(transport.command.packet_words, packet, dlc);
+                (void)XcpCommand(transport.command.packet_words, (uint8_t)dlc);
             }
             transport.command.offset = uz_xcp_frame_get_next_offset(transport.command.offset, dlc);
             dlc = uz_xcp_frame_get_dlc(&transport.command.datagram, transport.command.offset);

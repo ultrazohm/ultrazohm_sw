@@ -1,14 +1,12 @@
 """Run the hw_server check of vitis_debug_run_UltraZohm.tcl against a fake netstat."""
 
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 import fake_vitis_platform as fake
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "tcl_scripts"
 SERVER = 500
 # "exec" stands for the four programs that the check runs. taskkill and
 # hw_server change the socket table that netstat prints. OWN is the process ID
@@ -64,31 +62,22 @@ class HwServerGdbPortsTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.workspace = self.root / "workspace"
-        elf = self.workspace / "FreeRTOS/Debug/FreeRTOS.elf"
-        elf.parent.mkdir(parents=True)
-        elf.write_bytes(b"\x7fELF.text\0" + fake.MARKER.encode() + b"\0")
+        fake.write_freertos_elf(self.workspace, ".text", fake.MARKER)
 
     def launch(self, sockets, programs=PROGRAMS, platform="windows", setup=""):
         """Run the launch script up to its connect and return the process result."""
-        harness = self.root / "launch.tcl"
         table = " ".join(f"{{{line}}}" for line in sockets)
         names = " ".join(f"{pid} {name}" for pid, name in programs.items())
-        harness.write_text(
-            "set ::env(XILINX_VITIS) /fake/vitis\n"
+        result = fake.run_launch_script(
+            self.root,
+            self.workspace,
             "unset -nocomplain ::env(UZ_KEEP_GDB_PORTS)\n"
-            "set UZ_PROGRAMMING_MODE RUN\n"
             f"set ::tcl_platform(platform) {platform}\n"
             f"set sockets [string map [list OWN [pid]] {{{table}}}]\n"
             f"set programs {{{names}}}\n"
             # The waits of the check need no real time.
             "proc after {args} {}\n"
-            f"{EXEC_STUB}{setup}\n"
-            f"proc getws {{}} {{return {{{self.workspace.as_posix()}}}}}\n"
-            'proc connect {args} {puts "CALL connect"; error "end of the test"}\n'
-            f"source {{{(SCRIPTS / 'vitis_debug_run_UltraZohm.tcl').as_posix()}}}\n"
-        )
-        result = subprocess.run(
-            ["tclsh", str(harness)], capture_output=True, text=True, timeout=20
+            f"{EXEC_STUB}{setup}",
         )
         self.assertIn("end of the test", result.stderr, result.stdout)
         return result

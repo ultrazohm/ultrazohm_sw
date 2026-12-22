@@ -30,8 +30,16 @@ void uz_rpu_assert_configuration(void)
 
 static void uz_rpu_assert_callback(const char8 *file, s32 line)
 {
+    // ultrazohm_state_machine_set_error() uses drivers that assert if they are not initialized yet (assertion early in main()).
+    // That assertion calls back into here: the nested call only prints, then Xil_Assert() spins.
+    static bool in_callback = false;
     uz_printf("\r\n RPU: Assertion in file %s on line %d\r\n", file, line);
-    ultrazohm_state_machine_set_error(true);
+    if (!in_callback)
+    {
+        in_callback = true;
+        ultrazohm_state_machine_set_error(true);
+        in_callback = false;
+    }
 }
 
 // Same reaction as the assertion callback, then the BSP handler spins with IRQ masked: neither ISR_Control nor the main

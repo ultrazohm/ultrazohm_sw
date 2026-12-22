@@ -21,7 +21,6 @@ proc exec {args} {
         netstat { return [join $::sockets \\n] }
         tasklist {
             regexp {PID eq (\\d+)} [lindex $args 2] -> pid
-            if {![dict exists $::programs $pid]} { return "INFO: No tasks are running." }
             return "\\"[dict get $::programs $pid]\\",\\"$pid\\",\\"Console\\",\\"1\\",\\"5.000 K\\""
         }
         taskkill {
@@ -81,6 +80,8 @@ class HwServerGdbPortsTest(unittest.TestCase):
             f"set ::tcl_platform(platform) {platform}\n"
             f"set sockets [string map [list OWN [pid]] {{{table}}}]\n"
             f"set programs {{{names}}}\n"
+            # The waits of the check need no real time.
+            "proc after {args} {}\n"
             f"{EXEC_STUB}{setup}\n"
             f"proc getws {{}} {{return {{{self.workspace.as_posix()}}}}}\n"
             'proc connect {args} {puts "CALL connect"; error "end of the test"}\n'

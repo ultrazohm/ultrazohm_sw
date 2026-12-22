@@ -206,13 +206,13 @@ proc uz_hw_server_close_gdb_ports {tcf_port} {
             puts "WARNING: The program on port $tcf_port is not hw_server, its ports $ports stay open."
             return
         }
-        if {[llength [dict get $state clients]]} {
-            set users {}
-            foreach client [dict get $state clients] {
-                set program ""
-                if {[string is integer -strict $client]} { set program [uz_hw_server_program $client] }
-                lappend users [expr {$program ne "" ? $program : $client}]
-            }
+        set users {}
+        foreach client [dict get $state clients] {
+            set program ""
+            if {[string is integer -strict $client]} { set program [uz_hw_server_program $client] }
+            lappend users [expr {$program ne "" ? $program : $client}]
+        }
+        if {[llength $users]} {
             puts "WARNING: hw_server keeps its GDB ports. It is in use by: [join [lsort -unique $users] {, }].\
                 A TCP connection to a GDB port halts the processors.\
                 Close these programs and launch again to close the ports."
@@ -221,12 +221,12 @@ proc uz_hw_server_close_gdb_ports {tcf_port} {
         exec taskkill /F /PID $pid
         set ended 1
     }
-    set code [catch {
+    catch {
         if {$ended && ![uz_hw_server_wait $tcf_port 0]} { error "hw_server with GDB ports did not end" }
         exec hw_server -d -I10 -p0 -s tcp:127.0.0.1:$tcf_port <NUL >NUL 2>NUL
         if {![uz_hw_server_wait $tcf_port 1]} { error "hw_server -p0 did not start" }
         puts "INFO: Started hw_server without GDB ports."
-    } message options]
+    } message options
     if {$ended} {
         # XSDB has to handle the closed connection to the ended hw_server here:
         # inside the next "rst", its handler fails on the hardware design that

@@ -17,7 +17,7 @@ function setup(portInUse=async()=>true) {
   }},extensions:{getExtension:()=>state.missingTools?undefined:{extensionPath:'/cpp',activate:async()=>{}}},
   window:{showInformationMessage:async text=>messages.push(text)},
   tasks:{executeTask:async task=>{if(tasks.length)throw Error('A second hardware server was started.');tasks.push({execution:task.execution,startedAtMs:clock.ms});}},
-  Task:class{constructor(definition,scope,name,source,execution){Object.assign(this,{definition,name,execution});}},
+  Task:class{constructor(definition,scope,name,source,execution){this.execution=execution;}},
   ProcessExecution:class{constructor(command,args,options){Object.assign(this,{command,args,options});}},
   TaskRevealKind:{Always:2},TaskPanelKind:{Dedicated:1},
   DebugAdapterExecutable:class{constructor(command,args,options){Object.assign(this,{command,args,options});}},

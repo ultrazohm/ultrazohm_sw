@@ -114,7 +114,7 @@ class DebugTest(unittest.TestCase):
             root = Path(directory)
             config = {'root': directory, 'endpoint': '127.0.0.1:19740', 'ticket': str(root/'request.json'), 'proof': str(root/'proof'), 'xsct': 'xsct'}
             (root/'bridge.json').write_text(json.dumps(config))
-            (root/'request.json').write_text(json.dumps({'request_id': 'request', 'service_id': 'service', 'python': sys.executable}))
+            (root/'request.json').write_text(json.dumps({'request_id': 'request', 'service_id': 'service'}))
             client = Mock()
             client.status.return_value = {'repository': directory, 'service_id': 'service',
                                           'active_job': {'request_id': 'request', 'action': 'flash', 'state': 'running'}}

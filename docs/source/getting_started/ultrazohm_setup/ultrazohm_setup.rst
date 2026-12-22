@@ -225,7 +225,7 @@ Close Vitis before modifying its workspace from the command line.
    # Subsequent builds: platform/BSPs, all applications, and system projects.
    make -C vitis build
 
-   # Start a local hardware server without GDB ports in another terminal if none is running.
+   # Start a local hardware server in another terminal if none is running.
    hw_server -p0
 
    # Build, then program the FPGA and download/start both processor applications.

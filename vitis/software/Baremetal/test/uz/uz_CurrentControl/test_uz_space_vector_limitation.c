@@ -90,8 +90,8 @@ void test_uz_CurrentControl_SpaceVector_Limitation_output_limited(void){
 	float values_omega[11]={833.0f, 833.0f, 833.0f, 833.0f, 833.0f, 833.0f, 833.0f, 833.0f, 833.0f, 833.0f, 833.0f};
     float ud_in[11]={-0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f,-0.294f, -0.294f, -0.294f, -0.294f, -0.294f};
     float uq_in[11]={11.4f, 11.4f, 11.4f, 11.4f, 11.4f, 11.4f, 11.4f, 11.4f, 11.4f, 11.4f, 11.4f};
-    float ud_out[11]={-0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f, -0.1786f};
-    float uq_out[11]={6.926f, 6.926f, 6.926f, 6.926f, 6.926f, 6.926f, 6.926f, 6.926f, 6.926f, 6.926f, 6.926f}; 
+    float ud_out[11]={-0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f, -0.294f};
+    float uq_out[11]={6.92f, 6.92f, 6.92f, 6.92f, 6.92f, 6.92f, 6.92f, 6.92f, 6.92f, 6.92f, 6.92f}; 
     float output_ref[11]={true, true, true, true, true, true, true, true, true, true, true};
     for(int i=0;i<11;i++){
         i_actual_Ampere.q = values_iq[i];
@@ -115,9 +115,9 @@ void test_uz_CurrentControl_SpaceVector_Limitation_max_modulation_index_zero(voi
     TEST_ASSERT_FAIL_ASSERT(uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping));
 }
 
-void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_scaled(void){
-    //Tests, that the function still works, if very low values for V_dc are used
-    //Both axes are scaled by the same factor V_SV_max/V_SV_abs, values manually calculated
+void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_d_axis_prio(void){
+    //Tests, that the function still works, if very low values for V_dc are used and the d-axis is prioritized
+    //Values for comparision manually calculated
     V_dc_volts = 0.2f;
     i_actual_Ampere.q = 2.0f;
     i_actual_Ampere.d = 1.0f;
@@ -125,42 +125,79 @@ void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_scaled(void){
     v_input_Volts.d = 5.0f;
     v_input_Volts.q = 8.0f;
     uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.0611990f, output.d);
-	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.0979184f, output.q);
-	TEST_ASSERT_TRUE(ext_clamping);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1096966, output.d);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.0360555f, output.q);
 }
 
-void test_uz_CurrentControl_SpaceVector_Limitation_independent_of_omega_and_i_ref(void){
-    //The former d/q-axis priority depended on sign(omega_el) and sign(i_q,ref). The scaling must not depend on them.
+void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_q_axis_prio(void){
+    //Tests, that the function still works, if very low values for V_dc are used and the q-axis is prioritized
+    //Values for comparision manually calculated
     V_dc_volts = 0.2f;
+    i_actual_Ampere.q = 2.0f;
+    i_actual_Ampere.d = 1.0f;
+    omega_el_rad_per_sec = -100.0f;
     v_input_Volts.d = 5.0f;
     v_input_Volts.q = 8.0f;
-    i_actual_Ampere.q = 2.0f;
-    omega_el_rad_per_sec = 100.0f;
-    uz_3ph_dq_t output_pos = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-    omega_el_rad_per_sec = -100.0f;
-    i_actual_Ampere.q = 0.0f;
-    uz_3ph_dq_t output_neg = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-	TEST_ASSERT_EQUAL_FLOAT(output_pos.d, output_neg.d);
-	TEST_ASSERT_EQUAL_FLOAT(output_pos.q, output_neg.q);
+    uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.0360555f, output.d);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1096966f, output.q);
 }
 
-void test_uz_CurrentControl_SpaceVector_Limitation_small_component_not_increased(void){
-    //C04: a small requested component must not get the remaining voltage of the circle
-    //(former q-priority gave 0.0360555 V on the d-axis for a request of 0.1 V on the q-axis and vice versa)
+void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_d_axis_prio_95(void){
+    //Tests, that the function still works, if very low values for V_dc are used and the d-axis is prioritized and the prioritized
+    //voltage is lower than 95% of U_SV_max
+    //Values for comparision manually calculated
     V_dc_volts = 0.2f;
-    omega_el_rad_per_sec = -100.0f;
     i_actual_Ampere.q = 2.0f;
+    i_actual_Ampere.d = 1.0f;
+    omega_el_rad_per_sec = 100.0f;
     v_input_Volts.d = 0.1f;
     v_input_Volts.q = 8.0f;
     uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-	TEST_ASSERT_FLOAT_WITHIN(1e-06, 0.0014433f, output.d);
-	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1154610f, output.q);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1, output.d);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.057735f, output.q);
+}
+
+void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_q_axis_prio_95(void){
+    //Tests, that the function still works, if very low values for V_dc are used and the q-axis is prioritized and the prioritized
+    //voltage is lower than 95% of U_SV_max
+    //Values for comparision manually calculated
+    V_dc_volts = 0.2f;
+    i_actual_Ampere.q = 2.0f;
+    i_actual_Ampere.d = 1.0f;
+    omega_el_rad_per_sec = -100.0f;
     v_input_Volts.d = 5.0f;
     v_input_Volts.q = 0.1f;
-    output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1154470f, output.d);
-	TEST_ASSERT_FLOAT_WITHIN(1e-06, 0.0023089f, output.q);
+    uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.057735f, output.d);
+	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1, output.q);
+}
+
+void test_uz_CurrentControl_SpaceVector_Limitation_q_axis_prio_small_d_not_increased(void){
+    //C04: generator mode (q-axis priority), the d-axis requests only 0.1 V.
+    //The d-axis must not get the rest of the circle (former implementation: 4.33 V), the q-axis may use the full circle.
+    V_dc_volts = 24.0f;
+    omega_el_rad_per_sec = 100.0f;
+    i_actual_Ampere.q = 0.0f;
+    v_input_Volts.d = 0.1f;
+    v_input_Volts.q = 15.0f;
+    uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
+	TEST_ASSERT_FLOAT_WITHIN(1e-04, 0.1f, output.d);
+	TEST_ASSERT_FLOAT_WITHIN(1e-03, 13.856f, output.q);
+	TEST_ASSERT_TRUE(ext_clamping);
+}
+
+void test_uz_CurrentControl_SpaceVector_Limitation_d_axis_prio_small_q_not_increased(void){
+    //C04: motor mode (d-axis priority), the q-axis requests only 0.1 V and must not get the rest of the circle.
+    V_dc_volts = 24.0f;
+    omega_el_rad_per_sec = 100.0f;
+    i_actual_Ampere.q = 2.0f;
+    v_input_Volts.d = 15.0f;
+    v_input_Volts.q = 0.1f;
+    uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
+	TEST_ASSERT_FLOAT_WITHIN(1e-03, 13.856f, output.d);
+	TEST_ASSERT_FLOAT_WITHIN(1e-04, 0.1f, output.q);
+	TEST_ASSERT_TRUE(ext_clamping);
 }
 
 void test_uz_6ph_Space_Vector_Limitation_ext_clamping_NULL(void){
@@ -210,8 +247,9 @@ void test_uz_6ph_Space_Vector_Limitation_dq_limited(void){
     float uq_in[5]={20.209f, 18.103f, 17.825f, 18.175f, 19.621f};
     float ux_in[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float uy_in[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float ud_out[5]={5.182f, 6.347f, 4.793f, 2.971f, 1.256f};
-    float uq_out[5]={17.238f, 16.844f, 17.350f, 17.753f, 17.956f};
+    //C04: the d-axis gets at most the requested voltage (former implementation: always 5.621 V)
+    float ud_out[5]={5.621f, 5.621f, 4.924f, 3.042f, 1.372f};
+    float uq_out[5]={17.1f, 17.1f, 17.313f, 17.741f, 17.948f};
     float ux_out[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float uy_out[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     max_modulation_index = 0.5f;
@@ -240,8 +278,8 @@ void test_uz_6ph_Space_Vector_Limitation_dq_limited_with_xy(void){
     float uq_in[5]={65.812f, 65.812f, 65.812f, 65.812f, 65.812f};
     float ux_in[5]={0.210f, 0.210f, 0.210f, 0.210f, 0.210f};
     float uy_in[5]={-0.101f, -0.101f, -0.101f,-0.101f, -0.101f};
-    float ud_out[5]={6.163f, 6.175f, 6.188f, 6.201f, 6.225f};
-    float uq_out[5]={16.911f, 16.906f, 16.901f, 16.897f, 16.888f};
+    float ud_out[5]={5.620f, 5.620f, 5.620f, 5.620f, 5.620f};
+    float uq_out[5]={17.099f, 17.099f, 17.099f, 17.099f, 17.099f};
     float ux_out[5]={0.21f, 0.21f, 0.21f, 0.21f, 0.21f};
     float uy_out[5]={-0.101f, -0.101f, -0.101f, -0.101f, -0.101f};
     max_modulation_index = 0.5f;
@@ -270,8 +308,8 @@ void test_uz_6ph_Space_Vector_Limitation_dq_xy_limited(void){
     float uq_in=60.733f;
     float ux_in=48.0f;
     float uy_in=48.0f;
-    float ud_out=5.979f;
-    float uq_out=11.236f;
+    float ud_out=3.974f;
+    float uq_out=12.091f;
     float ux_out=3.974f;
     float uy_out=12.091f;
     max_modulation_index = 0.5f;

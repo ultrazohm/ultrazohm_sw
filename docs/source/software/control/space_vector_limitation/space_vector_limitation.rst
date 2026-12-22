@@ -48,8 +48,7 @@ Description
 Limitation for dq-axis
 ----------------------
 
-If the absolute value of the requested voltage exceeds the maximum voltage, both axes are scaled by the same factor.
-The direction of the voltage vector is kept, so neither axis gets a larger voltage than requested.
+Limits the input voltages according to the following flowchart.
 Further information can be found in [#Quang]_ .
 This function is already included in the :ref:`uz_CurrentControl`.
 With the max modulation index :math:`m_\mathrm{max}` the following voltages can be calculated.
@@ -57,26 +56,42 @@ With the max modulation index :math:`m_\mathrm{max}` the following voltages can 
 .. math::
 
   V_\mathrm{max} &= V_\mathrm{DC} \cdot m_\mathrm{max} \\
-  V_\mathrm{abs} &= \sqrt{v_d^2 + v_q^2}
+  V_\mathrm{abs} &= \sqrt{v_d^2 + v_q^2} \\
+  V_\mathrm{res} &= \sqrt{1 - 0.95^2} \cdot V_\mathrm{max} \approx 0.31 \cdot V_\mathrm{max}
+
+In motor mode the d-axis has priority, in generator mode the q-axis.
+The other axis keeps a reserve :math:`V_\mathrm{res}`, but only as much as it requests.
+The priority axis gets what it requests, at most the rest of the circle: 95 % of :math:`V_\mathrm{max}` if the other axis needs its full reserve, up to 100 % otherwise.
+Then the other axis gets what it requests, at most the remaining rest.
+No axis gets more voltage than requested.
 
 .. _limit_flowchart:
 
-.. math::
+.. tikz:: space vector limitation flow chart for dq-axis
+  :align: center
 
-  \begin{pmatrix} v_{d,\mathrm{lim}} \\ v_{q,\mathrm{lim}} \end{pmatrix} =
-  \begin{cases}
-    \begin{pmatrix} v_d \\ v_q \end{pmatrix} & V_\mathrm{abs} \le V_\mathrm{max} \\[4pt]
-    \dfrac{V_\mathrm{max}}{V_\mathrm{abs}} \begin{pmatrix} v_d \\ v_q \end{pmatrix} & V_\mathrm{abs} > V_\mathrm{max}
-  \end{cases}
-
-The output ``ext_clamping`` is ``true`` while the limitation is active. It freezes the integrators of the current controllers.
-The arguments ``omega_el_rad_per_sec`` and ``i_ref_Ampere`` are no longer used and are only kept for compatibility.
+  \usetikzlibrary{shapes,arrows, patterns,calc,shadows};
+  \node[draw, drop shadow,rectangle, fill=black!20,align = center, rounded corners=6pt, minimum width=5cm,minimum height = 2.5cm, font=\Large](Eval1){$V_{abs} > V_{max}$};
+  \node[draw,  drop shadow,rectangle, fill=green!20,align = center, rounded corners=6pt, minimum width=5cm,minimum height = 2.5cm, font=\Large] at ($(Eval1.east)+(7,0)$)(End5){$v_{d,lim} = v_d$ \\\\ $v_{q,lim} = v_q$};
+  \node[draw,  drop shadow,rectangle, fill=yellow!20, align = center, rounded corners=6pt, minimum width=5cm,minimum height = 2.5cm, font=\Large] at ($(Eval1.south)+(0,-3)$)(Eval2){$sign(\omega_{el}) == sign(i_{q,ref})$};
+  \draw[-latex](Eval1.east) -- (End5.west);
+  \node[font=\Large] at($(Eval1.east)+(2,0.3)$){No};
+  \draw[-latex](Eval1.south) -- (Eval2.north);
+  \node[font=\Large] at($(Eval1.south)+(0.5,-1)$){Yes};
+  \node[draw,  drop shadow,rectangle, fill=green!20, align = center,rounded corners=6pt, minimum width=5cm,minimum height = 3.2cm, font=\Large] at ($(Eval2.west)+(-5,-4)$)(EndD){$v_{q,res} = min(|v_q|, V_{res})$ \\\\ $v_{d,lim} = sign(v_d) \cdot min(|v_d|, \sqrt{V_{max}^2 - v_{q,res}^2})$ \\\\ $v_{q,lim} = sign(v_q) \cdot min(|v_q|, \sqrt{V_{max}^2 - v_{d,lim}^2})$};
+  \node[draw,  drop shadow,rectangle, fill=green!20, align = center,rounded corners=6pt, minimum width=5cm,minimum height = 3.2cm, font=\Large] at ($(Eval2.east)+(5,-4)$)(EndQ){$v_{d,res} = min(|v_d|, V_{res})$ \\\\ $v_{q,lim} = sign(v_q) \cdot min(|v_q|, \sqrt{V_{max}^2 - v_{d,res}^2})$ \\\\ $v_{d,lim} = sign(v_d) \cdot min(|v_d|, \sqrt{V_{max}^2 - v_{q,lim}^2})$};
+  \draw[-latex](Eval2.west) -| (EndD.north);
+  \draw[-latex](Eval2.east) -| (EndQ.north);
+  \node[font=\Large] at($(Eval2.west)+(-2,0.3)$){Yes};
+  \node[font=\Large] at($(Eval2.west)+(-2,-0.3)$){motor mode};
+  \node[font=\Large] at($(Eval2.east)+(2,0.3)$){No};
+  \node[font=\Large] at($(Eval2.east)+(2,-0.3)$){generator mode};
 
 .. note::
 
-    Earlier versions gave one axis 95 % of :math:`V_\mathrm{max}` and the other axis the rest, depending on the signs of
-    :math:`\omega_{el}` and :math:`i_{q,ref}`. The other axis could then get more voltage than requested.
-    After a short dip of the DC-link voltage near the voltage limit, the controller could stay in limitation and brake the motor.
+    Earlier versions always gave the other axis the full rest of the circle :math:`\sqrt{V_\mathrm{max}^2 - v_{lim}^2}` of the priority axis, also if it requested much less.
+    Example (24 V, :math:`m_\mathrm{max} = 1/\sqrt{3}`, generator mode): a request of :math:`v_d = 0.1\,\mathrm{V}`, :math:`v_q = 15\,\mathrm{V}` gave :math:`v_d = 4.33\,\mathrm{V}`, :math:`v_q = 13.16\,\mathrm{V}`, now :math:`v_d = 0.1\,\mathrm{V}`, :math:`v_q = 13.86\,\mathrm{V}`.
+    After a short dip of the DC-link voltage near the voltage limit, the current controller could stay in limitation and brake the motor.
 
 Limitation for six phases
 -------------------------
@@ -109,24 +124,13 @@ The absolute value of the :math:`xy`-voltages is
 
   	V_\mathrm{abs}^{xy} = \sqrt{v_x^2 + v_y^2}\,.
 
-.. tikz:: space vector limitation flow chart for xy-axis
-  :align: center
-  :xscale: 70
+The :math:`xy`-voltages are limited with the same rule as the :math:`dq`-voltages, with priority to the :math:`y`-axis and :math:`V_\mathrm{max}` replaced by :math:`V_\mathrm{lim}^{xy}`:
 
-  \usetikzlibrary{shapes,arrows, patterns,calc,shadows};
-  \node[draw, rectangle,  drop shadow, fill=black!20,align = center, rounded corners=6pt, minimum width=5cm,minimum height = 2.5cm, font=\Large](Eval1){$V_{abs}^{xy} > V_{lim}^{xy}$};
-  \node[draw, rectangle, drop shadow, fill=green!20, align = center, rounded corners=6pt, minimum width=5cm,minimum height = 2.5cm, font=\Large] at ($(Eval1.east)+(5,0)$)(End5){$v_{x,out} = v_x$ \\\\ $v_{y,out} = v_y$};
-  \node[draw, rectangle,  drop shadow,fill=yellow!20,align = center, rounded corners=6pt, minimum width=5cm,minimum height = 2.5cm, font=\Large] at ($(Eval1.east)+(-2.5,-5)$)(Eval3right){$|v_y| > 0.95 \cdot V_{max}$};
-  \node[draw, rectangle,  drop shadow,fill=green!20,align = center,rounded corners=6pt, minimum width=5cm,minimum height = 2.6cm, font=\Large] at ($(Eval3right.west)+(-2.2,-3)$)(End3){$v_{y,out} = 0.95 \cdot sign(v_y) \cdot V_{SV,max}$ \\\\ $v_{x,out} = sign(v_x)\cdot \sqrt{V_{max}^2 - v_{y,out}^2}$};
-  \node[draw, rectangle,  drop shadow,fill=green!20,align = center,rounded corners=6pt, minimum width=5cm,minimum height = 2.6cm, font=\Large] at ($(Eval3right.east)+(2.2,-3)$)(End4){$v_{y,out} = v_y$ \\\\ $v_{x,out} = sign(v_x)\cdot \sqrt{V_{max}^2 - v_{y,out}^2}$};
-  \draw[-latex](Eval1.south) -- (Eval3right.north);
-  \path ([xshift=5mm]Eval1.south) -- ([xshift=5mm]Eval3right.north) node[midway,font=\Large] () {Yes};
-  \draw[-latex](Eval1.east) -- (End5.west);
-  \path ([yshift=5mm]Eval1.east) -- ([yshift=5mm]End5.west) node[midway,font=\Large] () {No};
-  \draw[-latex](Eval3right.west) -| (End3.north);
-  \draw[-latex](Eval3right.east) -| (End4.north);
-  \node[font=\Large] at($(Eval3right.west)+(-1,0.3)$){Yes};
-  \node[font=\Large] at($(Eval3right.east)+(1,0.3)$){No};
+.. math::
+
+  v_{x,res} &= min(|v_x|, \sqrt{1 - 0.95^2} \cdot V_\mathrm{lim}^{xy}) \\
+  v_{y,out} &= sign(v_y) \cdot min(|v_y|, \sqrt{(V_\mathrm{lim}^{xy})^2 - v_{x,res}^2}) \\
+  v_{x,out} &= sign(v_x) \cdot min(|v_x|, \sqrt{(V_\mathrm{lim}^{xy})^2 - v_{y,out}^2})
 
 Afterwards, the :math:`dq`-voltages are limited with the resulting voltages :math:`v_{x,out}` and :math:`v_{y,out}` of the :math:`xy`-limitation according to
 
@@ -143,7 +147,7 @@ with
 being the limited voltages of the :math:`xy`-axis which will be output.
 
 
-The voltages of the :math:`dq`-subspace are limited as described above (same scaling of both axes), with :math:`V_\mathrm{max}` being replaced by :math:`V_\mathrm{lim}^{dq}`.
+The voltages of the :math:`dq`-subspace are limited according to the flowchart in :numref:`limit_flowchart`, with :math:`V_\mathrm{max}` being replaced by :math:`V_\mathrm{lim}^{dq}`.
 
 
 Sources

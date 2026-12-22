@@ -45,18 +45,22 @@ Processors halt without a breakpoint
 Close the GDB ports towards the network on Windows
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-A firewall rule blocks the GDB ports for other PCs. Programs on your PC, such as the VS Code debuggers, can still use them.
-The rule also blocks access from other PCs to any other program that uses the ports 3000 to 3005.
-It has no effect if a firewall policy of your organization ignores local rules.
+Firewall rules block the GDB ports for other PCs. Programs on your PC, such as the VS Code debuggers, can still use them.
+The rules apply to ``hw_server`` only, so other programs can still use the ports 3000 to 3005.
+They have no effect if a firewall policy of your organization ignores local rules.
 
 #. Open PowerShell as administrator.
-#. Add the rule:
+#. Add a rule for each installed Vitis and Vivado version:
 
    .. code-block:: powershell
 
-      New-NetFirewallRule -DisplayName "Block hw_server GDB ports" -Direction Inbound -Protocol TCP -LocalPort 3000-3005 -Action Block
+      Get-ChildItem C:\Xilinx\Vi*\*\bin\unwrapped\win64.o\hw_server.exe | ForEach-Object {
+          New-NetFirewallRule -DisplayName "Block hw_server GDB ports" -Direction Inbound -Program $_.FullName -Protocol TCP -LocalPort 3000-3005 -Action Block
+      }
 
-   Expected: the output contains ``Enabled : True`` and ``Action : Block``.
+   Expected: each rule in the output contains ``Enabled : True`` and ``Action : Block``.
+   If there is no output, replace ``C:\Xilinx`` with the installation folder of Vitis and Vivado.
    If you get ``Access is denied``, PowerShell does not run as administrator.
 
-To remove the rule, run ``Remove-NetFirewallRule -DisplayName "Block hw_server GDB ports"`` as administrator.
+To remove the rules, run ``Remove-NetFirewallRule -DisplayName "Block hw_server GDB ports"`` as administrator.
+After you install another Vitis or Vivado version, remove the rules and add them again.

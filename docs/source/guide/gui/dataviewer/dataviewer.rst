@@ -59,7 +59,7 @@ To load a specific log file, set the file name accordingly, like so:
 .. code-block::
 
     file_name = Logfile_list(logfile_list_index).name
-    paste file name here if you want to open a specific file
+    % paste file name here if you want to open a specific file
     file_name = 'Log_2024-03-11_99-99-99.csv';
 
 Additional settings, such as converting the log file to ``.mat`` for further usage in Matlab, can be set:

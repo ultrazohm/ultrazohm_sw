@@ -130,28 +130,14 @@ In ``javascope.c`` in function ``JavaScope_initialize(DS_Data* data)``, the arra
       // ... //
    }
 
-In ``ipc_ARM.c``, the selected channels are written to ``js_ch_selected``. The selection is decided in the :ref:`JavaScope application <JavaScope>`.
+In ``ipc_ARM.c``, ``ipc_Control_func`` writes the selected channels to ``js_ch_selected``. The selection is decided in the :ref:`JavaScope application <JavaScope>`.
+The command IDs 201 to 220 select the signals of channels 1 to 20.
 
-.. code-block:: c
-
-   extern float *js_ch_observable[JSO_ENDMARKER];
-   extern float *js_ch_selected[JS_CHANNELS];
-
-   void ipc_Control_func(uint16_t msgId, uint16_t value, DS_Data* data)
-   {
-      if (msgId == 1) {}
-      else if (msgId == 204) // SELECT_DATA_CH1_bits{
-         if ( value >= 0 && value < JSO_ENDMARKER ) {
-            js_ch_selected[0] = js_ch_observable[value];
-         }
-      }
-      else if (msgId == 205) // SELECT_DATA_CH2_bits{
-         if ( value >= 0 && value < JSO_ENDMARKER ){
-            js_ch_selected[1] = js_ch_observable[value];
-         }
-      }
-      // ... same for all other channels  //
-   }
+.. literalinclude:: ../../../../vitis/software/Baremetal/src/sw/ipc_ARM.c
+   :language: c
+   :caption: Start of ``ipc_Control_func`` in ``ipc_ARM.c`` with the selection of channels 1 and 2
+   :start-at: extern float *js_ch_observable
+   :end-before: case (203)
 
 Where ``value`` relates to an entry in ``enum JS_OberservableData`` which is also known to the JavaScope application.
 For instructions on adding new observable variables, see :ref:`JavaScope Customization <javascope_customizing>`.

@@ -433,7 +433,7 @@ mod tests {
             data.receive_fields[0].label.as_deref(),
             Some("receive_field_1")
         );
-        assert_eq!(data.receive_fields[0].unit.as_deref(), Some("RPM"));
+        assert_eq!(data.receive_fields[0].unit.as_deref(), Some("s"));
         assert_eq!(
             data.receive_fields[3].signal.as_deref(),
             Some("JSSD_FLOAT_i_q")

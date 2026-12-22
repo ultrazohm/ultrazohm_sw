@@ -72,7 +72,7 @@ There is no reliable automatic geometry negotiation.
 Invalid slow IDs cause acquisition to fail rather than attempt speculative resynchronization.
 
 The firmware queues up to 1,000,000 samples.
-On overflow it purges the backlog and discards any pending transmit buffer; if a partial frame was already sent, this can break framing.
+On overflow it purges the backlog but first finishes a frame that is already partly sent, so framing is kept across the gap.
 The host can reject implausible slow IDs but cannot prove alignment or detect every gap.
 A future firmware header is needed for strong integrity guarantees.
 No host-only layer can repair this limitation.

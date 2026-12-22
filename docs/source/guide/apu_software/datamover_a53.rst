@@ -58,8 +58,10 @@ Streaming path
 
 - ``APU_IPI_ISR`` is triggered by the IPI issued from ``ISR_Control`` on the R5, so its sample handling runs synchronously with the R5 control ISR.
 - ``APU_IPI_ISR`` invalidates the cache lines for ``MEM_SHARED_START_OCM_BANK_3_JAVASCOPE``, reads the current ``javascope_data_t`` sample, and appends it to ``js_queue`` only while a JavaScope client is connected.
-- The ISR updates the local ``javascope_data_status`` mirror and only calls ``portYIELD_FROM_ISR`` when the queue depth reaches one full batch, i.e. ``JS_SAMPLES_PER_PACKET`` samples.
+- The ISR updates the local ``javascope_data_status`` mirror.
 - ``javascope_stream_thread`` only starts building an Ethernet payload once at least one full batch is queued.
+  While fewer samples are queued, it blocks for one FreeRTOS tick, which is 10 ms at the default tick rate of 100 Hz.
+  This lets lower-priority tasks such as the lwIP thread run, also while the R5 sends no samples. Received control commands wait up to one tick.
 - The queued samples are packed into one ``NetworkSendStruct`` and sent with non-blocking ``lwip_send``, so streaming does not depend on an immediate receive-side reply from the TCP client.
 - Partial writes are tracked with ``tx_pending_offset`` and retried until the whole frame has been transmitted.
 
@@ -80,6 +82,7 @@ Connection and recovery behavior
 - When a new client becomes active, both ``js_queue`` and ``js_control_queue`` are reset so that no stale samples or commands survive the reconnect.
 - ``js_queue`` holds ``JS_QUEUE_SIZE_ELEMENTS`` = 1,000,000 samples, which corresponds to 100 s of buffering at 10 kHz. 
 - If ``js_queue`` overflows, the ISR increments the dropped counter and requests a purge. The TCP worker then resets the queue, reports how many samples were dropped or purged, and resumes real-time streaming.
+  A frame that is already partly sent is finished first, so the client keeps the frame boundaries.
 - If the TCP send buffer is full, the worker waits with ``lwip_select`` instead of busy-spinning. If transmission makes no progress for ``JS_TX_STALL_TIMEOUT_TICKS``, the socket is closed as stale.
 - If ``USE_A53_AS_ACCELERATOR_FOR_R5_ISR`` is enabled, the A53 also exchanges user data with the R5 via OCM banks 1 and 2, using cache invalidate and flush operations around those shared-memory accesses.
 

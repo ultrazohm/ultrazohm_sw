@@ -207,12 +207,12 @@ enum gui_button_mapping {
 // Do not change the first (zero) and last (end) entries.
 
 	RCV_LABELS_ZEROVALUE=0,
-	RPM,
-	Nm,
+	s,
+	us,
+	us,
 	A,
-	A,
-	V,
-	V,
+	ms,
+	-,
 	-,
 	-,
 	-,

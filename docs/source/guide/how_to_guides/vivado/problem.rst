@@ -35,7 +35,7 @@ Processors halt without a breakpoint
   A port scan from another PC is enough.
 * Solution for Vitis on Windows: Use the launch configurations of the UltraZohm.
   They replace the hardware server of Vitis by one without GDB ports.
-  This disconnects a connected Vivado hardware manager. Connect it again after the launch.
+  This interrupts a connected Vivado hardware manager. Disconnect the server in Vivado and connect it again after the launch.
 * Solution for Linux, or for Vivado without Vitis: Run ``hw_server -p0 -s tcp:127.0.0.1:3121`` in a terminal before you open Vitis or Vivado.
   ``-p0`` opens no GDB ports, and ``-s`` accepts JTAG connections from this PC only.
 * **Debug** and **Attach debugger** of the UltraZohm VS Code extension need the GDB ports.

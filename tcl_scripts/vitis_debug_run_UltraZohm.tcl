@@ -112,6 +112,26 @@ proc uz_fpga_holds_bitstream {bit_file} {
     return ""
 }
 
+# Replaces the hw_server of the Vitis IDE by one without GDB ports, because any
+# TCP connection to a GDB port halts the processors. See "Processors halt
+# without a breakpoint" in docs/source/guide/how_to_guides/vivado/problem.rst.
+proc uz_hw_server_close_gdb_ports {} {
+    # Only the IDE is connected before this script runs. The hw_server of a CLI
+    # flash ends by itself, and the VS Code debuggers need the GDB ports.
+    if {$::tcl_platform(platform) ne "windows" || [connect -list] eq ""} { return }
+    # Windows translates the state column of netstat, so the patterns skip it.
+    set sockets [exec netstat -ano -p tcp]
+    if {![regexp -line {:3121\s+\S+:0\s.*\s(\d+)\s*$} $sockets -> pid] ||
+        ![regexp -line ":3000\\s+\\S+:0\\s.*\\s$pid\\s*$" $sockets]} { return }
+    exec taskkill /F /PID $pid
+    # XSDB has to handle the closed connection here. Inside the next "rst", its
+    # handler fails and the launch stops with both cores in reset.
+    after 300
+    update
+    exec hw_server -d -I10 -p0 -s tcp:127.0.0.1:3121 <NUL >NUL 2>NUL
+    puts "INFO: Replaced hw_server by one without GDB ports."
+}
+
 
 puts "\n\n====================================================="
 puts "INFO: UZ_PROGRAMMING_MODE = $UZ_PROGRAMMING_MODE"
@@ -122,6 +142,9 @@ cd [getws]
 source [file join $::uz_vitis_script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
 uz_vitis_check_freertos_elf [file join [getws] $FREERTOS_ELF]
 #####################################################
+if {[catch {uz_hw_server_close_gdb_ports} errMsg_GDB_ports]} {
+    puts "WARNING: The GDB ports of hw_server may be open: $errMsg_GDB_ports"
+}
 connect -url tcp:127.0.0.1:3121
 puts "INFO: Connected to target on host '127.0.0.1' and port '3121'."
 #####################################################

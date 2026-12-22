@@ -1687,12 +1687,6 @@ DUAL: on falling and rising edge*/
       SYMBOL_LINK "timingR5.isr_period_us" 0
     /end MEASUREMENT
 
-    /begin MEASUREMENT System_UpTime_seconds ""
-      FLOAT32_IEEE NO_COMPU_METHOD 0 0 -3.40282346639E+38 3.40282346639E+38
-      ECU_ADDRESS 0x400AE9A0
-      SYMBOL_LINK "System_UpTime_seconds" 0
-    /end MEASUREMENT
-
     /begin MEASUREMENT interrupt_counter "ISR tick counter, live from timingR5 (complete count, no wrap)"
       A_UINT64 NO_COMPU_METHOD 0 0 0 1.84467440737E+19
       ECU_ADDRESS 0x4004F080

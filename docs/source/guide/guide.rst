@@ -196,3 +196,13 @@ Interfaces of Cabinet
    gui/ultrazohm_dataviewer/ultrazohm_dataviewer
    gui/dataviewer/dataviewer
 
+.. toctree::
+   :maxdepth: 1
+   :caption: XCP Communication
+
+   XCP/XCP_usage
+   XCP/XCP_architecture
+   XCP/XCP_diagnostics
+   XCP/XCP_testing
+   XCP/CANape
+

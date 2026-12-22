@@ -35,7 +35,7 @@
  *
  * OCM map (banks 2 and 3 = 0xFFFE0000 ... 0xFFFFFFFF, see APU_RPU_shared.h):
  *  - 0xFFFE0000 DAQ records, 112 KB
- *  - 0xFFFFC000 A53 gateway counters (uz_xcp_gateway_diag_slot_t), written by the A53
+ *  - 0xFFFFC008 A53 gateway counters (uz_xcp_gateway_diag_slot_t), written by the A53
  *  - 0xFFFFC080 DAQ position lines: producer (R5), consumer (A53)
  *  - 0xFFFFC100 response position lines: producer (R5), consumer (A53)
  *  - 0xFFFFC180 command position lines: producer (A53), consumer (R5)
@@ -45,8 +45,8 @@
  *
  * JavaScope uses 0xFFFF0000 instead; the two logging paths are compiled
  * exclusively (uz_logging_path.h). The addresses of the gateway counters are
- * also in CANape/UZ_XCP/uz.A2L (uz_xcp_gateway_*), tools/xcp_test/gen_a2l.py and
- * tools/xcp_test/xcp_poll.py: keep them in sync.
+ * also in CANape/UZ_XCP/uz.A2L (uz_xcp_gateway_*) and tools/xcp_test/xcp_poll.py:
+ * keep them in sync.
  */
 
 #include <stdint.h>
@@ -86,7 +86,7 @@
 
 #define UZ_XCP_OCM_DAQ_RECORDS_ADDR 0xFFFE0000U
 #define UZ_XCP_OCM_DAQ_RECORDS_BYTES 0x1C000U /* 112 KB: ~3 ms at 900 B per 25 us */
-#define UZ_XCP_OCM_GATEWAY_DIAG_BASE 0xFFFFC000U
+#define UZ_XCP_OCM_GATEWAY_DIAG_ADDR 0xFFFFC008U
 #define UZ_XCP_OCM_DAQ_PRODUCER_LINE_ADDR 0xFFFFC080U
 #define UZ_XCP_OCM_DAQ_CONSUMER_LINE_ADDR 0xFFFFC0C0U
 #define UZ_XCP_OCM_RESPONSE_PRODUCER_LINE_ADDR 0xFFFFC100U
@@ -99,7 +99,7 @@
 #define UZ_XCP_OCM_COMMAND_RECORDS_BYTES 0x1000U
 #define UZ_XCP_OCM_EPK_ADDR 0xFFFFFF00U
 
-#if (UZ_XCP_OCM_DAQ_RECORDS_ADDR + UZ_XCP_OCM_DAQ_RECORDS_BYTES) > UZ_XCP_OCM_GATEWAY_DIAG_BASE
+#if (UZ_XCP_OCM_DAQ_RECORDS_ADDR + UZ_XCP_OCM_DAQ_RECORDS_BYTES) > UZ_XCP_OCM_GATEWAY_DIAG_ADDR
 #error "uz_xcp_ocm.h: the DAQ records overlap the gateway counters"
 #endif
 #if (UZ_XCP_OCM_COMMAND_RECORDS_ADDR + UZ_XCP_OCM_COMMAND_RECORDS_BYTES) > UZ_XCP_OCM_EPK_ADDR
@@ -114,11 +114,8 @@
 
 /*----------------------------------------------------------------------------
  * A53 gateway counters, written by the A53 at every IPI. The XCP master reads
- * them by absolute address through the R5 engine (OCM is readable). Words 0
- * and 1 of UZ_XCP_OCM_GATEWAY_DIAG_BASE are reserved.
+ * them by absolute address through the R5 engine (OCM is readable).
  *--------------------------------------------------------------------------*/
-
-#define UZ_XCP_OCM_GATEWAY_DIAG_ADDR (UZ_XCP_OCM_GATEWAY_DIAG_BASE + 8U)
 
 /**
  * @brief Word index of each counter at UZ_XCP_OCM_GATEWAY_DIAG_ADDR. The

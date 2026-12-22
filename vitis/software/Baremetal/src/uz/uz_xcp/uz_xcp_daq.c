@@ -22,16 +22,15 @@
 typedef struct
 {
     const char *name;
-    uint32_t period_ns;
     uint32_t milliseconds;
 } uz_xcp_daq_slice_t;
 
 /* The names are the EVENT names of the A2L (CANape/UZ_XCP/uz.A2L, gen_a2l.py). */
 static const uz_xcp_daq_slice_t slices[UZ_XCP_DAQ_SLICE_COUNT] = {
-    {.name = "daq_1ms", .period_ns = 1000000U, .milliseconds = 1U},
-    {.name = "daq_10ms", .period_ns = 10000000U, .milliseconds = 10U},
-    {.name = "daq_100ms", .period_ns = 100000000U, .milliseconds = 100U},
-    {.name = "daq_1s", .period_ns = 1000000000U, .milliseconds = 1000U},
+    {.name = "daq_1ms", .milliseconds = 1U},
+    {.name = "daq_10ms", .milliseconds = 10U},
+    {.name = "daq_100ms", .milliseconds = 100U},
+    {.name = "daq_1s", .milliseconds = 1000U},
 };
 
 typedef struct
@@ -82,7 +81,7 @@ const char *uz_xcp_daq_get_slice_name(uint32_t slice)
 uint32_t uz_xcp_daq_get_slice_period_ns(uint32_t slice)
 {
     uz_assert(slice < UZ_XCP_DAQ_SLICE_COUNT);
-    return (slices[slice].period_ns);
+    return (slices[slice].milliseconds * 1000000U);
 }
 
 uint32_t uz_xcp_daq_get_worst_cycle_bytes(const uz_xcp_daq_load_t *load)

@@ -7,8 +7,6 @@
 #include "test_assert_with_exception.h"
 #include "uz_xcp_frame.h"
 
-#define MAX_CTO_BYTES 248U
-
 void setUp(void)
 {
 }
@@ -118,7 +116,7 @@ void test_uz_xcp_frame_is_valid_chain_accepts_one_frame(void)
     const uint8_t bytes[] = {2U, 0U, 0U, 0U, 0xFFU, 0x00U};
     const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
 
-    TEST_ASSERT_TRUE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES));
+    TEST_ASSERT_TRUE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES));
 }
 
 void test_uz_xcp_frame_is_valid_chain_accepts_several_frames(void)
@@ -126,7 +124,7 @@ void test_uz_xcp_frame_is_valid_chain_accepts_several_frames(void)
     const uint8_t bytes[] = {1U, 0U, 0U, 0U, 0xFFU, 3U, 0U, 0U, 0U, 0xAAU, 0xBBU, 0xCCU, 1U, 0U, 0U, 0U, 0xFEU};
     const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
 
-    TEST_ASSERT_TRUE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES));
+    TEST_ASSERT_TRUE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES));
 }
 
 void test_uz_xcp_frame_is_valid_chain_refuses_an_empty_datagram(void)
@@ -134,7 +132,7 @@ void test_uz_xcp_frame_is_valid_chain_refuses_an_empty_datagram(void)
     const uint8_t bytes[] = {0U};
     const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = 0U};
 
-    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES));
+    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES));
 }
 
 void test_uz_xcp_frame_is_valid_chain_refuses_a_frame_with_dlc_0(void)
@@ -142,7 +140,7 @@ void test_uz_xcp_frame_is_valid_chain_refuses_a_frame_with_dlc_0(void)
     const uint8_t bytes[] = {1U, 0U, 0U, 0U, 0xFFU, 0U, 0U, 0U, 0U};
     const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
 
-    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES));
+    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES));
 }
 
 void test_uz_xcp_frame_is_valid_chain_refuses_a_frame_longer_than_the_datagram(void)
@@ -150,7 +148,7 @@ void test_uz_xcp_frame_is_valid_chain_refuses_a_frame_longer_than_the_datagram(v
     const uint8_t bytes[] = {1U, 0U, 0U, 0U, 0xFFU, 4U, 0U, 0U, 0U, 0xAAU};
     const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
 
-    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES));
+    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES));
 }
 
 void test_uz_xcp_frame_is_valid_chain_refuses_1_to_3_trailing_bytes(void)
@@ -160,7 +158,7 @@ void test_uz_xcp_frame_is_valid_chain_refuses_1_to_3_trailing_bytes(void)
     {
         const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = 5U + trailing};
 
-        TEST_ASSERT_FALSE_MESSAGE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES), "trailing bytes accepted");
+        TEST_ASSERT_FALSE_MESSAGE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES), "trailing bytes accepted");
     }
 }
 
@@ -181,15 +179,7 @@ void test_uz_xcp_frame_is_valid_chain_accepts_a_dlc_above_255(void)
     const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
 
     TEST_ASSERT_TRUE(uz_xcp_frame_is_valid_chain(&datagram, 1024U));
-    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, MAX_CTO_BYTES));
-}
-
-void test_uz_xcp_frame_get_counter_reads_the_counter_field_little_endian(void)
-{
-    const uint8_t bytes[] = {1U, 0U, 0x34U, 0x12U, 0xFFU, 0U, 0U, 0U};
-    const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
-
-    TEST_ASSERT_EQUAL_UINT16(0x1234U, uz_xcp_frame_get_counter(&datagram, 0U));
+    TEST_ASSERT_FALSE(uz_xcp_frame_is_valid_chain(&datagram, UZ_XCP_MAX_CTO_BYTES));
 }
 
 void test_uz_xcp_frame_count_lost_messages_counts_each_frame_and_the_losses_it_reports(void)
@@ -330,7 +320,6 @@ void test_uz_xcp_frame_functions_assert_on_NULL(void)
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_get_dlc(NULL, 0U));
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_get_first_packet_byte(NULL, 0U));
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_is_valid_chain(NULL, 8U));
-    TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_get_counter(NULL, 0U));
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_count_lost_messages(NULL));
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_add_lost_messages(NULL, 1U));
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_stamp_counter(NULL, 0U));
@@ -350,15 +339,6 @@ void test_uz_xcp_frame_get_first_packet_byte_asserts_behind_the_datagram(void)
 
     TEST_ASSERT_EQUAL_HEX8(0xFFU, uz_xcp_frame_get_first_packet_byte(&datagram, 0U));
     TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_get_first_packet_byte(&datagram, 1U));
-}
-
-void test_uz_xcp_frame_get_counter_asserts_if_the_header_is_not_inside_the_datagram(void)
-{
-    const uint8_t bytes[5] = {0x01U, 0x00U, 0x34U, 0x12U, 0xFFU};
-    const uz_xcp_datagram_t datagram = {.bytes = bytes, .length = sizeof(bytes)};
-
-    TEST_ASSERT_EQUAL_HEX16(0x1234U, uz_xcp_frame_get_counter(&datagram, 0U));
-    TEST_ASSERT_FAIL_ASSERT((void)uz_xcp_frame_get_counter(&datagram, 2U));
 }
 
 #endif // TEST

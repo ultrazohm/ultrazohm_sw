@@ -38,7 +38,9 @@
 
 /**
  * @brief Takes over the R5 side of the three rings (empty, whichever core
- * comes first) and sets how often the A53 is told about DAQ data.
+ * comes first), sets how often the A53 is told about DAQ data and registers
+ * the engine callbacks for CONNECT and for DAQ start and stop. Call before
+ * XcpInit().
  *
  * @param isr_frequency_Hz Rate of ISR_Control, > 0
  */
@@ -73,24 +75,5 @@ void uz_xcp_transport_execute_commands(void);
  * @param dtos Skipped DTOs
  */
 void uz_xcp_transport_add_lost_dtos(uint16_t dtos);
-
-/**
- * @brief DAQ starts (engine callback, no DAQ event runs): losses not reported
- * yet belong to an earlier measurement and are forgotten.
- */
-void uz_xcp_transport_start_daq(void);
-
-/**
- * @brief DAQ stopped (engine callback, no DAQ event runs): the DTO losses
- * that no DTO has reported yet are reported by the next response, so that
- * the master sees the losses at the end of a measurement as well.
- */
-void uz_xcp_transport_stop_daq(void);
-
-/**
- * @brief A master connects (engine callback): losses of an earlier session
- * are forgotten.
- */
-void uz_xcp_transport_connect(void);
 
 #endif /* UZ_XCP_TRANSPORT_H */

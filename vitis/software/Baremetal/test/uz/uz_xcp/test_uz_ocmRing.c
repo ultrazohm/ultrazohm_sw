@@ -22,7 +22,7 @@ static uz_ocmRing_t *consumer = NULL;
 static uz_ocmRing_config_t get_valid_config(void);
 static void setup_both_sides(void);
 static uint8_t *produce(uint32_t payload_bytes, uint16_t aux, uint8_t fill);
-static uint32_t consume_all(void);
+static void consume_all(void);
 
 void setUp(void)
 {
@@ -191,7 +191,7 @@ void test_uz_ocmRing_release_writes_the_read_position_to_the_consumer_line(void)
 {
     (void)produce(4U, 0U, 0U);
 
-    (void)consume_all();
+    consume_all();
 
     TEST_ASSERT_EQUAL_UINT32(8U, consumer_line.position);
 }
@@ -232,22 +232,14 @@ void test_uz_ocmRing_read_next_sees_only_records_up_to_the_last_poll(void)
  * Refused records
  *--------------------------------------------------------------------------*/
 
-void test_uz_ocmRing_reserve_refuses_payload_0_and_counts_it(void)
+void test_uz_ocmRing_reserve_refuses_payload_0(void)
 {
-    uint8_t *const payload = uz_ocmRing_reserve(producer, 0U, 0U);
-    (void)produce(4U, 0U, 0U); /* publishes the counter */
-
-    TEST_ASSERT_NULL(payload);
-    TEST_ASSERT_EQUAL_UINT32(1U, producer_line.counter);
+    TEST_ASSERT_NULL(uz_ocmRing_reserve(producer, 0U, 0U));
 }
 
-void test_uz_ocmRing_reserve_refuses_payload_above_max_and_counts_it(void)
+void test_uz_ocmRing_reserve_refuses_payload_above_max(void)
 {
-    uint8_t *const payload = uz_ocmRing_reserve(producer, MAX_PAYLOAD_BYTES + 1U, 0U);
-    (void)produce(4U, 0U, 0U);
-
-    TEST_ASSERT_NULL(payload);
-    TEST_ASSERT_EQUAL_UINT32(1U, producer_line.counter);
+    TEST_ASSERT_NULL(uz_ocmRing_reserve(producer, MAX_PAYLOAD_BYTES + 1U, 0U));
 }
 
 void test_uz_ocmRing_reserve_accepts_payload_of_max(void)
@@ -269,19 +261,6 @@ void test_uz_ocmRing_write_position_never_reaches_the_read_position(void)
     uint8_t *const fourth = uz_ocmRing_reserve(producer, 12U, 0U);
 
     TEST_ASSERT_NULL(fourth);
-}
-
-void test_uz_ocmRing_full_ring_counts_the_refused_record(void)
-{
-    for (uint32_t i = 0U; i < 3U; i++)
-    {
-        (void)uz_ocmRing_reserve(producer, 12U, 0U);
-    }
-    (void)uz_ocmRing_reserve(producer, 12U, 0U);
-
-    (void)uz_ocmRing_publish(producer);
-
-    TEST_ASSERT_EQUAL_UINT32(1U, producer_line.counter);
 }
 
 void test_uz_ocmRing_full_ring_has_space_again_after_release(void)
@@ -308,7 +287,7 @@ void test_uz_ocmRing_reserve_reads_the_consumer_position_when_short_of_space(voi
     {
         (void)produce(12U, (uint16_t)i, 0U);
     }
-    (void)consume_all();
+    consume_all();
 
     /* No has_space_for() call: reserve must refresh the consumer position itself. */
     TEST_ASSERT_NOT_NULL(uz_ocmRing_reserve(producer, 12U, 0U));
@@ -346,7 +325,7 @@ void test_uz_ocmRing_wraps_with_a_marker_and_delivers_the_record(void)
      * record does not fit the 16-byte tail and goes to 0. */
     (void)produce(20U, 1U, 0U);
     (void)produce(20U, 2U, 0U);
-    (void)consume_all();
+    consume_all();
 
     uint8_t *const payload = produce(20U, 3U, 0x33U);
 
@@ -395,7 +374,7 @@ void test_uz_ocmRing_record_that_fills_the_tail_exactly_is_refused_when_read_pos
 void test_uz_ocmRing_record_that_fills_the_tail_exactly_fits_once_the_read_position_moved(void)
 {
     (void)produce(36U, 1U, 0U); /* 40 bytes at 0 */
-    (void)consume_all();        /* read position 40 */
+    consume_all();        /* read position 40 */
 
     uint8_t *const payload = uz_ocmRing_reserve(producer, 20U, 2U);
 
@@ -459,7 +438,7 @@ void test_uz_ocmRing_is_drained_after_the_consumer_released_everything(void)
     (void)produce(4U, 0U, 0U);
     (void)produce(4U, 0U, 0U);
 
-    (void)consume_all();
+    consume_all();
 
     TEST_ASSERT_TRUE(uz_ocmRing_is_drained(producer));
 }
@@ -503,7 +482,6 @@ void test_uz_ocmRing_length_above_max_is_skipped_up_to_the_polled_write_position
     TEST_ASSERT_EQUAL_UINT32(1U, uz_ocmRing_get_resync_count(consumer));
     TEST_ASSERT_FALSE(uz_ocmRing_has_unread(consumer));
     TEST_ASSERT_EQUAL_UINT32(16U, consumer_line.position);
-    TEST_ASSERT_EQUAL_UINT32(1U, consumer_line.counter);
 }
 
 void test_uz_ocmRing_length_0_is_corrupt(void)
@@ -763,18 +741,16 @@ static uint8_t *produce(uint32_t payload_bytes, uint16_t aux, uint8_t fill)
     return (payload);
 }
 
-/* Poll, read every record and release; returns the number of records. */
-static uint32_t consume_all(void)
+/* Poll, read every record and release. */
+static void consume_all(void)
 {
-    uint32_t count = 0U;
     uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
     (void)uz_ocmRing_poll(consumer);
     while (uz_ocmRing_read_next(consumer, &record))
     {
-        count++;
+        /* skip the record */
     }
     uz_ocmRing_release(consumer);
-    return (count);
 }
 
 #endif // TEST

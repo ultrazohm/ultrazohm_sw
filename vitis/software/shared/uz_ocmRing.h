@@ -78,14 +78,13 @@
 typedef struct uz_ocmRing_t uz_ocmRing_t;
 
 /**
- * @brief One shared position line. Only position is part of the protocol;
- * counter is a diagnostic count its owner publishes with it.
+ * @brief One shared position line: the position of its owner, padded to one
+ * cache line.
  */
 typedef struct
 {
     volatile uint32_t position;
-    volatile uint32_t counter;
-    uint32_t reserved[(UZ_OCMRING_LINE_BYTES / 4U) - 2U];
+    uint32_t padding[(UZ_OCMRING_LINE_BYTES / 4U) - 1U];
 } uz_ocmRing_line_t;
 
 /**
@@ -173,14 +172,13 @@ void uz_ocmRing_start_producer(uz_ocmRing_t *self);
  * @param aux Value for the aux field of the header
  * @return Payload start (4-byte aligned, payload_bytes rounded up to 4 bytes
  * usable), or NULL if the ring is full or payload_bytes is out of range
- * (counted as dropped)
  */
 uint8_t *uz_ocmRing_reserve(uz_ocmRing_t *self, uint32_t payload_bytes, uint16_t aux);
 
 /**
  * @brief Makes every reserved record visible to the consumer: cleans the
- * records from the data cache, then publishes the write position (and the
- * dropped-records counter) in its own line.
+ * records from the data cache, then publishes the write position in its own
+ * line.
  *
  * @param self Pointer to the ring object of the producer
  * @return Number of bytes published (records and wrap markers)
@@ -189,7 +187,8 @@ uint32_t uz_ocmRing_publish(uz_ocmRing_t *self);
 
 /**
  * @brief Checks whether the free space holds a record of payload_bytes now.
- * Reads the consumer position. The max_payload_bytes limit is not checked, so
+ * The consumer position is read from shared memory only when the last one
+ * seen leaves too little space. The max_payload_bytes limit is not checked, so
  * a caller can ask for room for several records at once (one record of their
  * total size needs at least as much space as they do).
  *

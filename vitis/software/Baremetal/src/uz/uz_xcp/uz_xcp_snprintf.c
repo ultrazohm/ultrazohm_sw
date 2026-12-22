@@ -32,7 +32,6 @@ typedef struct
 static void uz_xcp_snprintf_put(uz_xcp_snprintf_text_t *text, char character);
 static void uz_xcp_snprintf_put_string(uz_xcp_snprintf_text_t *text, const char *string);
 static void uz_xcp_snprintf_put_unsigned(uz_xcp_snprintf_text_t *text, uint32_t value);
-static void uz_xcp_snprintf_put_signed(uz_xcp_snprintf_text_t *text, int32_t value);
 
 // cppcheck-suppress misra-c2012-17.1 //. variadic like the snprintf() it replaces, the engine calls it through SNPRINTF
 int uz_xcp_snprintf(char *dest, size_t size, const char *format, ...)
@@ -55,16 +54,6 @@ int uz_xcp_snprintf(char *dest, size_t size, const char *format, ...)
         else if (conversion == 'u')
         {
             uz_xcp_snprintf_put_unsigned(&text, (uint32_t)va_arg(args, unsigned int));
-            i += 2U;
-        }
-        else if (conversion == 'd')
-        {
-            uz_xcp_snprintf_put_signed(&text, (int32_t)va_arg(args, int));
-            i += 2U;
-        }
-        else if (conversion == '%')
-        {
-            uz_xcp_snprintf_put(&text, '%');
             i += 2U;
         }
         else
@@ -111,19 +100,6 @@ static void uz_xcp_snprintf_put_unsigned(uz_xcp_snprintf_text_t *text, uint32_t 
     {
         count--;
         uz_xcp_snprintf_put(text, digits[count]);
-    }
-}
-
-static void uz_xcp_snprintf_put_signed(uz_xcp_snprintf_text_t *text, int32_t value)
-{
-    if (value < 0)
-    {
-        uz_xcp_snprintf_put(text, '-');
-        uz_xcp_snprintf_put_unsigned(text, 0U - (uint32_t)value);
-    }
-    else
-    {
-        uz_xcp_snprintf_put_unsigned(text, (uint32_t)value);
     }
 }
 #endif /* UZ_XCP_ENABLE */

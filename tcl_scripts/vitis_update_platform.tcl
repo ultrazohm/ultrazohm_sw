@@ -36,6 +36,8 @@ cd $WS_PATH
 
 # portMEMORY_BARRIER patch of the FreeRTOS BSP and the build helpers
 source [file join $::uz_vitis_script_dir vitis_patch_UltraZohm_freertos_bsp.tcl]
+# uz_vitis_apply_freertos_bsp_runtime_settings
+source [file join $::uz_vitis_script_dir vitis_configure_UltraZohm_bsp_settings.tcl]
 
 set PLATFORM_NAME 	UltraZohm
 set XSA_FOLDER 		$FOLDER_PATH/vivado_exported_xsa
@@ -57,18 +59,8 @@ platform config -updatehw $XSA_FILE
 #####################################################
 puts "Info (UltraZohm): Regenerate FreeRTOS_domain BSP"
 domain active FreeRTOS_domain
-# increase heap size of freertos, to fix javascope glitches
-# this has to be included in update_platform script, otherwise this setting is overwritten (for some strange reason)
-bsp config total_heap_size  200000000
-# UDP TX sizing for the XCP R5 gateway (rationale in
-# vitis_configure_UltraZohm_bsp_settings.tcl): transient lwip_sendto failures
-# at 40k datagrams/s with the 128K-heap/64-TX-BD lwIP defaults.
-bsp config mem_size 1048576
-bsp config memp_n_pbuf 64
-bsp config n_tx_descriptors 512
-# save FPU/NEON context for all tasks (re-applied here like the heap, since the
-# .xsa re-import resets BSP settings)
-bsp config use_task_fpu_support 2
+# the .xsa re-import resets these BSP settings
+uz_vitis_apply_freertos_bsp_runtime_settings
 platform write
 # uz_vitis_generate_platform inserts portMEMORY_BARRIER right before the platform build.
 uz_vitis_bsp_regenerate $WS_PATH FreeRTOS_domain

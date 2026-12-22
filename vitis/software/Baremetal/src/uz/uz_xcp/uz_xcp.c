@@ -21,7 +21,6 @@
 #include "uz_xcp_daq.h"
 #include "uz_xcp_engine_hooks.h"
 #include "uz_xcp_memory.h"
-#include "uz_xcp_platform.h"
 #include "uz_xcp_transport.h"
 #include "uz_xcp_ocm.h"
 #include "../uz_HAL.h"
@@ -83,8 +82,6 @@ static volatile uint32_t uz_xcp_daq_refused_count = 0U;    /**< DAQ starts refus
 typedef struct
 {
     bool is_ready;
-    tXcpEventId control_event;
-    tXcpEventId slice_events[UZ_XCP_DAQ_SLICE_COUNT];
     uint32_t last_isr_count; /* main loop: ISR count at the previous call */
 } uz_xcp_t;
 
@@ -92,12 +89,10 @@ static uz_xcp_t self = {0};
 
 static void uz_xcp_init_memory_gate(void);
 static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz);
+static tXcpEventId uz_xcp_get_slice_event(uint32_t slice);
 static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks);
 static void uz_xcp_refresh_gateway_counters(void);
 static uint8_t uz_xcp_check_memory_access(uint8_t extension, uint32_t address, uint8_t size);
-static bool uz_xcp_connect(uint8_t mode);
-static uint8_t uz_xcp_start_daq(void);
-static void uz_xcp_stop_daq(void);
 
 void uz_xcp_init(float control_isr_period_s)
 {
@@ -106,15 +101,11 @@ void uz_xcp_init(float control_isr_period_s)
     const uint32_t isr_frequency_Hz = (uint32_t)lroundf(1.0f / control_isr_period_s);
     uz_assert(isr_frequency_Hz > 0U);
     uz_xcp_daq_budget_bytes = UZ_XCP_DAQ_BUDGET_BYTES_PER_S / isr_frequency_Hz;
-    uz_xcp_platform_enable_cpu_cycles();
     uz_xcp_init_memory_gate();
     uz_xcp_daq_init(isr_frequency_Hz);
     uz_xcp_transport_init(isr_frequency_Hz);
     ApplXcpSetBaseAddr(NULL); /* XCP address = R5 address */
     ApplXcpRegisterCheckCallback(uz_xcp_check_memory_access);
-    ApplXcpRegisterConnectCallback(uz_xcp_connect);
-    ApplXcpRegisterStartDaqCallback(uz_xcp_start_daq);
-    ApplXcpRegisterStopDaqCallback(uz_xcp_stop_daq);
     const bool engine_ready = XcpInit(UZ_XCP_PROJECT_NAME, UZ_XCP_EPK, XCP_MODE_LOCAL);
     uz_assert(engine_ready);
     XcpStart(queueInit(0U), false);
@@ -163,10 +154,10 @@ uint8_t uz_xcp_check_write(uint32_t address, uint8_t size)
 
 uint8_t uz_xcp_check_daq_start(void)
 {
-    uz_xcp_daq_load_t load = {.control_cycle_bytes = XcpGetDaqEventLoad(self.control_event, NULL)};
+    uz_xcp_daq_load_t load = {.control_cycle_bytes = XcpGetDaqEventLoad(UZ_XCP_CONTROL_EVENT_CHANNEL, NULL)};
     for (uint32_t i = 0U; i < UZ_XCP_DAQ_SLICE_COUNT; i++)
     {
-        load.slice_bytes[i] = XcpGetDaqEventLoad(self.slice_events[i], NULL);
+        load.slice_bytes[i] = XcpGetDaqEventLoad(uz_xcp_get_slice_event(i), NULL);
     }
     const uint32_t worst_cycle_bytes = uz_xcp_daq_get_worst_cycle_bytes(&load);
     uz_xcp_daq_requested_bytes = worst_cycle_bytes;
@@ -205,13 +196,18 @@ static void uz_xcp_init_memory_gate(void)
  * shifted number would move every signal to another raster, so it asserts. */
 static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz)
 {
-    self.control_event = XcpCreateEvent("DAQ_R5", 1000000000U / isr_frequency_Hz, 0U);
-    uz_assert(self.control_event == UZ_XCP_CONTROL_EVENT_CHANNEL);
+    const tXcpEventId control_event = XcpCreateEvent("DAQ_R5", 1000000000U / isr_frequency_Hz, 0U);
+    uz_assert(control_event == UZ_XCP_CONTROL_EVENT_CHANNEL);
     for (uint32_t i = 0U; i < UZ_XCP_DAQ_SLICE_COUNT; i++)
     {
-        self.slice_events[i] = XcpCreateEvent(uz_xcp_daq_get_slice_name(i), uz_xcp_daq_get_slice_period_ns(i), 0U);
-        uz_assert(self.slice_events[i] == (UZ_XCP_CONTROL_EVENT_CHANNEL + 1U + i));
+        const tXcpEventId slice_event = XcpCreateEvent(uz_xcp_daq_get_slice_name(i), uz_xcp_daq_get_slice_period_ns(i), 0U);
+        uz_assert(slice_event == uz_xcp_get_slice_event(i));
     }
+}
+
+static tXcpEventId uz_xcp_get_slice_event(uint32_t slice)
+{
+    return ((tXcpEventId)(UZ_XCP_CONTROL_EVENT_CHANNEL + 1U + slice));
 }
 
 /* The engine writes the DTOs of every running DAQ list on an event straight
@@ -219,13 +215,13 @@ static void uz_xcp_create_daq_events(uint32_t isr_frequency_Hz)
 static void uz_xcp_sample_daq_events(uint64_t cycle_start_ticks)
 {
     uz_xcp_transport_begin_daq_cycle();
-    XcpEventAt(self.control_event, cycle_start_ticks);
+    XcpEventAt(UZ_XCP_CONTROL_EVENT_CHANNEL, cycle_start_ticks);
     const uint32_t due_slices = uz_xcp_daq_advance_slices();
     for (uint32_t i = 0U; i < UZ_XCP_DAQ_SLICE_COUNT; i++)
     {
         if ((due_slices & (1U << i)) != 0U)
         {
-            XcpEventAt(self.slice_events[i], cycle_start_ticks);
+            XcpEventAt(uz_xcp_get_slice_event(i), cycle_start_ticks);
         }
     }
 }
@@ -241,7 +237,7 @@ static void uz_xcp_refresh_gateway_counters(void)
     if (isr_count != self.last_isr_count)
     {
         // cppcheck-suppress misra-c2012-11.6 //. the gateway counters are at a fixed OCM address
-        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_BASE, 8U + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT));
+        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_ADDR, 4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT);
     }
     self.last_isr_count = isr_count;
 }
@@ -263,26 +259,5 @@ static uint8_t uz_xcp_check_memory_access(uint8_t extension, uint32_t address, u
         result = CRC_CMD_OK;
     }
     return (result);
-}
-
-/* Engine callbacks at CONNECT and at DAQ start and stop (command context, no
- * DAQ event runs at start and stop): the transport reports every DTO loss in
- * the transport layer counter, within one measurement and one session. */
-static bool uz_xcp_connect(uint8_t mode)
-{
-    (void)mode;
-    uz_xcp_transport_connect();
-    return (true);
-}
-
-static uint8_t uz_xcp_start_daq(void)
-{
-    uz_xcp_transport_start_daq();
-    return (CRC_CMD_OK);
-}
-
-static void uz_xcp_stop_daq(void)
-{
-    uz_xcp_transport_stop_daq();
 }
 #endif /* UZ_XCP_ENABLE */

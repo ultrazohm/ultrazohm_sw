@@ -19,74 +19,43 @@
  * on the R5 is the control ISR against the main loop, so a mutex is an IRQ
  * critical section. The names are the engine's (platform.h). */
 
-#include "uz_xcp_platform.h"
 #include "uz_logging_path.h"
 #if UZ_XCP_ENABLE
 #include <stdbool.h>
-#include "xparameters.h" /* XPAR_CPU_CORTEXR5_0_CPU_CLK_FREQ_HZ, XPAR_UZ_SYSTEM_TIMER_UPTIME_64BIT_CLOCK_FREQ_HZ */
+#include <stdint.h>
+#include "xparameters.h" /* XPAR_UZ_SYSTEM_TIMER_UPTIME_64BIT_CLOCK_FREQ_HZ */
+#include "xil_exception.h" /* Xil_ExceptionDisable, Xil_ExceptionEnable, mfcpsr */
 #include "../../third_party/xcplite/platform.h"
 #include "../uz_SystemTime/uz_AxiTimer64Bit.h"
 #include <assert.h> /* __assert_func */
 #include "xil_assert.h"
-#include "../uz_HAL.h" /* uz_printf */
+#include "../uz_HAL.h" /* uz_printf, uz_assert_not_NULL */
 
 #if CLOCK_TICKS_PER_S != XPAR_UZ_SYSTEM_TIMER_UPTIME_64BIT_CLOCK_FREQ_HZ
 #error "CLOCK_TICKS_PER_S (xcplib_r5_cfg.h) must be the frequency of the uz_SystemTime timer"
 #endif
 
-#define UZ_XCP_PLATFORM_CPSR_IRQ_DISABLED 0x80U
-
-typedef struct
-{
-    uint32_t nesting;
-    bool irq_was_disabled; /* at the outermost lock */
-} uz_xcp_platform_critical_section_t;
-
-static volatile uz_xcp_platform_critical_section_t critical_section = {0};
-
-void uz_xcp_platform_enable_cpu_cycles(void)
-{
-    uint32_t pmcr = 0U;
-    __asm__ volatile("mrc p15, 0, %0, c9, c12, 0" : "=r"(pmcr));
-    pmcr |= 1U;          /* E: counters on */
-    pmcr &= ~(1U << 3U); /* D: count every cycle, not every 64th */
-    __asm__ volatile("mcr p15, 0, %0, c9, c12, 0" ::"r"(pmcr));
-    __asm__ volatile("mcr p15, 0, %0, c9, c12, 1" ::"r"(1UL << 31U)); /* PMCNTENSET: cycle counter */
-}
-
-uint32_t uz_xcp_platform_get_cpu_cycles_per_us(void)
-{
-    const uint32_t cpu_clock_Hz = XPAR_CPU_CORTEXR5_0_CPU_CLK_FREQ_HZ;
-    return (cpu_clock_Hz / 1000000U);
-}
-
 /*----------------------------------------------------------------------------
  * Engine platform functions (platform.h)
  *--------------------------------------------------------------------------*/
 
+/* The mutex word keeps the IRQ mask bit from before the lock, so the unlock
+ * leaves IRQs masked if they were. Not recursive: the engine has one mutex and
+ * locks it only while it creates events. */
 void platformMutexLock(MUTEX *m)
 {
-    (void)m;
-    uint32_t cpsr = 0U;
-    __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr)::"memory");
-    __asm__ volatile("cpsid i" ::: "memory");
-    if (critical_section.nesting == 0U)
-    {
-        critical_section.irq_was_disabled = ((cpsr & UZ_XCP_PLATFORM_CPSR_IRQ_DISABLED) != 0U);
-    }
-    critical_section.nesting++;
+    uz_assert_not_NULL(m);
+    const uint32_t irq_was_masked = mfcpsr() & XIL_EXCEPTION_IRQ;
+    Xil_ExceptionDisable();
+    *m = irq_was_masked;
 }
 
 void platformMutexUnlock(MUTEX *m)
 {
-    (void)m;
-    if (critical_section.nesting > 0U)
+    uz_assert_not_NULL(m);
+    if (*m == 0U)
     {
-        critical_section.nesting--;
-        if ((critical_section.nesting == 0U) && (!critical_section.irq_was_disabled))
-        {
-            __asm__ volatile("cpsie i" ::: "memory");
-        }
+        Xil_ExceptionEnable();
     }
 }
 
@@ -94,15 +63,8 @@ void mutexInit(MUTEX *m, bool recursive, uint32_t spinCount)
 {
     (void)recursive;
     (void)spinCount;
-    if (m != NULL)
-    {
-        *m = 0U; /* unused: the critical section is global */
-    }
-}
-
-void mutexDestroy(MUTEX *m)
-{
-    (void)m;
+    uz_assert_not_NULL(m);
+    *m = 0U;
 }
 
 bool clockInit(void)

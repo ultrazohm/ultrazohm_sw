@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
 isr_jitter.py - record the timing of the UltraZohm control ISR in every
-control cycle over XCP (Option Z) and show where its jitter comes from.
+control cycle over XCP and show where its jitter comes from.
 
 One DAQ list on DAQ_R5 carries, for every control cycle:
   - the DAQ time stamp: the start of ISR_Control (uz_SystemTime timer, 10 ns),
   - timingR5.isr_period_us, .isr_execution_time_us (of the previous cycle)
     and .interrupt_counter.
-Optional load that resembles a CANape measurement:
-  --load-r5 N        N more bytes per cycle on DAQ_R5, read from Global_Data
-  --load-1ms N       N bytes on daq_1ms, read from Global_Data
-                     daq_1ms (92 bytes, 9 ODT entries); or a number of bytes
+Optional load that resembles a CANape measurement, read from --load-symbol
+(default Global_Data):
+  --load-r5 N        N more bytes per control cycle on DAQ_R5
+  --load-1ms N       a second DAQ list of N bytes on daq_1ms
 
 The evaluation shows the spread of execution time, period and start delay,
 the average over the phase of a 1 ms period (the time slices fire once per
@@ -42,7 +42,6 @@ import xcp_poll as xp  # noqa: E402
 TIMING_LEN = 16                # timingR5: isr_period_us f32, isr_execution_time_us f32, interrupt_counter u64
 REC = struct.Struct("<IIff")  # ts, counter low word, period, exec
 MAGIC = b"ISRJITTER2\n"
-MAX_ENTRY = 240
 
 
 def nm_symbols(elf, nm):
@@ -63,7 +62,7 @@ def nm_symbols(elf, nm):
 def split_entries(addr, size):
     out = []
     while size > 0:
-        n = min(MAX_ENTRY, size)
+        n = min(xp.MAX_ODT_ENTRY_SIZE, size)
         out.append((addr, n))
         addr += n
         size -= n
@@ -85,30 +84,6 @@ def group_odts(entries, max_dto):
     return odts
 
 
-def daq_setup(x, lists):
-    """lists: [(event, odts)] -> first PID of every list. Dynamic DAQ,
-    time stamps on, prescaler 1, all lists started together."""
-    x._cmd_checked("FREE_DAQ", bytes([0xD6]))
-    x._cmd_checked("ALLOC_DAQ", bytes([0xD5, 0]) + struct.pack("<H", len(lists)))
-    for d, (_ev, odts) in enumerate(lists):
-        x._cmd_checked("ALLOC_ODT", bytes([0xD4, 0]) + struct.pack("<H", d) + bytes([len(odts)]))
-    for d, (_ev, odts) in enumerate(lists):
-        for o, entries in enumerate(odts):
-            x._cmd_checked("ALLOC_ODT_ENTRY", bytes([0xD3, 0]) + struct.pack("<H", d) + bytes([o, len(entries)]))
-    for d, (_ev, odts) in enumerate(lists):
-        for o, entries in enumerate(odts):
-            x._cmd_checked("SET_DAQ_PTR", bytes([0xE2, 0]) + struct.pack("<H", d) + bytes([o, 0]))
-            for addr, size in entries:
-                x._cmd_checked("WRITE_DAQ", bytes([0xE1, 0xFF, size, 0]) + struct.pack("<I", addr))
-    pids = []
-    for d, (ev, _odts) in enumerate(lists):
-        x._cmd_checked("SET_DAQ_LIST_MODE", bytes([0xE0, 0x10]) + struct.pack("<HH", d, ev) + bytes([1, 0]))
-        resp = x._cmd_checked("START_STOP_DAQ_LIST", bytes([0xDE, 0x02]) + struct.pack("<H", d))
-        pids.append(resp[1] if len(resp) > 1 else 0)
-    x._cmd_checked("START_STOP_SYNCH", bytes([0xDD, 0x01]))
-    return pids
-
-
 def record(args):
     syms = nm_symbols(args.elf, args.nm)
     if "timingR5" not in syms:
@@ -119,15 +94,12 @@ def record(args):
         if args.load_r5 > size:
             print("[!] %s has %d bytes, the load reads past it" % (args.load_symbol, size))
         entries += split_entries(base, args.load_r5)
-    lists = [(0, None, entries)]
     load_1ms = []
-    if args.load_1ms not in ("", "none", "0"):
-        load_1ms = split_entries(syms[args.load_symbol][0], int(args.load_1ms))
-    if load_1ms:
-        lists.append((1, None, load_1ms))
+    if args.load_1ms > 0:
+        load_1ms = split_entries(syms[args.load_symbol][0], args.load_1ms)
 
     x = xp.XcpUdp(args.ip, args.port)
-    x.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
+    x.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, xp.RCVBUF_BYTES)
     ts_a, cnt_a = array.array("I"), array.array("I")
     per_a, exe_a = array.array("f"), array.array("f")
     n_1ms = 0
@@ -137,16 +109,19 @@ def record(args):
         x.drain()
         tick_s = x.daq_timestamp_tick_s()
         ql_addr = syms.get("uz_xcp_transport_dto_lost_count", (None,))[0]
-        ql0 = struct.unpack("<I", x.short_upload(ql_addr, 4))[0] if ql_addr else 0
-        daq_lists = [(ev, group_odts(ent, info["max_dto"])) for ev, _n, ent in lists]
+        ql0 = x.read_u32(ql_addr) if ql_addr else 0
+        # (event, prescaler, ODTs): list 0 on DAQ_R5, list 1 on daq_1ms.
+        daq_lists = [(0, 1, group_odts(entries, info["max_dto"]))]
+        if load_1ms:
+            daq_lists.append((1, 1, group_odts(load_1ms, info["max_dto"])))
         per_cycle = sum(s for _a, s in entries)
         print("[i] DAQ_R5: %d bytes per cycle in %d ODT(s)%s" %
-              (per_cycle, len(daq_lists[0][1]),
+              (per_cycle, len(daq_lists[0][2]),
                (", daq_1ms: %d bytes" % sum(s for _a, s in load_1ms)) if load_1ms else ""))
         # DTO header [odt u8][fill u8][daq u16]: the ODT number counts from 0
         # in every list (RELATIVE_WORD_ALIGNED), so the DAQ number tells the
-        # lists apart. List 0 = DAQ_R5, list 1 = daq_1ms.
-        daq_setup(x, daq_lists)
+        # lists apart.
+        x.daq_setup(daq_lists)
         need = 8 + TIMING_LEN
         print("[+] recording %g s ..." % args.seconds)
         x.sock.settimeout(0.5)
@@ -174,7 +149,7 @@ def record(args):
                 o += 4 + dlc
         x.daq_stop()
         x.drain()
-        ql1 = struct.unpack("<I", x.short_upload(ql_addr, 4))[0] if ql_addr else 0
+        ql1 = x.read_u32(ql_addr) if ql_addr else 0
     finally:
         x.disconnect()
         x.close()
@@ -307,12 +282,12 @@ def analyze(meta, data, spike_us=0.5, fold=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ip", help="board IP address")
-    ap.add_argument("--port", type=int, default=5556)
+    ap.add_argument("--port", type=int, default=xp.XCP_PORT)
     ap.add_argument("--seconds", type=float, default=10.0, help="recording time (default 10)")
-    ap.add_argument("--elf", default=xp.DEFAULT_ELF, help="R5 ELF (default: workspace Baremetal.elf)")
-    ap.add_argument("--nm", default=xp.DEFAULT_NM)
+    ap.add_argument("--elf", default=xp.DEFAULT_ELF_R5, help="R5 ELF (default: workspace Baremetal.elf)")
+    ap.add_argument("--nm", default=xp.DEFAULT_NM_R5)
     ap.add_argument("--load-r5", type=int, default=0, help="extra bytes per cycle on DAQ_R5 (from --load-symbol)")
-    ap.add_argument("--load-1ms", default="none", help="bytes on daq_1ms (from --load-symbol)")
+    ap.add_argument("--load-1ms", type=int, default=0, help="bytes on daq_1ms (from --load-symbol)")
     ap.add_argument("--load-symbol", default="Global_Data", help="source of the byte loads (default Global_Data)")
     ap.add_argument("--spike-us", type=float, default=0.5, help="spike threshold above the median (default 0.5)")
     ap.add_argument("--fold", type=int, default=None, help="cycles per 1 ms profile (default from the period)")

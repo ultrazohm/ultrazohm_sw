@@ -29,7 +29,7 @@
 
 /**
  * @brief UDP port the gateway listens on (CANape and xcp_poll.py connect here;
- * printed by print_xcp_app_header() in sw/ethernet.c).
+ * printed by start_logging_server() in sw/ethernet.c).
  */
 #ifndef UZ_XCP_GATEWAY_UDP_PORT
 #define UZ_XCP_GATEWAY_UDP_PORT 5556U
@@ -70,8 +70,8 @@
 #endif
 
 /**
- * @brief Result of uz_xcp_gateway_init(). main.c prints the value on the
- * serial console.
+ * @brief Result of uz_xcp_gateway_init(). start_logging_server() in
+ * sw/ethernet.c prints the value on the serial console.
  */
 typedef enum
 {

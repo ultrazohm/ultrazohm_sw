@@ -29,8 +29,8 @@
 
 /**
  * @brief Writes the formatted text into dest, like snprintf(), but knows only
- * the conversions %s, %u, %d and %%. Any other conversion is copied as text
- * and takes no argument. The text is cut to size - 1 characters and is always
+ * the conversions %s and %u. Any other conversion is copied as text and takes
+ * no argument. The text is cut to size - 1 characters and is always
  * terminated.
  *
  * @param dest Destination with room for size bytes, not NULL

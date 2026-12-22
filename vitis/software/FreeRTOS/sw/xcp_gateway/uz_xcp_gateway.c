@@ -194,7 +194,7 @@ static uz_xcp_gateway_ipi_handler_t ipi_handler = {0};
 /*
  * Measurement variables, mirrored to the OCM at every IPI (see
  * uz_xcp_gateway_publish_diagnostics()) so the master reads them through the
- * R5; tools/xcp_test/gen_a2l.py names the OCM slots like these variables.
+ * R5; tools/xcp_test/xcp_poll.py names the OCM slots like these variables.
  * They stay at file scope although most are used in one function only (MISRA
  * 8.9): the debugger finds them by name.
  */
@@ -438,14 +438,13 @@ static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
 }
 
 /* Packs consecutive DTOs of the DAQ ring into datagram-sized segments and
- * queues every full one. The last segment stays in ipi_handler.daq_segment. */
+ * queues every full one. ipi_handler.daq_segment is empty at the start
+ * (uz_xcp_gateway_queue_daq_segment()) and holds the last segment at the end. */
 static bool uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_woken)
 {
     bool enqueued = false;
     uint32_t taken_bytes = 0U;
     uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
-    ipi_handler.daq_segment.length = 0U;
-    ipi_handler.daq_segment_dtos = 0U;
     bool has_record = uz_ocmRing_read_next(gateway.rings.daq, &record);
     while (has_record)
     {
@@ -659,13 +658,10 @@ static uz_xcp_gateway_session_commands_t uz_xcp_gateway_find_session_commands(co
  * closed session. */
 static void uz_xcp_gateway_print_master(const char *what, const struct sockaddr_in *master)
 {
-    const uint32_t address = lwip_ntohl(master->sin_addr.s_addr);
-    const uint32_t octet_1 = (address >> 24U) & 0xFFU;
-    const uint32_t octet_2 = (address >> 16U) & 0xFFU;
-    const uint32_t octet_3 = (address >> 8U) & 0xFFU;
-    const uint32_t octet_4 = address & 0xFFU;
+    ip4_addr_t address = {0};
+    inet_addr_to_ip4addr(&address, &master->sin_addr);
     const uint16_t port = lwip_ntohs(master->sin_port);
-    xil_printf("APU: XCP %s %d.%d.%d.%d:%d\r\n", what, (int)octet_1, (int)octet_2, (int)octet_3, (int)octet_4, (int)port);
+    xil_printf("APU: XCP %s %d.%d.%d.%d:%d\r\n", what, (int)ip4_addr1(&address), (int)ip4_addr2(&address), (int)ip4_addr3(&address), (int)ip4_addr4(&address), (int)port);
 }
 
 /*----------------------------------------------------------------------------

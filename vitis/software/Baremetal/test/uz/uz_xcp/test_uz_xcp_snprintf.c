@@ -52,15 +52,6 @@ void test_uz_xcp_snprintf_writes_zero_and_the_largest_unsigned(void)
     TEST_ASSERT_EQUAL_STRING("0 4294967295", text);
 }
 
-void test_uz_xcp_snprintf_writes_signed_values(void)
-{
-    char text[40];
-
-    (void)uz_xcp_snprintf(text, sizeof(text), "%d %d %d %d", -12, 0, 2147483647, (-2147483647 - 1));
-
-    TEST_ASSERT_EQUAL_STRING("-12 0 2147483647 -2147483648", text);
-}
-
 void test_uz_xcp_snprintf_cuts_the_text_and_returns_the_full_length(void)
 {
     char text[5] = {'x', 'x', 'x', 'x', 'x'};
@@ -81,14 +72,14 @@ void test_uz_xcp_snprintf_with_size_one_writes_only_the_termination(void)
     TEST_ASSERT_EQUAL_INT(2, length);
 }
 
-void test_uz_xcp_snprintf_writes_percent_and_copies_other_conversions(void)
+void test_uz_xcp_snprintf_copies_other_conversions_as_text(void)
 {
     char text[16];
 
-    const int length = uz_xcp_snprintf(text, sizeof(text), "100%% %x %");
+    const int length = uz_xcp_snprintf(text, sizeof(text), "%d %x %% %");
 
-    TEST_ASSERT_EQUAL_STRING("100% %x %", text);
-    TEST_ASSERT_EQUAL_INT(9, length);
+    TEST_ASSERT_EQUAL_STRING("%d %x %% %", text);
+    TEST_ASSERT_EQUAL_INT(10, length);
 }
 
 void test_uz_xcp_snprintf_writes_a_null_string_as_null(void)

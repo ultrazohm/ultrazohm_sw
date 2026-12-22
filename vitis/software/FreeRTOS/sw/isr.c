@@ -24,7 +24,7 @@
 #include "../defines.h"
 #include "APU_RPU_shared.h"
 #include "xil_cache.h"
-#if LOGGING_PATH_XCP_R5_GATEWAY
+#if UZ_XCP_ENABLE
 #include "xcp_gateway/uz_xcp_gateway.h"
 #if (USE_A53_AS_ACCELERATOR_FOR_R5_ISR == TRUE)
 #error "USE_A53_AS_ACCELERATOR_FOR_R5_ISR (APU_RPU_shared.h) needs UZ_LOGGING_PATH_JAVASCOPE (uz_logging_path.h): the exchange with the R5 is part of the JavaScope branch of APU_IPI_ISR"
@@ -63,7 +63,7 @@ static void uz_a53_gic_reset_active_ipi_interrupts(XScuGic *Gic);
  */
 void APU_IPI_ISR(void *data)
 {
-#if LOGGING_PATH_XCP_R5_GATEWAY
+#if UZ_XCP_ENABLE
 	/* XCP logging path: ferry OCM <-> UDP only (no JavaScope).
 	 * Clear the IPI status FIRST: a trigger arriving while we handle this one
 	 * then stays pending and re-fires. A wiped trigger would leave a response
@@ -150,7 +150,7 @@ void APU_IPI_ISR(void *data)
 		i_lifecheck_apu_ipi_isr =0;
 	}
 
-#endif /* LOGGING_PATH_XCP_R5_GATEWAY else */
+#endif /* UZ_XCP_ENABLE else */
 }
 
 
@@ -202,6 +202,7 @@ int initialize_ipi_runtime(){
 		return XST_FAILURE;
 	}
 
+#if !UZ_XCP_ENABLE
 	// Queue R5 JavaScope samples for the TCP worker.
 	js_queue = xQueueCreate(JS_QUEUE_SIZE_ELEMENTS, sizeof(struct javascope_data_t));
 	if (js_queue == NULL){
@@ -215,6 +216,7 @@ int initialize_ipi_runtime(){
 		uz_printf("APU: Error: Control queue creation failed\r\n");
 		return XST_FAILURE;
 	}
+#endif /* the XCP gateway has its own queues (sw/xcp_gateway) */
 
 	// Connect and enable the APU GIC interrupt for incoming R5 IPIs.
 	Status = Apu_GicInit(&GIC_instance, XPAR_XIPIPSU_0_INT_ID,(Xil_ExceptionHandler)APU_IPI_ISR, &IPI_instance);

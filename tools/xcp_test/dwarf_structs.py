@@ -40,7 +40,6 @@ import subprocess
 import sys
 
 DEFAULT_OBJDUMP_R5 = r"C:\Xilinx\Vitis\2022.2\gnu\armr5\nt\gcc-arm-none-eabi\bin\armr5-none-eabi-objdump.exe"
-DEFAULT_OBJDUMP_A53 = r"C:\Xilinx\Vitis\2022.2\gnu\aarch64\nt\aarch64-none\bin\aarch64-none-elf-objdump.exe"
 
 # (encoding class, byte size) -> (A2L data type, lower limit, upper limit)
 A2L_TYPES = {

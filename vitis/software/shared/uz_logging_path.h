@@ -14,9 +14,8 @@
  * The R5 publishes its setting in the OCM at boot (APU_RPU_shared.h); the A53
  * prints a warning on the serial console if the two builds disagree.
  *
- * The switches the code uses are derived from this value:
- *   UZ_XCP_ENABLE (below)   : the XCP code of both applications
- *   FreeRTOS/defines.h      : LOGGING_PATH_JAVASCOPE, LOGGING_PATH_XCP_R5_GATEWAY
+ * The code of both applications uses UZ_XCP_ENABLE (below), which is derived
+ * from this value.
  ******************************************************************************/
 #ifndef UZ_LOGGING_PATH_H_
 #define UZ_LOGGING_PATH_H_

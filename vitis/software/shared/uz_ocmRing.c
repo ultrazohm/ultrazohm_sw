@@ -44,7 +44,6 @@ struct uz_ocmRing_t
     uint32_t write_position;     /* the next record goes here               */
     uint32_t published_position; /* write position the consumer can see     */
     uint32_t read_position_seen; /* consumer position at the last check     */
-    uint32_t dropped_records;    /* records refused: ring full or too large */
     /* consumer side */
     uint32_t read_position;       /* the next record to read            */
     uint32_t write_position_seen; /* producer position at the last poll */
@@ -55,6 +54,7 @@ static uint32_t instance_counter = 0U;
 static uz_ocmRing_t instances[UZ_OCMRING_MAX_INSTANCES] = {0};
 
 static uz_ocmRing_t *uz_ocmRing_allocation(void);
+static bool uz_ocmRing_is_valid_position(const uz_ocmRing_t *self, uint32_t position);
 static uint32_t uz_ocmRing_sanitize_position(const uz_ocmRing_t *self, uint32_t position);
 static uint32_t uz_ocmRing_get_distance(const uz_ocmRing_t *self, uint32_t from, uint32_t to);
 static void uz_ocmRing_clean_records(const uz_ocmRing_t *self, uint32_t from, uint32_t to);
@@ -146,7 +146,6 @@ void uz_ocmRing_start_producer(uz_ocmRing_t *self)
     self->write_position = self->read_position_seen;
     self->published_position = self->read_position_seen;
     self->config.producer_line->position = self->write_position;
-    self->config.producer_line->counter = self->dropped_records;
     uz_ocmRing_clean_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
 
@@ -181,10 +180,6 @@ uint8_t *uz_ocmRing_reserve(uz_ocmRing_t *self, uint32_t payload_bytes, uint16_t
             payload = &self->config.records[start + UZ_OCMRING_HEADER_BYTES];
         }
     }
-    if (payload == NULL)
-    {
-        self->dropped_records++;
-    }
     return (payload);
 }
 
@@ -197,7 +192,6 @@ uint32_t uz_ocmRing_publish(uz_ocmRing_t *self)
     {
         uz_ocmRing_clean_records(self, self->published_position, self->write_position); /* ends with a barrier */
         self->config.producer_line->position = self->write_position;
-        self->config.producer_line->counter = self->dropped_records;
         uz_ocmRing_clean_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
         self->published_position = self->write_position;
     }
@@ -208,8 +202,14 @@ bool uz_ocmRing_has_space_for(uz_ocmRing_t *self, uint32_t payload_bytes)
 {
     uz_assert_not_NULL(self);
     uz_assert(self->side == UZ_OCMRING_SIDE_PRODUCER);
-    uz_ocmRing_refresh_read_position(self);
-    return (uz_ocmRing_find_space(self, uz_ocmRing_get_record_bytes(payload_bytes), self->read_position_seen) != self->config.size_bytes);
+    const uint32_t record_bytes = uz_ocmRing_get_record_bytes(payload_bytes);
+    bool has_space = (uz_ocmRing_find_space(self, record_bytes, self->read_position_seen) != self->config.size_bytes);
+    if (!has_space)
+    {
+        uz_ocmRing_refresh_read_position(self);
+        has_space = (uz_ocmRing_find_space(self, record_bytes, self->read_position_seen) != self->config.size_bytes);
+    }
+    return (has_space);
 }
 
 bool uz_ocmRing_is_drained(uz_ocmRing_t *self)
@@ -234,7 +234,6 @@ void uz_ocmRing_start_consumer(uz_ocmRing_t *self)
     self->read_position = uz_ocmRing_sanitize_position(self, self->config.producer_line->position);
     self->write_position_seen = self->read_position;
     self->config.consumer_line->position = self->read_position;
-    self->config.consumer_line->counter = self->resync_count;
     uz_ocmRing_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
 
@@ -244,9 +243,8 @@ uint32_t uz_ocmRing_poll(uz_ocmRing_t *self)
     uz_assert(self->side == UZ_OCMRING_SIDE_CONSUMER);
     uz_ocmRing_invalidate_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
     const uint32_t write_position = self->config.producer_line->position;
-    const bool position_valid = (write_position < self->config.size_bytes) && ((write_position & 3U) == 0U);
     uint32_t available_bytes = 0U;
-    if (position_valid) /* otherwise it is checked again at the next poll */
+    if (uz_ocmRing_is_valid_position(self, write_position)) /* otherwise it is checked again at the next poll */
     {
         if (write_position != self->write_position_seen)
         {
@@ -315,7 +313,6 @@ void uz_ocmRing_release(uz_ocmRing_t *self)
     uz_assert_not_NULL(self);
     uz_assert(self->side == UZ_OCMRING_SIDE_CONSUMER);
     self->config.consumer_line->position = self->read_position;
-    self->config.consumer_line->counter = self->resync_count;
     uz_ocmRing_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
 
@@ -340,11 +337,16 @@ static uz_ocmRing_t *uz_ocmRing_allocation(void)
     return (self);
 }
 
+static bool uz_ocmRing_is_valid_position(const uz_ocmRing_t *self, uint32_t position)
+{
+    return ((position < self->config.size_bytes) && ((position & 3U) == 0U));
+}
+
 /* A position read from shared memory; anything that is not one becomes 0. */
 static uint32_t uz_ocmRing_sanitize_position(const uz_ocmRing_t *self, uint32_t position)
 {
     uint32_t sanitized = 0U;
-    if ((position < self->config.size_bytes) && ((position & 3U) == 0U))
+    if (uz_ocmRing_is_valid_position(self, position))
     {
         sanitized = position;
     }

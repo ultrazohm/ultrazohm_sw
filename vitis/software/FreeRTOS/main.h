@@ -40,6 +40,9 @@ extern "C" {
 #define THREAD_PRIO_NETWORK_BRINGUP         THREAD_PRIO_DEFAULT
 #define THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER THREAD_PRIO_DEFAULT
 #define THREAD_PRIO_JAVASCOPE_STREAM         3U
+// The XCP gateway tasks need the priority of lwIP's tcpip thread (DEFAULT_THREAD_PRIO), see sw/xcp_gateway/uz_xcp_gateway.c
+#define THREAD_PRIO_XCP_GATEWAY             THREAD_PRIO_DEFAULT
+#define THREAD_STACKSIZE_XCP_GATEWAY        2048U
 #define THREAD_PRIO_XEMACIF_INPUT           3U
 
 // Period (in ms) of the endless loop in i2cio_thread()
@@ -103,8 +106,7 @@ typedef struct		// One JavaScope TCP frame: status plus batched slow-data and 20
 
 // ========== Functions and Threads ======================================================================
 int main_thread();
-void print_javascope_app_header(ip_addr_t *ip);
-void start_xcp_gateway(ip_addr_t *ip);
+void start_logging_server(ip_addr_t *ip);
 void javascope_socket_manager_thread(void *p);
 void lwip_init();
 

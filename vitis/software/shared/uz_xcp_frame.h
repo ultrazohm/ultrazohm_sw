@@ -83,16 +83,6 @@ uint8_t uz_xcp_frame_get_first_packet_byte(const uz_xcp_datagram_t *datagram, ui
 bool uz_xcp_frame_is_valid_chain(const uz_xcp_datagram_t *datagram, uint32_t max_dlc);
 
 /**
- * @brief Counter field of a frame checked with uz_xcp_frame_get_dlc(). Before
- * the A53 stamps it: the messages lost just before this one.
- *
- * @param datagram The datagram
- * @param offset Start of the frame
- * @return Counter field
- */
-uint16_t uz_xcp_frame_get_counter(const uz_xcp_datagram_t *datagram, uint32_t offset);
-
-/**
  * @brief Messages a datagram stands for if it is dropped before its counters
  * are stamped: its frames plus the losses their counter fields report. Stops
  * at the first frame uz_xcp_frame_get_dlc() refuses.

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-gen_a2l.py - generate a CANape-loadable A2L for the UltraZohm Option Z slave
+gen_a2l.py - generate a CANape-loadable A2L for the UltraZohm XCP slave
 (XCPlite engine on the R5, A53 UDP<->OCM gateway).
 
 Link-time addresses change on every build, so the A2L is (re)generated from the
 freshly built R5 ELF (Baremetal.elf).  The script reads the symbol addresses
 with the Vitis 'nm' tool and emits an A2L containing:
 
-  - MOD_COMMON (little-endian), RECORD_LAYOUTs and an identity COMPU_METHOD
+  - MOD_COMMON (little-endian) and an identity COMPU_METHOD
   - MEASUREMENT objects for the requested R5 symbols (--symbols name:type,...)
     and, with --diag, the R5 loss/health counters; the A53 gateway counters
     mirrored into OCM are always included (fixed addresses, no ELF needed)
@@ -32,68 +32,32 @@ Notes:
 
 import argparse
 import os
-import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # dwarf_structs.py lives next to this file
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # dwarf_structs.py and xcp_poll.py live next to this file
 import dwarf_structs  # noqa: E402
+import xcp_poll as xp  # noqa: E402
 
-_REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-DEFAULT_ELF = os.path.join(_REPO, "vitis", "workspace", "Baremetal", "Debug", "Baremetal.elf")
-DEFAULT_NM = r"C:\Xilinx\Vitis\2022.2\gnu\armr5\nt\gcc-arm-none-eabi\bin\armr5-none-eabi-nm.exe"
 DEFAULT_OUT = os.path.join(os.path.dirname(__file__), "UltraZohm_XCP.a2l")
 
-# R5 symbols. TYPE -> (A2L datatype, lower, upper).
-SYM_TYPEMAP = {
-    "u8": ("UBYTE", "0", "255"), "u16": ("UWORD", "0", "65535"),
-    "u32": ("ULONG", "0", "4294967295"),
-    "i32": ("SLONG", "-2147483648", "2147483647"),
-    "f32": ("FLOAT32_IEEE", "-3.4E38", "3.4E38"),
+# TYPE of an R5 symbol (--symbols) -> key of dwarf_structs.A2L_TYPES.
+SYM_TYPES = {
+    "u8": ("unsigned", 1), "u16": ("unsigned", 2), "u32": ("unsigned", 4),
+    "i32": ("signed", 4), "f32": ("float", 4),
 }
 
-# DAQ rasters of the R5 engine, in the order uz_xcp_init() creates them
-# (uz/uz_xcp/uz_xcp.c, uz_xcp_daq.c): (name, channel, TIME_CYCLE, TIME_UNIT). The unit codes are
-# the ASAM ones GET_DAQ_EVENT_INFO derives from the event cycle time
+# DAQ rasters of the R5 engine (xp.R5_EVENT_NAMES): channel -> (TIME_CYCLE, TIME_UNIT).
+# The unit codes are the ASAM ones GET_DAQ_EVENT_INFO derives from the event cycle time
 # (0x02 = 100 ns, 0x04 = 10 us, 0x05 = 100 us, 0x06 = 1 ms, 0x07 = 10 ms).
 # Channel 0 follows the ISR rate: 250 x 100 ns = 25 us at the default 40 kHz.
-R5_EVENTS = [
-    ("DAQ_R5", 0, 0xFA, 0x02),
-    ("daq_1ms", 1, 0x64, 0x04),
-    ("daq_10ms", 2, 0x64, 0x05),
-    ("daq_100ms", 3, 0x64, 0x06),
-    ("daq_1s", 4, 0x64, 0x07),
-]
+R5_EVENT_CYCLES = {0: (0xFA, 0x02), 1: (0x64, 0x04), 2: (0x64, 0x05), 3: (0x64, 0x06), 4: (0x64, 0x07)}
 
-# A53 gateway counters, mirrored every IPI to fixed OCM addresses
-# (vitis/software/shared/uz_xcp_ocm.h, enum uz_xcp_gateway_diag_slot_t),
-# independent of any build, read by the master through the R5 engine. Keep in
-# sync with that enum.
-A53_DIAG_ADDR = 0xFFFFC008
-# (slot, name)
-A53_DIAG_COUNTERS = list(enumerate([
-    "uz_xcp_gateway_ring_resync_count", "uz_xcp_gateway_daq_level_max_bytes", "uz_xcp_gateway_command_dropped_count",
-    "uz_xcp_gateway_drain_capped_count", "uz_xcp_gateway_daq_queue_dropped_count", "uz_xcp_gateway_response_queue_dropped_count",
-    "uz_xcp_gateway_command_count", "uz_xcp_gateway_dto_count", "uz_xcp_gateway_tx_malformed_count",
-    "uz_xcp_gateway_rx_malformed_count", "uz_xcp_gateway_sendto_error_count", "uz_xcp_gateway_sendto_dropped_count",
-    "uz_xcp_gateway_ipi_count", "uz_xcp_gateway_daq_queue_level", "uz_xcp_gateway_master_lost_count",
-    "uz_xcp_gateway_daq_queue_dropped_dto_count",
-]))
 # R5-side loss/health counters (u32, static in uz/uz_xcp/uz_xcp.c and uz_xcp_transport.c), added with --diag.
 R5_DIAG_SYMBOLS = [
     "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_lost_count", "uz_xcp_transport_response_count",
     "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count", "uz_xcp_transport_command_corrupt_count",
     "uz_xcp_write_denied_count", "uz_xcp_control_cycle_count",
 ]
-
-
-def nm_addresses(elf, nm):
-    out = subprocess.check_output([nm, elf], text=True, stderr=subprocess.DEVNULL)
-    addrs = {}
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) >= 3:
-            addrs[p[2]] = int(p[0], 16)
-    return addrs
 
 
 def measurement(name, dtype, addr, comment, lower, upper, daq_event):
@@ -110,25 +74,27 @@ def measurement(name, dtype, addr, comment, lower, upper, daq_event):
 def build_a2l(items, ip, port, struct_blocks=""):
     """items: [(name, addr, type)] -> a full A2L of R5 ELF symbols, the A53
     gateway counters and optional TYPEDEF_STRUCTURE/INSTANCE blocks."""
+    channels = sorted(xp.R5_EVENT_NAMES)
     # Every symbol may be measured on any raster; default to the fast one.
     daq_event = ("VARIABLE /begin AVAILABLE_EVENT_LIST "
-                 + " ".join("EVENT 0x%04X" % ch for _, ch, _, _ in R5_EVENTS)
+                 + " ".join("EVENT 0x%04X" % ch for ch in channels)
                  + " /end AVAILABLE_EVENT_LIST /begin DEFAULT_EVENT_LIST "
                    "EVENT 0x0000 /end DEFAULT_EVENT_LIST")
     meas = []
     for name, a, typ in items:
-        dtype, lo, hi = SYM_TYPEMAP.get(typ, SYM_TYPEMAP["f32"])
+        dtype, lo, hi = dwarf_structs.A2L_TYPES[SYM_TYPES.get(typ, SYM_TYPES["f32"])]
         meas.append(measurement(name, dtype, a, "R5 %s" % name, lo, hi, daq_event))
-    for i, name in A53_DIAG_COUNTERS:
-        meas.append(measurement(name, "ULONG", A53_DIAG_ADDR + 4 * i,
+    dtype, lo, hi = dwarf_structs.A2L_TYPES[SYM_TYPES["u32"]]
+    for i, name in enumerate(xp.A53_DIAG_COUNTERS):
+        meas.append(measurement(name, dtype, xp.A53_DIAG_ADDR + 4 * i,
                                 "A53 gateway counter (OCM mirror slot %d)" % i,
-                                "0", "4294967295", daq_event))
+                                lo, hi, daq_event))
     meas_block = "\n".join(meas)
     if struct_blocks:
         meas_block += "\n" + struct_blocks
     events = "\n".join(
         '        /begin EVENT "%s" "%s" 0x%04X DAQ 0xFF 0x%02X 0x%02X 0x00 /end EVENT'
-        % (name, name, ch, cycle, unit) for name, ch, cycle, unit in R5_EVENTS)
+        % (xp.R5_EVENT_NAMES[ch], xp.R5_EVENT_NAMES[ch], ch, *R5_EVENT_CYCLES[ch]) for ch in channels)
 
     return f"""ASAP2_VERSION 1 71
 /begin PROJECT UltraZohm "UltraZohm XCP (auto-generated by gen_a2l.py)"
@@ -137,7 +103,7 @@ def build_a2l(items, ip, port, struct_blocks=""):
     VERSION "1.0"
   /end HEADER
 
-  /begin MODULE CPP "XCPlite engine on R5 (Option Z, arbitrary addressing)"
+  /begin MODULE CPP "XCPlite engine on the R5 (arbitrary addressing)"
 
     /begin MOD_COMMON ""
       BYTE_ORDER MSB_LAST
@@ -146,9 +112,6 @@ def build_a2l(items, ip, port, struct_blocks=""):
       ALIGNMENT_LONG 4
       ALIGNMENT_FLOAT32_IEEE 4
     /end MOD_COMMON
-
-    /begin RECORD_LAYOUT RL_U32 FNC_VALUES 1 ULONG ROW_DIR DIRECT /end RECORD_LAYOUT
-    /begin RECORD_LAYOUT RL_F32 FNC_VALUES 1 FLOAT32_IEEE ROW_DIR DIRECT /end RECORD_LAYOUT
 
     /begin COMPU_METHOD identity "1:1 identity"
       RAT_FUNC "%.6" ""
@@ -167,7 +130,7 @@ def build_a2l(items, ip, port, struct_blocks=""):
         OPTIONAL_CMD SHORT_UPLOAD
       /end PROTOCOL_LAYER
       /begin DAQ
-        DYNAMIC 0 {len(R5_EVENTS)} 0
+        DYNAMIC 0 {len(channels)} 0
         OPTIMISATION_TYPE_DEFAULT
         ADDRESS_EXTENSION_DAQ
         IDENTIFICATION_FIELD_TYPE_RELATIVE_WORD_ALIGNED
@@ -192,12 +155,12 @@ def build_a2l(items, ip, port, struct_blocks=""):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Generate an A2L for the UltraZohm Option Z XCP slave (R5 engine).")
-    ap.add_argument("--elf", default=DEFAULT_ELF,
+    ap = argparse.ArgumentParser(description="Generate an A2L for the UltraZohm XCP slave (R5 engine).")
+    ap.add_argument("--elf", default=xp.DEFAULT_ELF_R5,
                     help="R5 ELF to read addresses from (default: the workspace Baremetal.elf)")
-    ap.add_argument("--nm", default=DEFAULT_NM)
+    ap.add_argument("--nm", default=xp.DEFAULT_NM_R5)
     ap.add_argument("--ip", default="192.168.1.42", help="board IP for the XCP_ON_UDP_IP block")
-    ap.add_argument("--port", type=int, default=5556)
+    ap.add_argument("--port", type=int, default=xp.XCP_PORT)
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--symbols", default=None,
                     help="comma list of R5 symbols 'name:type' (type in u8/u16/u32/i32/f32, "
@@ -218,8 +181,6 @@ def main():
 
     if not os.path.isfile(args.elf):
         print("[x] ELF not found: %s" % args.elf); return 1
-    nm = args.nm if os.path.isfile(args.nm) else "nm"
-    addrs = nm_addresses(args.elf, nm)
 
     struct_blocks = ""
     if args.struct:
@@ -245,6 +206,7 @@ def main():
     if args.diag:
         for name in R5_DIAG_SYMBOLS:
             want.setdefault(name, "u32")
+    addrs = xp.nm_lookup(args.elf, args.nm, list(want))
     items = [(n, addrs[n], t) for n, t in want.items() if n in addrs]
     missing = [n for n in want if n not in addrs]
     if missing:

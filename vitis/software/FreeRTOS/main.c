@@ -272,14 +272,7 @@ void network_bringup_thread(void *p)
     // the logging server are performed in main_thread.
 #else
     /* Static-IP path: start the selected logging server immediately. */
-#if LOGGING_PATH_JAVASCOPE
-    print_javascope_app_header(&(server_netif.ip_addr));
-    sys_thread_new("js_socket_manager", javascope_socket_manager_thread, 0,
-			THREAD_STACKSIZE,
-			THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
-#elif LOGGING_PATH_XCP_R5_GATEWAY
-    start_xcp_gateway(&(server_netif.ip_addr));
-#endif /* LOGGING_PATH_* */
+    start_logging_server(&(server_netif.ip_addr));
 #endif /* LWIP_DHCP */
 
     // Periodic loop for DHCP timers and heartbeat LEDs.
@@ -444,14 +437,7 @@ int main_thread()
 	}	// while(1)
 
     /* DHCP path: start the selected logging server after IP is resolved. */
-#if LOGGING_PATH_JAVASCOPE
-	print_javascope_app_header(&(server_netif.ip_addr));
-	sys_thread_new("js_socket_manager", javascope_socket_manager_thread, 0,
-			THREAD_STACKSIZE,
-			THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
-#elif LOGGING_PATH_XCP_R5_GATEWAY
-	start_xcp_gateway(&(server_netif.ip_addr));
-#endif /* LOGGING_PATH_* */
+	start_logging_server(&(server_netif.ip_addr));
 #endif /* LWIP_DHCP */
 
 	/* I2C LED mirroring thread is currently disabled since it runs into assert on Carrierboards Rev>=04

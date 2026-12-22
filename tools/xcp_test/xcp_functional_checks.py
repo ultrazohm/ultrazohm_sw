@@ -47,18 +47,13 @@ import xcp_poll as xp
 ERR_OUT_OF_RANGE = 0x22
 ERR_WRITE_PROTECTED = 0x23
 ERR_ACCESS_DENIED = 0x24
-ERR_DAQ_CONFIG = 0x2A
 ERR_MEMORY_OVERFLOW = 0x30
 ERR_NAMES = {0x20: "ERR_CMD_UNKNOWN", 0x21: "ERR_CMD_SYNTAX", ERR_OUT_OF_RANGE: "ERR_OUT_OF_RANGE",
              ERR_WRITE_PROTECTED: "ERR_WRITE_PROTECTED", ERR_ACCESS_DENIED: "ERR_ACCESS_DENIED",
-             0x29: "ERR_SEQUENCE", ERR_DAQ_CONFIG: "ERR_DAQ_CONFIG", ERR_MEMORY_OVERFLOW: "ERR_MEMORY_OVERFLOW"}
+             0x29: "ERR_SEQUENCE", xp.ERR_DAQ_CONFIG: "ERR_DAQ_CONFIG", ERR_MEMORY_OVERFLOW: "ERR_MEMORY_OVERFLOW"}
 
-# Memory of the R5 as the gate in uz/uz_xcp/uz_xcp.c sees it
-R5_DDR_END = 0x47FF0000      # UZ_XCP_DDR_END, end of the readable DDR of the R5
-OCM_TEST_AREA = 0xFFFC1000   # free part of OCM bank 0: readable, written by nobody, used as DAQ load
-
-# Largest ODT entry (XCP_MAX_ODT_ENTRY_SIZE in third_party/xcplite/xcplib_r5_cfg.h)
-MAX_ODT_ENTRY_SIZE = xp.MAX_ODT_ENTRY_SIZE
+# End of the readable DDR of the R5 (UZ_XCP_DDR_END), as the gate in uz/uz_xcp/uz_xcp.c sees it
+R5_DDR_END = 0x47FF0000
 
 # The budget check asks for 200 bytes more than the budget. A budget above
 # this was raised by hand (xcp_poll.py --daq-budget), and the check is skipped
@@ -71,10 +66,7 @@ RECONNECT_LOAD_BYTES = 1000  # DAQ load per control cycle in the reconnect cycle
 SYMBOLS = ("uz_xcp_control_cycle_count", "uz_xcp_write_denied_count",
            "Global_Data", "uz_xcp_process_commands", "slices", "_heap_start", "_stack_end",
            "uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes", "uz_xcp_daq_refused_count",
-           "uz_xcp_transport_response_lost_count", "uz_xcp_transport_dto_lost_count",
-           "uz_xcp_transport_command_corrupt_count")
-R5_LOSS_COUNTERS = ("uz_xcp_transport_response_lost_count", "uz_xcp_transport_dto_lost_count",
-                    "uz_xcp_transport_command_corrupt_count")
+           *xp.R5_DIAG_ALARMS)
 # Alarm counters of the A53 gateway that no check may move (the malformed
 # datagram check moves uz_xcp_gateway_rx_malformed_count on purpose).
 A53_LOSS_COUNTERS = tuple(n for n in xp.A53_DIAG_ALARMS if n != "uz_xcp_gateway_rx_malformed_count")
@@ -111,10 +103,6 @@ def command(x, packet):
     if r[0] == xp.PID_RES:
         return True, None
     return False, (r[1] if len(r) > 1 else None)
-
-
-def read_u32(x, address):
-    return struct.unpack("<I", x.short_upload(address, 4))[0]
 
 
 def upload(x, address, size):
@@ -163,7 +151,7 @@ def setup_daq(x, base, odts, event=0):
 
 def check_writes(c, x, sym, read_only):
     print("== Writes")
-    denied_before = read_u32(x, sym["uz_xcp_write_denied_count"])
+    denied_before = x.read_u32(sym["uz_xcp_write_denied_count"])
     refused = 0
     for label, address in ((".bss (uz_xcp_daq_refused_count)", sym["uz_xcp_daq_refused_count"]),
                            (".data (Global_Data)", sym["Global_Data"])):
@@ -188,7 +176,7 @@ def check_writes(c, x, sym, read_only):
         c.check("write refused: " + label, (not ok) and err == ERR_WRITE_PROTECTED,
                 "accepted" if ok else err_name(err))
         refused += 1
-    counted = read_u32(x, sym["uz_xcp_write_denied_count"]) - denied_before
+    counted = x.read_u32(sym["uz_xcp_write_denied_count"]) - denied_before
     c.check("every refused write counted in uz_xcp_write_denied_count", counted == refused,
             "%d of %d" % (counted, refused))
 
@@ -245,11 +233,11 @@ def check_daq_limits(c, x):
     command(x, bytes([0xD4, 0]) + struct.pack("<HB", 0, 1))
     command(x, bytes([0xD3, 0]) + struct.pack("<HBB", 0, 0, 2))
     command(x, bytes([0xE2, 0]) + struct.pack("<HBB", 0, 0, 0))
-    ok, err = command(x, bytes([0xE1, 0xFF, MAX_ODT_ENTRY_SIZE + 1, 0]) + struct.pack("<I", OCM_TEST_AREA))
-    c.check("ODT entry of %d bytes refused" % (MAX_ODT_ENTRY_SIZE + 1), (not ok) and err == ERR_OUT_OF_RANGE,
+    ok, err = command(x, bytes([0xE1, 0xFF, xp.MAX_ODT_ENTRY_SIZE + 1, 0]) + struct.pack("<I", xp.OCM_TEST_AREA))
+    c.check("ODT entry of %d bytes refused" % (xp.MAX_ODT_ENTRY_SIZE + 1), (not ok) and err == ERR_OUT_OF_RANGE,
             "accepted" if ok else err_name(err))
-    ok, err = command(x, bytes([0xE1, 0xFF, MAX_ODT_ENTRY_SIZE, 0]) + struct.pack("<I", OCM_TEST_AREA))
-    c.check("ODT entry of %d bytes accepted" % MAX_ODT_ENTRY_SIZE, ok, "" if ok else err_name(err))
+    ok, err = command(x, bytes([0xE1, 0xFF, xp.MAX_ODT_ENTRY_SIZE, 0]) + struct.pack("<I", xp.OCM_TEST_AREA))
+    c.check("ODT entry of %d bytes accepted" % xp.MAX_ODT_ENTRY_SIZE, ok, "" if ok else err_name(err))
     ok, err = command(x, bytes([0xE0, 0x10]) + struct.pack("<HHBB", 0, 0, 2, 0))
     c.check("DAQ prescaler 2 refused (the engine has no prescaler)", (not ok) and err == ERR_OUT_OF_RANGE,
             "accepted" if ok else err_name(err))
@@ -271,20 +259,20 @@ def check_daq_limits(c, x):
 
 def check_daq_budget(c, x, sym, max_dto):
     print("== DAQ budget")
-    budget = read_u32(x, sym["uz_xcp_daq_budget_bytes"])
+    budget = x.read_u32(sym["uz_xcp_daq_budget_bytes"])
     if budget > MAX_BUDGET_CHECKED:
         c.skip("DAQ budget", "uz_xcp_daq_budget_bytes is %d, raised by hand (xcp_poll.py --daq-budget?); "
                "a reset of the board restores it" % budget)
         return budget
-    refused_before = read_u32(x, sym["uz_xcp_daq_refused_count"])
-    stage, err = setup_daq(x, OCM_TEST_AREA, xp.stress_geometry(budget + 200, max_dto))
+    refused_before = x.read_u32(sym["uz_xcp_daq_refused_count"])
+    stage, err = setup_daq(x, xp.OCM_TEST_AREA, xp.stress_geometry(budget + 200, max_dto))
     if stage is None:
         x.daq_stop()
         x.drain(quiet_s=0.1, max_s=1.0)
-    requested = read_u32(x, sym["uz_xcp_daq_requested_bytes"])
-    refused = read_u32(x, sym["uz_xcp_daq_refused_count"]) - refused_before
+    requested = x.read_u32(sym["uz_xcp_daq_requested_bytes"])
+    refused = x.read_u32(sym["uz_xcp_daq_refused_count"]) - refused_before
     c.check("DAQ above the budget refused at the start",
-            stage in ("START_STOP_DAQ_LIST", "START_STOP_SYNCH") and err == ERR_DAQ_CONFIG,
+            stage in ("START_STOP_DAQ_LIST", "START_STOP_SYNCH") and err == xp.ERR_DAQ_CONFIG,
             "%d bytes per control cycle requested, %d allowed: %s" %
             (requested, budget, "it RUNS" if stage is None else "%s %s" % (stage, err_name(err))))
     c.check("refused start counted in uz_xcp_daq_refused_count", refused == 1, "+%d" % refused)
@@ -307,7 +295,7 @@ def check_robustness(c, ip, port, sym, budget):
     time.sleep(0.1)
     name = "session survives datagrams with a frame of length 0, a truncated and a too long frame"
     try:
-        read_u32(x, sym["uz_xcp_control_cycle_count"])
+        x.read_u32(sym["uz_xcp_control_cycle_count"])
         c.check(name, True)
     except (TimeoutError, RuntimeError) as e:
         c.check(name, False, str(e))
@@ -318,7 +306,7 @@ def check_robustness(c, ip, port, sym, budget):
     else:
         c.check(name, malformed_after - malformed_before == len(junk_datagrams),
                 "+%d" % (malformed_after - malformed_before))
-    r5_before = {n: read_u32(x, sym[n]) for n in R5_LOSS_COUNTERS}
+    r5_before = {n: x.read_u32(sym[n]) for n in xp.R5_DIAG_ALARMS}
     a53_before = xp.read_a53_diag(x)
     x.disconnect()
     x.close()
@@ -327,10 +315,10 @@ def check_robustness(c, ip, port, sym, budget):
     failures = 0
     for i in range(RECONNECT_CYCLES):
         z = xp.XcpUdp(ip, port)
-        z.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
+        z.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, xp.RCVBUF_BYTES)
         try:
             info = z.connect()
-            stage, err = setup_daq(z, OCM_TEST_AREA, xp.stress_geometry(load, info["max_dto"]))
+            stage, err = setup_daq(z, xp.OCM_TEST_AREA, xp.stress_geometry(load, info["max_dto"]))
             if stage is not None:
                 raise RuntimeError("%s refused (%s)" % (stage, err_name(err)))
             time.sleep(0.3)
@@ -347,11 +335,11 @@ def check_robustness(c, ip, port, sym, budget):
 
     y = xp.XcpUdp(ip, port)
     y.connect()
-    r5_after = {n: read_u32(y, sym[n]) for n in R5_LOSS_COUNTERS}
+    r5_after = {n: y.read_u32(sym[n]) for n in xp.R5_DIAG_ALARMS}
     a53_after = xp.read_a53_diag(y)
     y.disconnect()
     y.close()
-    for n in R5_LOSS_COUNTERS:
+    for n in xp.R5_DIAG_ALARMS:
         c.check("%s unchanged" % n, r5_after[n] == r5_before[n], "+%d" % (r5_after[n] - r5_before[n]))
     for n in A53_LOSS_COUNTERS:
         if n not in a53_before or n not in a53_after:
@@ -363,7 +351,7 @@ def check_robustness(c, ip, port, sym, budget):
 def main():
     ap = argparse.ArgumentParser(description="Functional checks of the UltraZohm XCP slave (no CANape needed).")
     ap.add_argument("--ip", required=True, help="UltraZohm board IP address")
-    ap.add_argument("--port", type=int, default=5556, help="XCP UDP port (default 5556)")
+    ap.add_argument("--port", type=int, default=xp.XCP_PORT, help="XCP UDP port (default %(default)s)")
     ap.add_argument("--elf", default=xp.DEFAULT_ELF_R5, help="R5 ELF of the firmware on the board "
                     "(default: vitis/workspace/Baremetal/Debug/Baremetal.elf of this repository)")
     ap.add_argument("--nm", default=xp.DEFAULT_NM_R5, help="path to nm (default: the Vitis armr5 nm)")
@@ -377,14 +365,14 @@ def main():
         print("[x] not in %s: %s" % (args.elf, ", ".join(missing)))
         return 2
     x = xp.XcpUdp(args.ip, args.port)
-    x.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
+    x.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, xp.RCVBUF_BYTES)
     try:
         info = x.connect()
         command(x, bytes([0xDD, 0x00]))  # stop DAQ that an earlier master left running
         x.drain(quiet_s=0.1, max_s=1.0)
-        first = read_u32(x, sym["uz_xcp_control_cycle_count"])
+        first = x.read_u32(sym["uz_xcp_control_cycle_count"])
         time.sleep(0.05)
-        if read_u32(x, sym["uz_xcp_control_cycle_count"]) == first:
+        if x.read_u32(sym["uz_xcp_control_cycle_count"]) == first:
             print("[x] uz_xcp_control_cycle_count does not count: %s does not belong to the firmware "
                   "on the board" % args.elf)
             return 2

@@ -15,6 +15,7 @@
 
 #include <string.h>
 #include "lwip/sockets.h"
+#include "lwip/sys.h" /* sys_thread_new */
 #include "netif/xadapter.h"
 #include "lwipopts.h"
 #include "FreeRTOS.h"
@@ -96,36 +97,33 @@ static void warn_on_rpu_logging_path_mismatch(void)
 }
 
 //==============================================================================================================================================================
-void print_javascope_app_header(ip_addr_t *ip)
+// Starts the server of the logging path this application is built for
+// (UZ_LOGGING_PATH): the JavaScope TCP server, or the XCP gateway
+// (sw/xcp_gateway/uz_xcp_gateway.c). It prints the endpoint on the serial
+// console, so the board IP is discoverable without a router/DHCP lookup.
+void start_logging_server(ip_addr_t *ip)
 {
     warn_on_rpu_logging_path_mismatch();
     uz_printf("\r\n");
-    uz_printf("APU: Connect JavaScope GUI to %d.%d.%d.%d:%d\r\n",
-            ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip), TCPPORT);
-    uz_printf("\r\n");
-}
-
-//==============================================================================================================================================================
-// Start the XCP gateway (sw/xcp_gateway/uz_xcp_gateway.c) and print its endpoint
-// on the serial console, so the board IP is discoverable without a router/DHCP
-// lookup. Mirrors the JavaScope banner above; XCP runs on UDP.
-// Only in an XCP build, so a JavaScope build does not link the gateway.
-#if LOGGING_PATH_XCP_R5_GATEWAY
-void start_xcp_gateway(ip_addr_t *ip)
-{
-    warn_on_rpu_logging_path_mismatch();
-    uz_printf("\r\n");
+#if UZ_XCP_ENABLE
     uz_printf("APU: XCPlite slave (UDP) at %d.%d.%d.%d:%d\r\n",
             ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip), (int)UZ_XCP_GATEWAY_UDP_PORT);
     uz_printf("APU:   test with  python tools/xcp_test/xcp_poll.py --ip %d.%d.%d.%d\r\n",
             ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip));
     uz_printf("\r\n");
-    const uz_xcp_gateway_status_t status = uz_xcp_gateway_init(2048U, (uint32_t)THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
+    const uz_xcp_gateway_status_t status = uz_xcp_gateway_init(THREAD_STACKSIZE_XCP_GATEWAY, THREAD_PRIO_XCP_GATEWAY);
     if (status != UZ_XCP_GATEWAY_OK) {
         uz_printf("APU: Error: XCP R5 gateway init failed (%d)\r\n", (int)status);
     }
+#else
+    uz_printf("APU: Connect JavaScope GUI to %d.%d.%d.%d:%d\r\n",
+            ip4_addr1(ip), ip4_addr2(ip), ip4_addr3(ip), ip4_addr4(ip), TCPPORT);
+    uz_printf("\r\n");
+    sys_thread_new("js_socket_manager", javascope_socket_manager_thread, 0,
+            THREAD_STACKSIZE,
+            THREAD_PRIO_JAVASCOPE_SOCKET_MANAGER);
+#endif
 }
-#endif /* LOGGING_PATH_XCP_R5_GATEWAY */
 
 //==============================================================================================================================================================
 /*---------------------------------------------------------------------------*

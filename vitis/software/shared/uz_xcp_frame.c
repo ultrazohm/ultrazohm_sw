@@ -69,14 +69,6 @@ bool uz_xcp_frame_is_valid_chain(const uz_xcp_datagram_t *datagram, uint32_t max
     return (valid);
 }
 
-uint16_t uz_xcp_frame_get_counter(const uz_xcp_datagram_t *datagram, uint32_t offset)
-{
-    uz_assert_not_NULL(datagram);
-    uz_assert_not_NULL(datagram->bytes);
-    uz_assert((offset + UZ_XCP_TL_HEADER_BYTES) <= datagram->length);
-    return (uz_xcp_frame_read_u16(&datagram->bytes[offset + UZ_XCP_FRAME_COUNTER_OFFSET]));
-}
-
 uint32_t uz_xcp_frame_count_lost_messages(const uz_xcp_datagram_t *datagram)
 {
     uint32_t lost_messages = 0U;
@@ -84,7 +76,7 @@ uint32_t uz_xcp_frame_count_lost_messages(const uz_xcp_datagram_t *datagram)
     uint16_t dlc = uz_xcp_frame_get_dlc(datagram, offset);
     while (dlc != 0U)
     {
-        lost_messages += 1U + (uint32_t)uz_xcp_frame_get_counter(datagram, offset);
+        lost_messages += 1U + (uint32_t)uz_xcp_frame_read_u16(&datagram->bytes[offset + UZ_XCP_FRAME_COUNTER_OFFSET]);
         offset = uz_xcp_frame_get_next_offset(offset, dlc);
         dlc = uz_xcp_frame_get_dlc(datagram, offset);
     }

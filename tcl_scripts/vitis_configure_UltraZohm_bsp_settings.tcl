@@ -65,7 +65,14 @@ proc uz_vitis_apply_freertos_bsp_settings {enable_dhcp} {
   bsp config api_mode SOCKET_API
   bsp config dhcp_does_arp_check $enable_dhcp
   bsp config lwip_dhcp $enable_dhcp
-  # UDP TX sizing for the XCP R5 gateway (Option Z): at 40k datagrams/s the
+  uz_vitis_apply_freertos_bsp_runtime_settings
+  platform write
+}
+
+# The settings of the active FreeRTOS domain that an .xsa re-import resets:
+# vitis_update_platform.tcl applies them again.
+proc uz_vitis_apply_freertos_bsp_runtime_settings {} {
+  # UDP TX sizing for the XCP gateway: at 40k datagrams/s the
   # defaults (MEM_SIZE 128K, 64 TX BDs) exhaust transiently and lwip_sendto
   # fails -> wire counter gaps (measured: 74 failures = all loss of a 60 s
   # 320 Mbit/s stress run, uz_xcp_gateway_sendto_error_count). 1 MB lwIP heap ~= 700 in-flight
@@ -79,7 +86,6 @@ proc uz_vitis_apply_freertos_bsp_settings {enable_dhcp} {
   # vPortTaskUsesFPU(), but aarch64 GCC uses NEON Q-registers inside ordinary
   # memcpy -> a task preempted mid-copy would resume with corrupted registers).
   bsp config use_task_fpu_support 2
-  platform write
 }
 
 proc uz_vitis_apply_baremetal_bsp_settings {} {

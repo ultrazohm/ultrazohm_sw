@@ -20,9 +20,9 @@
 #include <string.h>
 #include "xparameters.h" /* XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK */
 #include "xipipsu.h"
+#include "xtime_l.h" /* XTime_GetTime, COUNTS_PER_USECOND */
 #include "uz_xcp_ocm.h"
 #include "uz_xcp_frame.h"
-#include "uz_xcp_platform.h"
 #include "../uz_HAL.h"
 #include "../../third_party/xcplite/xcplite.h" /* XcpCommand */
 #include "../../third_party/xcplite/xcptl.h"   /* XcpTlSendCrm, XcpTlWaitForTransmitQueueEmpty */
@@ -101,10 +101,14 @@ struct Queue
 
 static struct Queue transport = {0};
 
+static bool uz_xcp_transport_connect(uint8_t mode);
+static uint8_t uz_xcp_transport_start_daq(void);
+static void uz_xcp_transport_stop_daq(void);
 static uint8_t *uz_xcp_transport_reserve_dto(uint16_t size);
 static uint8_t *uz_xcp_transport_reserve_response(uint16_t size);
 static uint16_t uz_xcp_transport_get_reportable(uint32_t losses);
 static void uz_xcp_transport_notify_a53(void);
+static uint32_t uz_xcp_transport_get_time_counts(void);
 static void uz_xcp_transport_notify_daq(uint32_t published_bytes);
 static void uz_xcp_transport_publish_response(void);
 static bool uz_xcp_transport_take_next_command_datagram(void);
@@ -121,6 +125,9 @@ void uz_xcp_transport_init(uint32_t isr_frequency_Hz)
     uz_ocmRing_start_producer(transport.rings.daq);
     uz_ocmRing_start_producer(transport.rings.response);
     uz_ocmRing_start_consumer(transport.rings.command);
+    ApplXcpRegisterConnectCallback(uz_xcp_transport_connect);
+    ApplXcpRegisterStartDaqCallback(uz_xcp_transport_start_daq);
+    ApplXcpRegisterStopDaqCallback(uz_xcp_transport_stop_daq);
     transport.is_ready = true;
 }
 
@@ -233,21 +240,34 @@ void uz_xcp_transport_add_lost_dtos(uint16_t dtos)
     transport.daq_lost_pending += dtos;
 }
 
-void uz_xcp_transport_start_daq(void)
+/*----------------------------------------------------------------------------
+ * Engine callbacks at CONNECT and at DAQ start and stop (command context, no
+ * DAQ event runs at start and stop): every DTO loss is reported in the
+ * transport layer counter, within one measurement and one session.
+ *--------------------------------------------------------------------------*/
+
+/* Losses of an earlier session are forgotten. */
+static bool uz_xcp_transport_connect(uint8_t mode)
+{
+    (void)mode;
+    transport.response_lost_report = 0U;
+    return (true);
+}
+
+/* Losses not reported yet belong to an earlier measurement and are forgotten. */
+static uint8_t uz_xcp_transport_start_daq(void)
 {
     transport.daq_lost_pending = 0U;
     transport.response_lost_report = 0U;
+    return (CRC_CMD_OK);
 }
 
-void uz_xcp_transport_stop_daq(void)
+/* The DTO losses that no DTO has reported yet go into the next response, so
+ * that the master sees the losses at the end of a measurement as well. */
+static void uz_xcp_transport_stop_daq(void)
 {
     transport.response_lost_report += transport.daq_lost_pending;
     transport.daq_lost_pending = 0U;
-}
-
-void uz_xcp_transport_connect(void)
-{
-    transport.response_lost_report = 0U;
 }
 
 /*----------------------------------------------------------------------------
@@ -278,33 +298,28 @@ void XcpTlSendCrm(const uint8_t *data, uint8_t size)
  * master before the last DTOs. */
 bool XcpTlWaitForTransmitQueueEmpty(uint16_t timeout_ms)
 {
-    bool drained = true;
-    if (transport.is_ready)
+    uint32_t wait_ms = timeout_ms;
+    if (wait_ms > UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS)
     {
-        uint32_t wait_ms = timeout_ms;
-        if (wait_ms > UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS)
+        wait_ms = UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS;
+    }
+    const uint32_t wait_counts = wait_ms * 1000U * COUNTS_PER_USECOND;
+    const uint32_t notify_counts = UZ_XCP_DAQ_NOTIFY_US * COUNTS_PER_USECOND;
+    const uint32_t start_counts = uz_xcp_transport_get_time_counts();
+    uint32_t notified_counts = start_counts;
+    uz_xcp_transport_notify_a53();
+    bool drained = uz_ocmRing_is_drained(transport.rings.daq);
+    bool timed_out = false;
+    while ((!drained) && (!timed_out))
+    {
+        const uint32_t now_counts = uz_xcp_transport_get_time_counts();
+        timed_out = ((now_counts - start_counts) >= wait_counts);
+        if ((now_counts - notified_counts) >= notify_counts)
         {
-            wait_ms = UZ_XCP_TRANSMIT_QUEUE_WAIT_MAX_MS;
+            uz_xcp_transport_notify_a53();
+            notified_counts = now_counts;
         }
-        const uint32_t cycles_per_us = uz_xcp_platform_get_cpu_cycles_per_us();
-        const uint32_t wait_cycles = wait_ms * 1000U * cycles_per_us;
-        const uint32_t notify_cycles = UZ_XCP_DAQ_NOTIFY_US * cycles_per_us;
-        const uint32_t start_cycles = uz_xcp_platform_read_cpu_cycles();
-        uint32_t notified_cycles = start_cycles;
-        uz_xcp_transport_notify_a53();
         drained = uz_ocmRing_is_drained(transport.rings.daq);
-        bool timed_out = false;
-        while ((!drained) && (!timed_out))
-        {
-            const uint32_t now_cycles = uz_xcp_platform_read_cpu_cycles();
-            timed_out = ((now_cycles - start_cycles) >= wait_cycles);
-            if ((now_cycles - notified_cycles) >= notify_cycles)
-            {
-                uz_xcp_transport_notify_a53();
-                notified_cycles = now_cycles;
-            }
-            drained = uz_ocmRing_is_drained(transport.rings.daq);
-        }
     }
     return (drained);
 }
@@ -366,6 +381,15 @@ static uint16_t uz_xcp_transport_get_reportable(uint32_t losses)
 static void uz_xcp_transport_notify_a53(void)
 {
     (void)XIpiPsu_TriggerIpi(&IPI_instance, XPAR_XIPIPS_TARGET_PSU_CORTEXA53_0_CH0_MASK);
+}
+
+/* Free-running counter of the BSP sleep functions (PS timer: no access to the
+ * PL from the main loop). It wraps, so only differences are meaningful. */
+static uint32_t uz_xcp_transport_get_time_counts(void)
+{
+    XTime counts = 0U;
+    XTime_GetTime(&counts);
+    return ((uint32_t)counts);
 }
 
 static void uz_xcp_transport_notify_daq(uint32_t published_bytes)

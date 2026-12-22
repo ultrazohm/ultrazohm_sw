@@ -50,8 +50,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import xcp_poll as xp  # noqa: E402  (ELF symbols, counter addresses, transport counter check)
 
-OCM_TEST_AREA = 0xFFFC1000  # OCM bank 0 behind the boot handshakes, 60 KB, unused at run time
-OCM_TEST_AREA_BYTES = 60 * 1024
 DAQ_R5_EVENT = 0
 CYCLE_SYMBOL = "uz_xcp_control_cycle_count"
 CYCLE_DAQ_LIST = 0  # the first DAQ list given to pyxcp
@@ -142,11 +140,11 @@ def make_policy_class():
 
 def make_daq_lists(load_bytes, cycle_address):
     from pyxcp.daq_stim import DaqList
-    words = max(1, min(load_bytes, OCM_TEST_AREA_BYTES) // 8)
+    words = max(1, min(load_bytes, xp.OCM_TEST_AREA_BYTES) // 8)
     cycle_list = DaqList(name="cycle", event_num=DAQ_R5_EVENT, stim=False, enable_timestamps=True,
                          measurements=[(CYCLE_SYMBOL, cycle_address, 0, "U32")], priority=0, prescaler=1)
     load_list = DaqList(name="load", event_num=DAQ_R5_EVENT, stim=False, enable_timestamps=True,
-                        measurements=[("ocm_%05X" % (8 * i), OCM_TEST_AREA + 8 * i, 0, "U64") for i in range(words)],
+                        measurements=[("ocm_%05X" % (8 * i), xp.OCM_TEST_AREA + 8 * i, 0, "U64") for i in range(words)],
                         priority=0, prescaler=1)
     return [cycle_list, load_list], 8 * words
 
@@ -162,8 +160,8 @@ def read_counters(x, r5_addresses):
 
 
 def show_slave(x):
-    """Prints what the slave reports; returns the period of event 0 in time
-    stamp ticks and the tick in ns (None if unknown)."""
+    """Prints what the slave reports; returns the time stamp tick in ns (None
+    if unknown)."""
     print("[+] connected: MAX_CTO %d, MAX_DTO %d" % (x.slaveProperties.maxCto, x.slaveProperties.maxDto))
     for mode in (0, 1):
         try:
@@ -178,11 +176,9 @@ def show_slave(x):
     for i, channel in enumerate(channels):
         print("    event %d         %s, cycle %s x %s" % (i, channel.get("name"), channel.get("cycle"), channel.get("unit")))
     try:
-        tick_ns = resolution["timestampTicks"] * unit_ns(resolution["timestampMode"]["unit"])
-        cycle_ns = channels[DAQ_R5_EVENT]["cycle"] * unit_ns(channels[DAQ_R5_EVENT]["unit"])
-        return cycle_ns / tick_ns, tick_ns
-    except (KeyError, IndexError, TypeError, ValueError):
-        return None, None
+        return resolution["timestampTicks"] * unit_ns(resolution["timestampMode"]["unit"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def command_round_trips(x, address, count):
@@ -250,7 +246,7 @@ def run_load(app, master_class, policy_class, args, load, symbols, tick_ns):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--ip", required=True, help="IP address of the UltraZohm")
-    ap.add_argument("--port", type=int, default=5556, help="XCP UDP port (default 5556)")
+    ap.add_argument("--port", type=int, default=xp.XCP_PORT, help="XCP UDP port (default %(default)s)")
     ap.add_argument("--loads", type=int, nargs="+", default=[300, 938],
                     help="DAQ loads in bytes per control cycle (default 300 938; 938 bytes are 300 Mbit/s at 40 kHz)")
     ap.add_argument("--seconds", type=float, default=20.0, help="measuring time per load (default 20)")
@@ -276,7 +272,7 @@ def main():
     try:
         with Master(app.transport.layer, config=app) as x:
             x.connect()
-            _, tick_ns = show_slave(x)
+            tick_ns = show_slave(x)
             command_round_trips(x, symbols[CYCLE_SYMBOL], args.commands)
             x.disconnect()
         results = [run_load(app, Master, policy_class, args, load, symbols, tick_ns) for load in args.loads]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-xcp_poll.py - dead-simple XCP-over-UDP test client for the UltraZohm Option Z
+xcp_poll.py - dead-simple XCP-over-UDP test client for the UltraZohm XCP
 slave (XCPlite engine on the R5, A53 UDP<->OCM gateway).
 
 Purpose
@@ -13,8 +13,9 @@ run the DAQ throughput stress and print the ECU-side loss counters afterwards.
 Requirements
 ------------
 - Python 3.7+ (standard library only -- no pip installs).
-- Both apps flashed from this branch: Baremetal with UZ_XCP_ENABLE 1 and
-  FreeRTOS with LOGGING_PATH_XCP_R5_GATEWAY 1, board reachable over the network.
+- Both applications built with UZ_LOGGING_PATH_XCP
+  (vitis/software/shared/uz_logging_path.h) and flashed, board reachable over
+  the network.
 - The board's IP address: the A53 prints the XCP endpoint on the serial console
   once the network is up (see docs/source/guide/XCP/XCP_testing.rst).
 
@@ -49,31 +50,45 @@ PID_RES = 0xFF   # positive response
 PID_ERR = 0xFE   # error response
 PID_EV = 0xFD    # event packet (async)
 PID_SERV = 0xFC  # service request packet (async, e.g. SERV_TEXT)
+ERR_DAQ_CONFIG = 0x2A  # error code of a DAQ start that the R5 DAQ budget refuses
 
-# --- DAQ event channels of the Option Z R5 slave ----------------------------
+# UDP port of the A53 gateway (FreeRTOS/sw/xcp_gateway/uz_xcp_gateway.h).
+XCP_PORT = 5556
+
+# Free part of OCM bank 0 behind the boot handshakes: readable, written by
+# nobody at run time. The tools read it as DAQ load.
+OCM_TEST_AREA = 0xFFFC1000
+OCM_TEST_AREA_BYTES = 60 * 1024
+
+# Kernel receive buffer of the socket for DAQ runs, so that a pause of the PC
+# does not drop datagrams: at 160 Mbit/s a ~100 ms Windows scheduling hiccup
+# already costs 2 MB.
+RCVBUF_BYTES = 32 * 1024 * 1024
+
+# --- DAQ event channels of the R5 -------------------------------------------
 # Created in uz_xcp_init() (uz/uz_xcp/uz_xcp.c) and declared in CANape/UZ_XCP/uz.A2L.
 # Channel 0 runs at the control-ISR rate, 1..4 are derived time slices.
 R5_EVENT_NAMES = {0: "DAQ_R5", 1: "daq_1ms", 2: "daq_10ms",
                   3: "daq_100ms", 4: "daq_1s"}
 
 # Repo-relative default locations (this file lives in <repo>/tools/xcp_test/).
+# The XCP slave is the R5: its ELF holds the symbols.
 _REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_ELF_R5 = os.path.join(
     _REPO, "vitis", "workspace", "Baremetal", "Debug", "Baremetal.elf")
-DEFAULT_ELF = DEFAULT_ELF_R5  # the Option Z slave is the R5: its ELF holds the symbols
 DEFAULT_NM_R5 = r"C:\Xilinx\Vitis\2022.2\gnu\armr5\nt\gcc-arm-none-eabi\bin\armr5-none-eabi-nm.exe"
-DEFAULT_NM = DEFAULT_NM_R5
 
 
 def iter_tl_frames(data):
-    """Yield XCP packets from a UDP payload of concatenated TL frames
-    ([len u16 LE][ctr u16 LE][packet])+ -- DAQ segments carry several."""
+    """Yield (transport counter, XCP packet) for every frame of a UDP payload
+    of concatenated TL frames ([len u16 LE][ctr u16 LE][packet])+ -- DAQ
+    segments carry several."""
     off = 0
     while off + 4 <= len(data):
-        dlc = struct.unpack_from("<H", data, off)[0]
+        dlc, ctr = struct.unpack_from("<HH", data, off)
         if dlc == 0 or off + 4 + dlc > len(data):
             break  # padding / malformed tail
-        yield data[off + 4: off + 4 + dlc]
+        yield ctr, data[off + 4: off + 4 + dlc]
         off += 4 + dlc
 
 
@@ -112,7 +127,7 @@ def nm_lookup(elf, nm, names):
 def parse_watch(specs, elf, nm):
     """'name:u32' or '0xADDR:f32' -> [(label, addr, fmt, size)]. Default type f32.
     Names are resolved from `elf`; unresolved names are also tried against the
-    R5 Baremetal.elf (the Option Z slave) as a convenience."""
+    workspace Baremetal.elf of the R5 as a convenience."""
     names = [s.partition(":")[0] for s in specs if not s.lower().startswith("0x")]
     syms = nm_lookup(elf, nm, names) if names else {}
     left = [n for n in names if n not in syms]
@@ -141,6 +156,17 @@ def parse_watch(specs, elf, nm):
     return out
 
 
+class XcpError(RuntimeError):
+    """A command that the slave answered with an error packet: `command` is
+    the name of the command, `code` the XCP error code (0 if the packet
+    carries none)."""
+
+    def __init__(self, command, code, message):
+        super().__init__(message)
+        self.command = command
+        self.code = code
+
+
 class XcpUdp:
     """Minimal XCP-on-UDP master. Transport header = <LEN u16><CTR u16> little-endian."""
 
@@ -156,13 +182,8 @@ class XcpUdp:
 
     def _observe(self, data):
         if self.frame_observer is not None:
-            off = 0
-            while off + 4 <= len(data):
-                dlc, ctr = struct.unpack_from("<HH", data, off)
-                if dlc == 0 or off + 4 + dlc > len(data):
-                    break
+            for ctr, _pkt in iter_tl_frames(data):
                 self.frame_observer(ctr)
-                off += 4 + dlc
 
     def close(self):
         self.sock.close()
@@ -184,7 +205,7 @@ class XcpUdp:
                 while True:
                     data, _src = self.sock.recvfrom(4096)
                     self._observe(data)
-                    for pkt in iter_tl_frames(data):
+                    for _ctr, pkt in iter_tl_frames(data):
                         if pkt[0] in (PID_RES, PID_ERR):
                             return pkt
                     if time.monotonic() > deadline:
@@ -208,14 +229,18 @@ class XcpUdp:
         except TimeoutError:
             pass
 
-    def short_upload(self, address, size, ext=0):
+    def short_upload(self, address, size):
         """XCP SHORT_UPLOAD: read `size` bytes at `address`. Returns raw bytes."""
-        packet = bytes([XCP_SHORT_UPLOAD, size & 0xFF, 0x00, ext & 0xFF]) + \
+        packet = bytes([XCP_SHORT_UPLOAD, size & 0xFF, 0x00, 0x00]) + \
             struct.pack("<I", address & 0xFFFFFFFF)
         resp = self._command(packet)
         if resp[0] != PID_RES:
             raise RuntimeError("SHORT_UPLOAD err at 0x%08X (resp=0x%02X)" % (address, resp[0]))
         return resp[1:1 + size]
+
+    def read_u32(self, address):
+        """SHORT_UPLOAD of one 32-bit value (little endian)."""
+        return struct.unpack("<I", self.short_upload(address, 4))[0]
 
     def write_u32(self, address, value):
         """SET_MTA + DOWNLOAD of one 32-bit value (little endian)."""
@@ -226,7 +251,7 @@ class XcpUdp:
         resp = self._command(packet)
         if resp[0] != PID_RES:
             err = resp[1] if len(resp) > 1 else 0
-            raise RuntimeError("%s rejected (resp=0x%02X err=0x%02X)" % (name, resp[0], err))
+            raise XcpError(name, err, "%s rejected (resp=0x%02X err=0x%02X)" % (name, resp[0], err))
         return resp
 
     def daq_timestamp_tick_s(self):
@@ -250,60 +275,40 @@ class XcpUdp:
             return None
         return cycle * 10.0 ** (unit - 9 if unit <= 9 else unit - 22)
 
-    def daq_setup_single(self, address, size, ext=0, event=0):
-        """Dynamic DAQ: 1 list / 1 ODT / 1 entry on `event`, timestamped.
-        Returns the FIRST_PID of the DAQ list (DTO identification byte)."""
+    def daq_setup(self, lists):
+        """Dynamic DAQ: configure the DAQ lists, timestamped, and start them
+        together. lists: [(event, prescaler, odts)]; odts[i] is the list of
+        the entries (address, size) of ODT i.
+        Returns the FIRST_PID of every DAQ list (DTO identification byte)."""
         self._cmd_checked("FREE_DAQ", bytes([0xD6]))
-        self._cmd_checked("ALLOC_DAQ", bytes([0xD5, 0x00]) + struct.pack("<H", 1))
-        self._cmd_checked("ALLOC_ODT", bytes([0xD4, 0x00]) + struct.pack("<H", 0) + bytes([1]))
-        self._cmd_checked("ALLOC_ODT_ENTRY",
-                          bytes([0xD3, 0x00]) + struct.pack("<H", 0) + bytes([0, 1]))
-        self._cmd_checked("SET_DAQ_PTR",
-                          bytes([0xE2, 0x00]) + struct.pack("<H", 0) + bytes([0, 0]))
-        self._cmd_checked("WRITE_DAQ",
-                          bytes([0xE1, 0xFF, size & 0xFF, ext & 0xFF]) +
-                          struct.pack("<I", address & 0xFFFFFFFF))
-        # mode 0x10 = TIMESTAMP; daq 0; event; prescaler 1; priority 0
-        self._cmd_checked("SET_DAQ_LIST_MODE",
-                          bytes([0xE0, 0x10]) + struct.pack("<HH", 0, event) + bytes([1, 0]))
-        resp = self._cmd_checked("START_STOP_DAQ_LIST(select)",
-                                 bytes([0xDE, 0x02]) + struct.pack("<H", 0))
-        first_pid = resp[1] if len(resp) > 1 else 0
+        self._cmd_checked("ALLOC_DAQ", bytes([0xD5, 0x00]) + struct.pack("<H", len(lists)))
+        for daq, (_event, _prescaler, odts) in enumerate(lists):
+            self._cmd_checked("ALLOC_ODT",
+                              bytes([0xD4, 0x00]) + struct.pack("<H", daq) + bytes([len(odts)]))
+        for daq, (_event, _prescaler, odts) in enumerate(lists):
+            for odt, entries in enumerate(odts):
+                self._cmd_checked("ALLOC_ODT_ENTRY",
+                                  bytes([0xD3, 0x00]) + struct.pack("<H", daq) +
+                                  bytes([odt, len(entries)]))
+        for daq, (_event, _prescaler, odts) in enumerate(lists):
+            for odt, entries in enumerate(odts):
+                self._cmd_checked("SET_DAQ_PTR",
+                                  bytes([0xE2, 0x00]) + struct.pack("<H", daq) + bytes([odt, 0]))
+                for address, size in entries:  # WRITE_DAQ advances the entry pointer
+                    self._cmd_checked("WRITE_DAQ",
+                                      bytes([0xE1, 0xFF, size & 0xFF, 0x00]) +
+                                      struct.pack("<I", address & 0xFFFFFFFF))
+        first_pids = []
+        for daq, (event, prescaler, _odts) in enumerate(lists):
+            # mode 0x10 = TIMESTAMP; daq; event; prescaler; priority 0
+            self._cmd_checked("SET_DAQ_LIST_MODE",
+                              bytes([0xE0, 0x10]) + struct.pack("<HH", daq, event) +
+                              bytes([prescaler & 0xFF, 0]))
+            resp = self._cmd_checked("START_STOP_DAQ_LIST(select)",
+                                     bytes([0xDE, 0x02]) + struct.pack("<H", daq))
+            first_pids.append(resp[1] if len(resp) > 1 else 0)
         self._cmd_checked("START_STOP_SYNCH(start)", bytes([0xDD, 0x01]))
-        return first_pid
-
-    def daq_setup_stress(self, base, odts, event=0, prescaler=1):
-        """Dynamic DAQ for throughput stress: 1 list with len(odts) ODTs;
-        odts[i] is the list of entry sizes of ODT i (stress_geometry). The
-        entries read `base` + running offset. Timestamped.
-        Returns the FIRST_PID of the DAQ list."""
-        n_odts = len(odts)
-        self._cmd_checked("FREE_DAQ", bytes([0xD6]))
-        self._cmd_checked("ALLOC_DAQ", bytes([0xD5, 0x00]) + struct.pack("<H", 1))
-        self._cmd_checked("ALLOC_ODT",
-                          bytes([0xD4, 0x00]) + struct.pack("<H", 0) + bytes([n_odts]))
-        for odt, entries in enumerate(odts):
-            self._cmd_checked("ALLOC_ODT_ENTRY",
-                              bytes([0xD3, 0x00]) + struct.pack("<H", 0) +
-                              bytes([odt, len(entries)]))
-        off = 0
-        for odt, entries in enumerate(odts):
-            self._cmd_checked("SET_DAQ_PTR",
-                              bytes([0xE2, 0x00]) + struct.pack("<H", 0) + bytes([odt, 0]))
-            for size in entries:  # WRITE_DAQ advances the entry pointer
-                self._cmd_checked("WRITE_DAQ",
-                                  bytes([0xE1, 0xFF, size & 0xFF, 0x00]) +
-                                  struct.pack("<I", (base + off) & 0xFFFFFFFF))
-                off += size
-        # mode 0x10 = TIMESTAMP; daq 0; event; prescaler; priority 0
-        self._cmd_checked("SET_DAQ_LIST_MODE",
-                          bytes([0xE0, 0x10]) + struct.pack("<HH", 0, event) +
-                          bytes([prescaler & 0xFF, 0]))
-        resp = self._cmd_checked("START_STOP_DAQ_LIST(select)",
-                                 bytes([0xDE, 0x02]) + struct.pack("<H", 0))
-        first_pid = resp[1] if len(resp) > 1 else 0
-        self._cmd_checked("START_STOP_SYNCH(start)", bytes([0xDD, 0x01]))
-        return first_pid
+        return first_pids
 
     def daq_stop(self):
         try:
@@ -334,7 +339,7 @@ def run_daq(xcp, item, seconds, event=0):
     print("[i] DAQ target: %s @ 0x%08X (%d bytes), event %d (%s), %gs" %
           (label, a, size, event, R5_EVENT_NAMES.get(event, "?"), seconds))
     tick_s = xcp.daq_timestamp_tick_s()
-    first_pid = xcp.daq_setup_single(a, size, event=event)
+    first_pid = xcp.daq_setup([(event, 1, [[(a, size)]])])[0]
     print("[+] DAQ RUNNING (first_pid=0x%02X, timestamp tick %g s) -- collecting ...\n" %
           (first_pid, tick_s))
     n = 0
@@ -348,7 +353,7 @@ def run_daq(xcp, item, seconds, event=0):
                 data, _src = xcp.sock.recvfrom(4096)
             except socket.timeout:
                 continue
-            for pkt in iter_tl_frames(data):
+            for _ctr, pkt in iter_tl_frames(data):
                 # DTO: [odt u8][fill u8][daq u16][ts u32 in ODT0][data]
                 # (xcplite.c ODT_HEADER_SIZE 4, DAQ_HDR_ODT_FIL_DAQW)
                 if pkt[0] != first_pid or len(pkt) < 8 + size:
@@ -383,6 +388,8 @@ R5_DIAG_COUNTERS = [
     "uz_xcp_transport_command_corrupt_count", "uz_xcp_daq_refused_count",
 ]
 R5_DIAG_ALARMS = ("uz_xcp_transport_response_lost_count", "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_command_corrupt_count")
+# R5 DAQ budget (u32): the limit, and what the last DAQ start asked for.
+R5_DAQ_BUDGET_SYMBOLS = ["uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes"]
 
 
 # A53 gateway counters, mirrored every IPI to fixed OCM addresses
@@ -434,7 +441,7 @@ def read_r5_diag(xcp, addrs):
     for name in R5_DIAG_COUNTERS:
         if name in addrs:
             try:
-                out[name] = struct.unpack("<I", xcp.short_upload(addrs[name], 4))[0]
+                out[name] = xcp.read_u32(addrs[name])
             except (TimeoutError, RuntimeError):
                 pass
     return out
@@ -477,10 +484,10 @@ class CtrCheck:
     window without having arrived is missing, one that arrives a second time
     is a duplicate, one that arrives behind a later value is late.
 
-    Duplicates must not be offset against gaps: a datagram sent with the
-    contents of a later one (the A53 transmit buffer reused before the DMA
-    read it, fixed 2026-11-23) shows up as a gap followed by a backward step,
-    and counting the backward frames as "late, not lost" hid the loss.
+    Duplicates are counted apart from gaps and never offset against them. A
+    datagram sent with the contents of a later one shows up as a gap followed
+    by a backward step: the frames of that step are duplicates, and the gap
+    stays a loss.
     A 16-bit counter cannot place a value more than half its range away, so
     the window is 2^15 values.
     """
@@ -539,7 +546,7 @@ class CtrCheck:
 
 def run_stress(xcp, args, max_dto):
     """DAQ throughput stress: one wide multi-ODT list on args.daq_event (by
-    default the full control rate). Verifies the CP7 gateway path under load: UDP batching
+    default the full control rate). Verifies the gateway path under load: UDP batching
     (frames/datagram), the transport CTR of every frame (CtrCheck), and the
     R5/A53 drop counters. Messages lost before the A53 stamps the CTR
     (ECU_LOSS) are reported as counter gaps as well, so the gaps must equal
@@ -561,16 +568,15 @@ def run_stress(xcp, args, max_dto):
     budget_bytes = sum(4 + ((sum(e) + 4 + (4 if i == 0 else 0) + 3) & ~3) for i, e in enumerate(odts))
     print("[i]         %d transport bytes per cycle for the R5 DAQ budget" % budget_bytes)
 
-    diag_addrs = nm_lookup(args.elf, args.nm, R5_DIAG_COUNTERS)
-    pre = read_r5_diag(xcp, diag_addrs)
+    # One nm run resolves every R5 symbol of the stress run.
+    symbols = nm_lookup(args.elf, args.nm, R5_DIAG_COUNTERS + R5_DAQ_BUDGET_SYMBOLS)
+    pre = read_r5_diag(xcp, symbols)
     if not pre:
         print("[!] R5 diag counters not resolvable from --elf -- skipping deltas")
     pre_a53 = read_a53_diag(xcp)
 
-    # A large kernel receive buffer so the flood is not dropped PC-side: at
-    # 160 Mbit/s a ~100 ms Windows scheduling hiccup already costs 2 MB.
     try:
-        xcp.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
+        xcp.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RCVBUF_BYTES)
     except OSError:
         pass
     try:
@@ -581,37 +587,43 @@ def run_stress(xcp, args, max_dto):
 
     budget_addr = budget_old = None
     if args.daq_budget is not None:
-        budget_addr = nm_lookup(args.elf, args.nm, ["uz_xcp_daq_budget_bytes"]).get("uz_xcp_daq_budget_bytes")
+        budget_addr = symbols.get("uz_xcp_daq_budget_bytes")
         if budget_addr is None:
             print("[x] uz_xcp_daq_budget_bytes not in --elf, --daq-budget not possible")
             return 4
-        budget_old = struct.unpack("<I", xcp.short_upload(budget_addr, 4))[0]
+        budget_old = xcp.read_u32(budget_addr)
         xcp.write_u32(budget_addr, args.daq_budget)
         print("[i] R5 DAQ budget raised for this run: %d -> %d bytes per control cycle" % (budget_old, args.daq_budget))
     try:
-        return _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53)
+        return _run_stress_daq(xcp, args, odts, symbols, pre, pre_a53)
     finally:
         if budget_addr is not None:
             xcp.write_u32(budget_addr, budget_old)
 
 
-def _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53):
+def _run_stress_daq(xcp, args, odts, symbols, pre, pre_a53):
     tick_s = xcp.daq_timestamp_tick_s()
+    # The entries read the measurement block from args.stress_base onwards.
+    address = args.stress_base
+    odt_entries = []
+    for sizes in odts:
+        odt_entries.append([])
+        for size in sizes:
+            odt_entries[-1].append((address, size))
+            address += size
     try:
-        first_pid = xcp.daq_setup_stress(args.stress_base, odts,
-                                         event=args.daq_event,
-                                         prescaler=args.prescaler)
-    except RuntimeError as e:
-        if "START_STOP_SYNCH(start)" not in str(e) or "err=0x2A" not in str(e):
+        first_pid = xcp.daq_setup([(args.daq_event, args.prescaler, odt_entries)])[0]
+    except XcpError as e:
+        if e.command != "START_STOP_SYNCH(start)" or e.code != ERR_DAQ_CONFIG:
             raise
         # ERR_DAQ_CONFIG at start: the R5 DAQ budget refused the setup.
-        names = ["uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes"]
         vals = {}
-        for name, addr in nm_lookup(args.elf, args.nm, names).items():
-            try:
-                vals[name] = struct.unpack("<I", xcp.short_upload(addr, 4))[0]
-            except (TimeoutError, RuntimeError):
-                pass
+        for name in R5_DAQ_BUDGET_SYMBOLS:
+            if name in symbols:
+                try:
+                    vals[name] = xcp.read_u32(symbols[name])
+                except (TimeoutError, RuntimeError):
+                    pass
         print("\n[x] DAQ start refused (ERR_DAQ_CONFIG) by the R5 DAQ budget: %s B per control "
               "cycle requested (uz_xcp_daq_requested_bytes), %s B allowed (uz_xcp_daq_budget_bytes)" %
               (vals.get("uz_xcp_daq_requested_bytes", "?"), vals.get("uz_xcp_daq_budget_bytes", "?")))
@@ -671,7 +683,7 @@ def _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53):
         xcp.drain()
 
     wall_s = max(time.monotonic() - t0, 1e-6)
-    post = read_r5_diag(xcp, diag_addrs)
+    post = read_r5_diag(xcp, symbols)
     post_a53 = read_a53_diag(xcp)
     xcp.frame_observer = None
 
@@ -769,15 +781,15 @@ def _run_stress_daq(xcp, args, odts, diag_addrs, pre, pre_a53):
 def main():
     ap = argparse.ArgumentParser(description="Poll the UltraZohm XCPlite slave over UDP (no CANape needed).")
     ap.add_argument("--ip", required=True, help="UltraZohm board IP address")
-    ap.add_argument("--port", type=int, default=5556, help="XCP UDP port (default 5556)")
+    ap.add_argument("--port", type=int, default=XCP_PORT, help="XCP UDP port (default %(default)s)")
     ap.add_argument("--interval", type=float, default=0.2, help="poll period in seconds (default 0.2)")
-    ap.add_argument("--elf", default=DEFAULT_ELF, help="ELF to resolve symbol names from "
-                    "(default: the workspace Baremetal.elf, the Option Z R5 slave)")
-    ap.add_argument("--nm", default=DEFAULT_NM, help="path to nm (default: the Vitis armr5 nm)")
+    ap.add_argument("--elf", default=DEFAULT_ELF_R5, help="ELF to resolve symbol names from "
+                    "(default: the workspace Baremetal.elf of the R5)")
+    ap.add_argument("--nm", default=DEFAULT_NM_R5, help="path to nm (default: the Vitis armr5 nm)")
     ap.add_argument("--watch", action="append", default=[], metavar="NAME|0xADDR[:TYPE]",
                     help="arbitrary read (repeatable). TYPE in u8/u16/u32/i32/f32/f64 "
                          "(default f32). NAME resolved from --elf, falling back to "
-                         "Baremetal.elf (the Option Z R5 engine, arbitrary addressing).")
+                         "the workspace Baremetal.elf of the R5.")
     ap.add_argument("--daq", action="store_true",
                     help="DAQ smoke test: stream the first --watch item (default "
                          "uz_xcp_control_cycle_count:u32) via a real DAQ list on --daq-event")
@@ -790,7 +802,7 @@ def main():
     ap.add_argument("--stress", action="store_true",
                     help="DAQ throughput stress: one wide multi-ODT list on --daq-event "
                          "(default the control rate). Reports Mbit/s, frames/datagram "
-                         "(CP7 batching), transport-CTR gaps (= lost records) and "
+                         "(UDP batching), transport-CTR gaps (= lost records) and "
                          "the R5/A53 counter deltas. Exit 0 = passed, 1 = no data, "
                          "2 = CTR gaps lost at or after sendto, or duplicates, 3 = loss in "
                          "the ECU before the CTR stamp (uz_xcp_transport_dto_lost_count, "
@@ -802,9 +814,10 @@ def main():
                          "= 160 Mbit/s at 10 kHz). The R5 DAQ budget refuses a start "
                          "above 1250 transport bytes per cycle at 40 kHz, 5000 at "
                          "10 kHz (exit 5)")
-    ap.add_argument("--stress-base", type=lambda x: int(x, 0), default=0xFFFC1000,
-                    help="measurement block base address (default 0xFFFC1000: OCM bank 0 "
-                         "behind the boot handshakes, 60 KB, unused at run time, allow-listed)")
+    ap.add_argument("--stress-base", type=lambda x: int(x, 0), default=OCM_TEST_AREA,
+                    help="measurement block base address (default 0x%08X: OCM bank 0 "
+                         "behind the boot handshakes, 60 KB, unused at run time, allow-listed)"
+                         % OCM_TEST_AREA)
     ap.add_argument("--daq-budget", type=int, default=None,
                     help="raise the R5 DAQ budget (uz_xcp_daq_budget_bytes) to this many bytes "
                          "per control cycle for the --stress run and restore it afterwards; "
@@ -834,7 +847,7 @@ def main():
             return run_daq(xcp, items[0], args.daq_seconds, event=args.daq_event)
 
         if args.watch:
-            # Arbitrary read (Option Z: any R5 address via the identity-mapped engine).
+            # Arbitrary read: any R5 address through the identity-mapped engine.
             items = parse_watch(args.watch, args.elf, args.nm)
             if not items:
                 print("[x] no watch items resolved")

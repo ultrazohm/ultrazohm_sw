@@ -62,6 +62,7 @@ void uz_SpeedControl_reset(uz_SpeedControl_t* self){
     uz_assert_not_NULL(self);
     uz_assert(self->is_ready);
 	uz_PI_Controller_reset(self->Controller);
+	self->ext_clamping = false;
 }
 
 void uz_SpeedControl_set_Ki(uz_SpeedControl_t* self, float new_Ki){

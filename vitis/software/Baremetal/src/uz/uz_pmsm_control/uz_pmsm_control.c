@@ -349,14 +349,12 @@ struct uz_3ph_dq_t uz_pmsm_control_sample_dq(uz_pmsm_control_t *self, struct uz_
         {
             self->reference_values.M_in_Nm = uz_SpeedControl_sample(self->speed_controller, self->measurement.omega_mech_rad_per_sec, self->reference_values.speed_in_rpm);
             float ref_plus_disturbance_input = disturbance_input_in_Nm + self->reference_values.M_in_Nm;
-            if ((ref_plus_disturbance_input > self->config.setpoint_limits.speed_controller_torque_in_Nm.upper_bound) || (ref_plus_disturbance_input < self->config.setpoint_limits.speed_controller_torque_in_Nm.lower_bound))
-            {
-                uz_SpeedControl_set_ext_clamping(self->speed_controller, true);
-            }
-            else
-            {
-                uz_SpeedControl_set_ext_clamping(self->speed_controller, false);
-            }
+            // C12: freeze the speed integrator only if the speed error drives the torque sum further into the limit
+            // (same sign test as uz_PI_Controller_Clamping_Circuit). Otherwise the integrator could not unwind.
+            float speed_error_rpm = self->reference_values.speed_in_rpm - self->actual_values.speed_in_rpm;
+            bool clamp_upper = (ref_plus_disturbance_input > self->config.setpoint_limits.speed_controller_torque_in_Nm.upper_bound) && (speed_error_rpm > 0.0f);
+            bool clamp_lower = (ref_plus_disturbance_input < self->config.setpoint_limits.speed_controller_torque_in_Nm.lower_bound) && (speed_error_rpm < 0.0f);
+            uz_SpeedControl_set_ext_clamping(self->speed_controller, clamp_upper || clamp_lower);
             self->reference_values.M_in_Nm = uz_signals_saturation(ref_plus_disturbance_input, self->config.setpoint_limits.speed_controller_torque_in_Nm.upper_bound, self->config.setpoint_limits.speed_controller_torque_in_Nm.lower_bound);
             self->reference_values.i_dq_in_A = uz_SetPoint_sample(self->setpoint_module, self->measurement.omega_mech_rad_per_sec, self->reference_values.M_in_Nm, self->measurement.v_dc_in_V, self->actual_values.i_dq_in_A);
         }

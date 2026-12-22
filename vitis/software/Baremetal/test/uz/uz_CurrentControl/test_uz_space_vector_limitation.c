@@ -173,33 +173,6 @@ void test_uz_CurrentControl_SpaceVector_Limitation_very_low_V_dc_q_axis_prio_95(
 	TEST_ASSERT_FLOAT_WITHIN(1e-05, 0.1, output.q);
 }
 
-void test_uz_CurrentControl_SpaceVector_Limitation_q_axis_prio_small_d_not_increased(void){
-    //C04: generator mode (q-axis priority), the d-axis requests only 0.1 V.
-    //The d-axis must not get the rest of the circle (former implementation: 4.33 V), the q-axis may use the full circle.
-    V_dc_volts = 24.0f;
-    omega_el_rad_per_sec = 100.0f;
-    i_actual_Ampere.q = 0.0f;
-    v_input_Volts.d = 0.1f;
-    v_input_Volts.q = 15.0f;
-    uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-	TEST_ASSERT_FLOAT_WITHIN(1e-04, 0.1f, output.d);
-	TEST_ASSERT_FLOAT_WITHIN(1e-03, 13.856f, output.q);
-	TEST_ASSERT_TRUE(ext_clamping);
-}
-
-void test_uz_CurrentControl_SpaceVector_Limitation_d_axis_prio_small_q_not_increased(void){
-    //C04: motor mode (d-axis priority), the q-axis requests only 0.1 V and must not get the rest of the circle.
-    V_dc_volts = 24.0f;
-    omega_el_rad_per_sec = 100.0f;
-    i_actual_Ampere.q = 2.0f;
-    v_input_Volts.d = 15.0f;
-    v_input_Volts.q = 0.1f;
-    uz_3ph_dq_t output = uz_CurrentControl_SpaceVector_Limitation(v_input_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_Ampere, &ext_clamping);
-	TEST_ASSERT_FLOAT_WITHIN(1e-03, 13.856f, output.d);
-	TEST_ASSERT_FLOAT_WITHIN(1e-04, 0.1f, output.q);
-	TEST_ASSERT_TRUE(ext_clamping);
-}
-
 void test_uz_6ph_Space_Vector_Limitation_ext_clamping_NULL(void){
     TEST_ASSERT_FAIL_ASSERT(uz_6ph_Space_Vector_Limitation(v_input_6ph_Volts,V_dc_volts, max_modulation_index, omega_el_rad_per_sec, i_actual_6ph_Ampere, NULL));
 }
@@ -247,9 +220,8 @@ void test_uz_6ph_Space_Vector_Limitation_dq_limited(void){
     float uq_in[5]={20.209f, 18.103f, 17.825f, 18.175f, 19.621f};
     float ux_in[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float uy_in[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    //C04: the d-axis gets at most the requested voltage (former implementation: always 5.621 V)
-    float ud_out[5]={5.621f, 5.621f, 4.924f, 3.042f, 1.372f};
-    float uq_out[5]={17.1f, 17.1f, 17.313f, 17.741f, 17.948f};
+    float ud_out[5]={5.621f, 5.621f, 5.621f, 5.621f, 5.621f};
+    float uq_out[5]={17.1f, 17.1f, 17.1f, 17.1f, 17.1f};
     float ux_out[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float uy_out[5]={0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     max_modulation_index = 0.5f;

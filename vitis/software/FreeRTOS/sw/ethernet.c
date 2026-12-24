@@ -86,12 +86,12 @@ static const char *logging_path_name(uint32_t path)
 
 static void warn_on_rpu_logging_path_mismatch(void)
 {
-    uint32_t word = read_rpu_logging_path();
-    if ((word & 0xFFFFFF00U) != UZ_LOGGING_PATH_WORD_MAGIC) {
+    const uint32_t rpu_path = read_rpu_logging_path();
+    if (rpu_path == 0U) {
         uz_printf("APU: Warning: the RPU did not publish its logging path (old RPU build?)\r\n");
-    } else if ((word & 0xFFU) != (uint32_t)UZ_LOGGING_PATH) {
+    } else if (rpu_path != (uint32_t)UZ_LOGGING_PATH) {
         uz_printf("APU: Warning: logging path mismatch - APU built for %s, RPU built for %s.\r\n",
-                logging_path_name((uint32_t)UZ_LOGGING_PATH), logging_path_name(word & 0xFFU));
+                logging_path_name((uint32_t)UZ_LOGGING_PATH), logging_path_name(rpu_path));
         uz_printf("APU:          Rebuild and flash BOTH applications (shared/uz_logging_path.h).\r\n");
     }
 }

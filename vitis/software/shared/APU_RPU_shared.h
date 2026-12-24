@@ -75,6 +75,7 @@ _Static_assert(sizeof(struct APU_to_RPU_user_data_t) <= MEM_SHARED_SIZE_OCM_APU_
 // two applications disagree (one of them was not rebuilt or not flashed).
 #define UZ_LOGGING_PATH_WORD_ADDR  (MEM_SHARED_START_OCM_HANDSHAKE + 0x80U)
 #define UZ_LOGGING_PATH_WORD_MAGIC (0x555A4C00U) /* "UZL" + path in the low byte */
+#define UZ_LOGGING_PATH_WORD_PATH_MASK (0x000000FFU)
 
 static inline void write_rpu_logging_path(void){
     uint32_t volatile *word = (uint32_t *)(uintptr_t)UZ_LOGGING_PATH_WORD_ADDR;
@@ -82,10 +83,13 @@ static inline void write_rpu_logging_path(void){
     Xil_DCacheFlushRange((uintptr_t)word, sizeof(uint32_t));
 }
 
+// Logging path the R5 was built with, or 0 if the R5 did not publish one.
 static inline uint32_t read_rpu_logging_path(void){
     uint32_t volatile *word = (uint32_t *)(uintptr_t)UZ_LOGGING_PATH_WORD_ADDR;
     Xil_DCacheInvalidateRange((uintptr_t)word, sizeof(uint32_t));
-    return *word;
+    const uint32_t value = *word;
+    const uint32_t path = value & UZ_LOGGING_PATH_WORD_PATH_MASK;
+    return ((value & ~UZ_LOGGING_PATH_WORD_PATH_MASK) == UZ_LOGGING_PATH_WORD_MAGIC) ? path : 0U;
 }
 
 static inline uint32_t read_rpu_version(void){

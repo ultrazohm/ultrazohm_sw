@@ -52,7 +52,6 @@ It defines the following:
 - ``struct APU_to_RPU_t`` for the command path from the A53 back to the R5
 - the number of float channels ``JS_CHANNELS`` inside ``javascope_data_t``
 - the OCM addresses of the shared regions: the start-up handshakes in bank 0, the user data in both directions in bank 1, and the JavaScope sample in bank 3 (the map is in :ref:`the XCP architecture <xcp_architecture>`)
-- the old names of the user-data addresses, ``MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU`` and ``MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU``, which still compile with a warning
 
 
 Current implementation on R5

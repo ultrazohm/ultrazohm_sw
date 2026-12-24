@@ -17,13 +17,6 @@
 #define MEM_SHARED_SIZE_OCM_RPU_TO_APU          0x8000U    // 32 KB for struct RPU_to_APU_user_data_t
 #define MEM_SHARED_SIZE_OCM_APU_TO_RPU          0x8000U    // 32 KB for struct APU_to_RPU_user_data_t
 
-// Deprecated names from before the XCP logging path, kept so that existing user
-// code still compiles. Each use prints a compiler warning. They cannot be used in #if.
-// The a53->r5 user data moved from 0xFFFE0000 (bank 2) to 0xFFFD8000, and each
-// user-data region has 32 KB instead of a whole bank of 64 KB.
-#define MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU (_Pragma("GCC warning \"MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU is deprecated, use MEM_SHARED_START_OCM_RPU_TO_APU\"") MEM_SHARED_START_OCM_RPU_TO_APU)
-#define MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU (_Pragma("GCC warning \"MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU is deprecated, use MEM_SHARED_START_OCM_APU_TO_RPU (moved to 0xFFFD8000, 32 KB)\"") MEM_SHARED_START_OCM_APU_TO_RPU)
-
 #define JS_CHANNELS 		20
 #define JAVASCOPE_DATA_SIZE sizeof(struct javascope_data_t)
 

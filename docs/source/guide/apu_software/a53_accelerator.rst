@@ -85,9 +85,9 @@ It is there for two reasons: First, to have a minimal working example, and secon
     The build stops with an error if a struct is larger.
 
 .. note::
-    Before the XCP logging path, each struct had a bank of 64 KB, and the addresses were called ``MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU`` and ``MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU`` (A53 to R5 at ``0xFFFE0000``).
-    The old names still compile and point to the new addresses, but each use prints a compiler warning.
-    Replace them with the new names.
+    User code written for a version without the XCP logging path uses the names ``MEM_SHARED_START_OCM_BANK_1_RPU_TO_APU`` and ``MEM_SHARED_START_OCM_BANK_2_APU_TO_RPU``, with a bank of 64 KB per struct and A53 to R5 at ``0xFFFE0000``.
+    These names do not exist any more, so such code stops with a compile error.
+    Replace them with the names above.
 
 
 Send data R5 -> A53

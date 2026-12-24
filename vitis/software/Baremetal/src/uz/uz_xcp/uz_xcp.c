@@ -51,9 +51,7 @@
  * over the control cycles, is 1250 B per cycle at 40 kHz and 5000 B at 10 kHz:
  * about 5 us of the 25 us at 40 kHz, and inside what the A53 carries without
  * loss (docs: XCP performance). */
-#ifndef UZ_XCP_DAQ_BUDGET_BYTES_PER_S
 #define UZ_XCP_DAQ_BUDGET_BYTES_PER_S 50000000U
-#endif
 
 /* Linker symbols of the data sections (lscript.ld): the writable memory.
  * Only their addresses are used. */

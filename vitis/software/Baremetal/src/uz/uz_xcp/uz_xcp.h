@@ -35,9 +35,7 @@
  * 1: every write is refused with ERR_WRITE_PROTECTED. Refused writes are
  * counted in uz_xcp_write_denied_count.
  */
-#ifndef UZ_XCP_READ_ONLY
 #define UZ_XCP_READ_ONLY 0
-#endif
 
 /**
  * @brief Initializes the XCP engine, the OCM rings and the DAQ events. Call

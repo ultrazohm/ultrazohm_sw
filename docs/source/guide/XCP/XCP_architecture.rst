@@ -247,10 +247,12 @@ Master supervision
 ------------------
 
 UDP has no connection that could break.
-The gateway therefore ends an XCP session itself when it concludes that the master is gone: it sends a regular XCP ``DISCONNECT`` to the R5 engine, which stops the measurement, forgets the address of the master, and prints ``APU: XCP session closed, ...`` on the serial console with the reason and the address.
+The gateway therefore ends an XCP session itself when it can no longer send to the master: it sends a regular XCP ``DISCONNECT`` to the R5 engine, which stops the measurement, forgets the address of the master, and prints ``APU: XCP session closed, ...`` on the serial console with the reason and the address.
 The next ``CONNECT`` starts a new session.
 
-- Always active: 20 datagrams in a row could not be handed to the network, each after 20 retries of 10 ms. This is the case when the Ethernet link of the UltraZohm is down, and it takes about four seconds. It does **not** detect a master that crashed or was unplugged behind a switch, because sending still succeeds then.
-- Optional: the master did not send anything for ``UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS`` (``uz_xcp_gateway.h``) while the gateway was sending. This covers the second case. It is switched off by default (value 0), because the XCP standard does not oblige a master to send anything during a measurement.
+The gateway closes the session when 20 datagrams in a row could not be handed to the network, each after 20 retries of 10 ms.
+This is the case when the Ethernet link of the UltraZohm is down, and it takes about four seconds.
+It does **not** detect a master that crashed or was unplugged behind a switch, because sending still succeeds then: the measurement runs until the next ``CONNECT`` or reset.
+The XCP standard does not oblige a master to send anything during a measurement, so the gateway cannot take its silence as a sign.
 
-Neither of the two has been tested on hardware yet.
+The supervision has not been tested on hardware.

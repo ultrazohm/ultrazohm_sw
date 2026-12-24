@@ -31,9 +31,7 @@
  * @brief UDP port the gateway listens on (CANape and xcp_poll.py connect here;
  * printed by start_logging_server() in sw/ethernet.c).
  */
-#ifndef UZ_XCP_GATEWAY_UDP_PORT
 #define UZ_XCP_GATEWAY_UDP_PORT 5556U
-#endif
 
 /*
  * Master supervision. UDP has no connection: when CANape crashes or the cable
@@ -41,33 +39,20 @@
  * sending to a dead endpoint until the next power cycle. The gateway therefore
  * closes the session itself (it hands an XCP DISCONNECT to the R5 engine,
  * which stops DAQ, and forgets the master endpoint) when
- *  a) UZ_XCP_GATEWAY_SEND_FAIL_LIMIT datagrams in a row could not be sent even
- *     after the bounded retries (link down, no route) - always active, or
- *  b) DAQ data is flowing but the master has sent nothing for
- *     UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS - OFF by default (0): the XCP standard
- *     does not oblige a master to send anything during a pure DAQ
- *     measurement, and xcp_poll.py --stress stays silent for the whole run.
- *     Enable it only for a master known to poll (e.g. CANape with cyclic
- *     GET_DAQ_CLOCK / status polling) and set it well above that period.
+ * UZ_XCP_GATEWAY_SEND_FAIL_LIMIT datagrams in a row could not be sent even
+ * after the bounded retries (link down, no route). A master that is gone
+ * while sending still succeeds (crashed, unplugged behind a switch) is not
+ * detected: the XCP standard does not oblige a master to send anything
+ * during a measurement, so its silence proves nothing.
  * A later CONNECT from any endpoint starts a normal new session. Counted in
  * uz_xcp_gateway_master_lost_count (mirrored to the XCP master like the other counters).
  */
 
 /**
- * @brief Silence of the master after which the gateway closes the session, in
- * ms. 0 (default): never.
- */
-#ifndef UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS
-#define UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS 0U
-#endif
-
-/**
  * @brief Datagrams in a row that could not be sent after which the gateway
  * closes the session.
  */
-#ifndef UZ_XCP_GATEWAY_SEND_FAIL_LIMIT
 #define UZ_XCP_GATEWAY_SEND_FAIL_LIMIT 20U
-#endif
 
 /**
  * @brief Result of uz_xcp_gateway_init(). start_logging_server() in

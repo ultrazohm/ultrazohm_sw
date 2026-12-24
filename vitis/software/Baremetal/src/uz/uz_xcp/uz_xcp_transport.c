@@ -46,12 +46,8 @@
  * (sets the size of the A53's bursts; 4 KB = about three full datagrams), or
  * when the oldest unsignalled data is UZ_XCP_DAQ_NOTIFY_US old (sets the
  * latency at low data rates; counted in whole control periods). */
-#ifndef UZ_XCP_DAQ_NOTIFY_BYTES
 #define UZ_XCP_DAQ_NOTIFY_BYTES 4096U
-#endif
-#ifndef UZ_XCP_DAQ_NOTIFY_US
 #define UZ_XCP_DAQ_NOTIFY_US 1000U
-#endif
 
 /* Longest wait for the A53 to take the DAQ data before a DAQ stop or
  * DISCONNECT response (main loop: commands wait meanwhile). */

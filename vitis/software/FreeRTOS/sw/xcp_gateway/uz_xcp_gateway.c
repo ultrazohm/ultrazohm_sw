@@ -135,8 +135,7 @@ typedef struct
 {
     struct sockaddr_in endpoint;
     volatile bool is_valid;
-    volatile uint32_t generation;         /* incremented on every endpoint change */
-    volatile TickType_t last_receive_tick; /* last valid datagram from the master   */
+    volatile uint32_t generation; /* incremented on every endpoint change */
 } uz_xcp_gateway_master_t;
 
 typedef struct
@@ -271,8 +270,7 @@ static uint32_t uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *sel
 static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self);
 static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length);
 static void uz_xcp_gateway_supervise_master(uz_xcp_gateway_transmitter_t *self);
-static bool uz_xcp_gateway_master_is_silent(void);
-static void uz_xcp_gateway_close_lost_session(const char *reason, uint32_t generation);
+static void uz_xcp_gateway_close_lost_session(uint32_t generation);
 /* init */
 static uz_xcp_gateway_status_t uz_xcp_gateway_create_queues(void);
 static uz_xcp_gateway_status_t uz_xcp_gateway_open_socket(void);
@@ -536,7 +534,6 @@ static void uz_xcp_gateway_forward_datagram(const uz_xcp_datagram_t *datagram, c
         {
             uz_xcp_gateway_adopt_master(source);
         }
-        gateway.master.last_receive_tick = xTaskGetTickCount(); /* master supervision: it is alive */
         const uz_xcp_gateway_session_commands_t session = uz_xcp_gateway_find_session_commands(datagram);
         (void)uz_xcp_gateway_write_command(datagram); /* ring full: dropped, the master retries */
         /* Printed after the hand-over, so the command does not wait for the
@@ -862,35 +859,14 @@ static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uin
     }
 }
 
-/* Master supervision (uz_xcp_gateway.h): nothing has been sendable for a
- * while, or (if enabled) the master has been silent too long while data is
- * streaming. */
+/* Master supervision (uz_xcp_gateway.h): nothing has been sendable for a while. */
 static void uz_xcp_gateway_supervise_master(uz_xcp_gateway_transmitter_t *self)
 {
-    const char *lost_reason = NULL;
     if (self->failed_sends_in_a_row >= UZ_XCP_GATEWAY_SEND_FAIL_LIMIT)
     {
-        lost_reason = "session closed, sends to the master keep failing:";
-    }
-    // cppcheck-suppress knownConditionTrueFalse //. always false unless UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS is set
-    if (uz_xcp_gateway_master_is_silent())
-    {
-        lost_reason = "session closed, master silent too long:";
-    }
-    if (lost_reason != NULL)
-    {
         self->failed_sends_in_a_row = 0U;
-        uz_xcp_gateway_close_lost_session(lost_reason, self->master_generation);
+        uz_xcp_gateway_close_lost_session(self->master_generation);
     }
-}
-
-static bool uz_xcp_gateway_master_is_silent(void)
-{
-    bool silent = false;
-#if UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS > 0U
-    silent = ((TickType_t)(xTaskGetTickCount() - gateway.master.last_receive_tick) > pdMS_TO_TICKS(UZ_XCP_GATEWAY_MASTER_TIMEOUT_MS));
-#endif
-    return (silent);
 }
 
 /* Closes the session from the gateway side. The R5 engine is told with a
@@ -900,7 +876,7 @@ static bool uz_xcp_gateway_master_is_silent(void)
  * may have adopted a new master since (the transmit task yields and waits in
  * its send retries), and the failures do not belong to that one.
  * Transmit task only. */
-static void uz_xcp_gateway_close_lost_session(const char *reason, uint32_t generation)
+static void uz_xcp_gateway_close_lost_session(uint32_t generation)
 {
     static const uint8_t disconnect_frame[UZ_XCP_TL_HEADER_BYTES + 1U] = {0x01U, 0x00U, 0x00U, 0x00U, UZ_XCP_GATEWAY_CC_DISCONNECT};
     const uz_xcp_datagram_t disconnect = {.bytes = &disconnect_frame[0], .length = (uint32_t)sizeof(disconnect_frame)};
@@ -920,7 +896,7 @@ static void uz_xcp_gateway_close_lost_session(const char *reason, uint32_t gener
         uz_xcp_gateway_master_lost_count++;
         (void)uz_xcp_gateway_write_command(&disconnect);
         (void)xQueueReset(gateway.daq_queue); /* the backlog has no receiver any more */
-        uz_xcp_gateway_print_master(reason, &master);
+        uz_xcp_gateway_print_master("session closed, sends to the master keep failing:", &master);
     }
 }
 

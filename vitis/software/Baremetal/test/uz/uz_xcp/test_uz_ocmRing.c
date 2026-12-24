@@ -196,6 +196,18 @@ void test_uz_ocmRing_release_writes_the_read_position_to_the_consumer_line(void)
     TEST_ASSERT_EQUAL_UINT32(8U, consumer_line.position);
 }
 
+void test_uz_ocmRing_release_without_a_new_record_does_not_touch_the_consumer_line(void)
+{
+    (void)produce(4U, 0U, 0U);
+    consume_all();
+    consumer_line.position = 0x12345678U; /* a second write would replace it */
+    Xil_DCacheFlushRange_StopIgnore();    /* a cache operation fails the test */
+
+    uz_ocmRing_release(consumer);
+
+    TEST_ASSERT_EQUAL_UINT32(0x12345678U, consumer_line.position);
+}
+
 void test_uz_ocmRing_read_next_returns_records_in_order(void)
 {
     (void)produce(4U, 1U, 0x11U);

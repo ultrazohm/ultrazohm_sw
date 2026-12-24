@@ -229,6 +229,7 @@ bool uz_ocmRing_has_unread(const uz_ocmRing_t *self);
 
 /**
  * @brief Hands the space of the records read so far back to the producer.
+ * Does nothing if no record was read since the last call.
  *
  * @param self Pointer to the ring object of the consumer
  */

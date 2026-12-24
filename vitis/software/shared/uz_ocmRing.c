@@ -37,6 +37,7 @@ struct uz_ocmRing_t
     uint32_t read_position_seen; /* consumer position at the last check     */
     /* consumer side */
     uint32_t read_position;       /* the next record to read            */
+    uint32_t released_position;   /* read position the producer can see */
     uint32_t write_position_seen; /* producer position at the last poll */
     uint32_t resync_count;        /* corrupt data skipped               */
 };
@@ -175,6 +176,7 @@ void uz_ocmRing_start_consumer(uz_ocmRing_t *self)
     uz_shared_HAL_invalidate_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
     self->read_position = uz_ocmRing_sanitize_position(self, self->config.producer_line->position);
     self->write_position_seen = self->read_position;
+    self->released_position = self->read_position;
     self->config.consumer_line->position = self->read_position;
     uz_shared_HAL_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
@@ -254,8 +256,12 @@ void uz_ocmRing_release(uz_ocmRing_t *self)
 {
     uz_assert_not_NULL(self);
     uz_assert(self->side == UZ_OCMRING_SIDE_CONSUMER);
-    self->config.consumer_line->position = self->read_position;
-    uz_shared_HAL_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    if (self->read_position != self->released_position)
+    {
+        self->config.consumer_line->position = self->read_position;
+        uz_shared_HAL_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+        self->released_position = self->read_position;
+    }
 }
 
 uint32_t uz_ocmRing_get_resync_count(const uz_ocmRing_t *self)

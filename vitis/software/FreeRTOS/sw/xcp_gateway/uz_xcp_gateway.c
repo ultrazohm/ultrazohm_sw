@@ -192,6 +192,7 @@ typedef struct
      * The next queued message carries them in its counter field. */
     uint32_t unreported_losses;
     uint32_t losses_generation; /* master generation the losses belong to */
+    bool frames_enqueued;       /* this IPI put an item into a queue      */
 } uz_xcp_gateway_ipi_handler_t;
 
 static uz_xcp_gateway_t gateway = {.udp_socket = -1};
@@ -206,10 +207,10 @@ static volatile uint32_t counters[UZ_XCP_GATEWAY_DIAG_SLOT_COUNT] = {0};
 static void uz_xcp_gateway_follow_session(void);
 static uint16_t uz_xcp_gateway_copy_message(uint8_t *destination, const uz_ocmRing_record_t *record);
 static bool uz_xcp_gateway_enqueue_frame(QueueHandle_t queue, uz_xcp_gateway_frame_t *frame, BaseType_t *higher_priority_task_woken);
-static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken);
-static bool uz_xcp_gateway_drain_responses(BaseType_t *higher_priority_task_woken);
-static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken);
-static bool uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_woken);
+static void uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken);
+static void uz_xcp_gateway_drain_responses(BaseType_t *higher_priority_task_woken);
+static void uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken);
+static void uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_woken);
 static void uz_xcp_gateway_publish_diagnostics(void);
 /* receive task */
 static void uz_xcp_gateway_receive_task(void *argument);
@@ -272,12 +273,10 @@ void uz_xcp_gateway_handle_ipi(BaseType_t *higher_priority_task_woken)
     {
         counters[UZ_XCP_GATEWAY_DIAG_IPI_COUNT]++;
         uz_xcp_gateway_follow_session();
-        bool enqueued = uz_xcp_gateway_drain_responses(higher_priority_task_woken);
-        if (uz_xcp_gateway_drain_daq(higher_priority_task_woken))
-        {
-            enqueued = true;
-        }
-        if (enqueued)
+        ipi_handler.frames_enqueued = false;
+        uz_xcp_gateway_drain_responses(higher_priority_task_woken);
+        uz_xcp_gateway_drain_daq(higher_priority_task_woken);
+        if (ipi_handler.frames_enqueued)
         {
             (void)xSemaphoreGiveFromISR(gateway.transmit_signal, higher_priority_task_woken); /* wake the transmit task */
         }
@@ -313,7 +312,7 @@ static uint16_t uz_xcp_gateway_copy_message(uint8_t *destination, const uz_ocmRi
 /* Hands one item to a queue of the transmit task. The item first takes on the
  * losses that no queued message reports yet. If the queue is full, the item
  * is dropped, and its messages, with the losses they report, wait for the
- * next item. */
+ * next item. Returns false for a dropped item. */
 static bool uz_xcp_gateway_enqueue_frame(QueueHandle_t queue, uz_xcp_gateway_frame_t *frame, BaseType_t *higher_priority_task_woken)
 {
     if (ipi_handler.unreported_losses != 0U)
@@ -321,7 +320,11 @@ static bool uz_xcp_gateway_enqueue_frame(QueueHandle_t queue, uz_xcp_gateway_fra
         ipi_handler.unreported_losses = uz_xcp_frame_add_lost_messages(&frame->bytes[0], ipi_handler.unreported_losses);
     }
     const bool enqueued = (xQueueSendToBackFromISR(queue, frame, higher_priority_task_woken) == pdTRUE);
-    if (!enqueued)
+    if (enqueued)
+    {
+        ipi_handler.frames_enqueued = true;
+    }
+    else
     {
         const uz_xcp_datagram_t dropped = {.bytes = &frame->bytes[0], .length = frame->length};
         ipi_handler.unreported_losses += uz_xcp_frame_count_lost_messages(&dropped);
@@ -331,14 +334,12 @@ static bool uz_xcp_gateway_enqueue_frame(QueueHandle_t queue, uz_xcp_gateway_fra
 
 /* Queues the DAQ segment and starts an empty one. A full queue means that the
  * transmit task stalled for longer than the queue depth covers. */
-static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken)
+static void uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_woken)
 {
-    bool enqueued = false;
     const bool master_valid = gateway.master.is_valid;
     if ((ipi_handler.daq_segment.length != 0U) && master_valid) /* no master yet: drop */
     {
-        enqueued = uz_xcp_gateway_enqueue_frame(gateway.daq_queue, &ipi_handler.daq_segment, higher_priority_task_woken);
-        if (!enqueued)
+        if (!uz_xcp_gateway_enqueue_frame(gateway.daq_queue, &ipi_handler.daq_segment, higher_priority_task_woken))
         {
             counters[UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_COUNT]++;
             counters[UZ_XCP_GATEWAY_DIAG_DAQ_QUEUE_DROPPED_DTO_COUNT] += ipi_handler.daq_segment_dtos;
@@ -347,38 +348,30 @@ static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_wo
     ipi_handler.daq_segment.length = 0U;
     ipi_handler.daq_segment.is_full = false;
     ipi_handler.daq_segment_dtos = 0U;
-    return (enqueued);
 }
 
 /* Responses first, each one as its own queue item (the transmit task batches). */
-static bool uz_xcp_gateway_drain_responses(BaseType_t *higher_priority_task_woken)
+static void uz_xcp_gateway_drain_responses(BaseType_t *higher_priority_task_woken)
 {
-    bool enqueued = false;
     if (uz_ocmRing_poll(gateway.rings.response) != 0U)
     {
         uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
         while (uz_ocmRing_read_next(gateway.rings.response, &record))
         {
             ipi_handler.response_frame.length = uz_xcp_gateway_copy_message(&ipi_handler.response_frame.bytes[0], &record);
-            if (uz_xcp_gateway_enqueue_frame(gateway.response_queue, &ipi_handler.response_frame, higher_priority_task_woken))
-            {
-                enqueued = true;
-            }
-            else
+            if (!uz_xcp_gateway_enqueue_frame(gateway.response_queue, &ipi_handler.response_frame, higher_priority_task_woken))
             {
                 counters[UZ_XCP_GATEWAY_DIAG_RESPONSE_QUEUE_DROPPED_COUNT]++;
             }
         }
         uz_ocmRing_release(gateway.rings.response);
     }
-    return (enqueued);
 }
 
 /* DAQ: everything the DAQ ring holds goes into the DAQ queue, at most
  * UZ_XCP_GATEWAY_DRAIN_MAX_BYTES per IPI. */
-static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
+static void uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
 {
-    bool enqueued = false;
     const uint32_t available_bytes = uz_ocmRing_poll(gateway.rings.daq);
     if (available_bytes != 0U)
     {
@@ -386,22 +379,17 @@ static bool uz_xcp_gateway_drain_daq(BaseType_t *higher_priority_task_woken)
         {
             counters[UZ_XCP_GATEWAY_DIAG_DAQ_LEVEL_MAX_BYTES] = available_bytes;
         }
-        enqueued = uz_xcp_gateway_pack_daq_segments(higher_priority_task_woken);
-        if (uz_xcp_gateway_queue_daq_segment(higher_priority_task_woken)) /* the last, partly filled segment */
-        {
-            enqueued = true;
-        }
+        uz_xcp_gateway_pack_daq_segments(higher_priority_task_woken);
+        uz_xcp_gateway_queue_daq_segment(higher_priority_task_woken); /* the last, partly filled segment */
         uz_ocmRing_release(gateway.rings.daq);
     }
-    return (enqueued);
 }
 
 /* Packs consecutive DTOs of the DAQ ring into datagram-sized segments and
  * queues every full one. ipi_handler.daq_segment is empty at the start
  * (uz_xcp_gateway_queue_daq_segment()) and holds the last segment at the end. */
-static bool uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_woken)
+static void uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_woken)
 {
-    bool enqueued = false;
     uint32_t taken_bytes = 0U;
     uz_ocmRing_record_t record = {.message = NULL, .payload_bytes = 0U, .aux = 0U};
     bool has_record = uz_ocmRing_read_next(gateway.rings.daq, &record);
@@ -411,10 +399,7 @@ static bool uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_wo
         if (((uint32_t)ipi_handler.daq_segment.length + message_bytes) > UZ_XCP_DATAGRAM_MAX_BYTES)
         {
             ipi_handler.daq_segment.is_full = true;
-            if (uz_xcp_gateway_queue_daq_segment(higher_priority_task_woken))
-            {
-                enqueued = true;
-            }
+            uz_xcp_gateway_queue_daq_segment(higher_priority_task_woken);
         }
         const uint16_t copied_bytes = uz_xcp_gateway_copy_message(&ipi_handler.daq_segment.bytes[ipi_handler.daq_segment.length], &record);
         ipi_handler.daq_segment.length = (uint16_t)(ipi_handler.daq_segment.length + copied_bytes);
@@ -431,7 +416,6 @@ static bool uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_wo
     {
         counters[UZ_XCP_GATEWAY_DIAG_DRAIN_CAPPED_COUNT]++;
     }
-    return (enqueued);
 }
 
 /* Mirrors the gateway counters to their fixed OCM addresses (uz_xcp_ocm.h)

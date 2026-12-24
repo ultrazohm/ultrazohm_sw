@@ -153,13 +153,13 @@ Static code analysis
 
 Static code analysis checks the source code for potential errors and problems.
 We use `cppcheck <https://github.com/danmar/cppcheck>`_, which is also run in the CI pipeline (see :ref:`ci_static_code_check`)
-Usage with the :ref:`vscode_remote_container` in a terminal to check all files in `src` folder (recursive):
+Usage with the :ref:`vscode_remote_container` in a terminal to check all files in the `src` folder of the R5 and in the folder that both processors share (recursive):
 
 ::
 
-    cppcheck -i vitis/software/Baremetal/src/third_party vitis/software/Baremetal/src/
-    cppcheck -i vitis/software/Baremetal/src/third_party --addon=misra vitis/software/Baremetal/src/
-    cppcheck -i vitis/software/Baremetal/src/third_party --addon=cert vitis/software/Baremetal/src/
+    cppcheck -i vitis/software/Baremetal/src/third_party vitis/software/Baremetal/src/ vitis/software/shared/
+    cppcheck -i vitis/software/Baremetal/src/third_party --addon=misra vitis/software/Baremetal/src/ vitis/software/shared/
+    cppcheck -i vitis/software/Baremetal/src/third_party --addon=cert vitis/software/Baremetal/src/ vitis/software/shared/
 
 You can specify a path to only check your currently developed files.
 Code taken over from other projects is kept in ``third_party`` folders, together with its license and a ``README.md`` that names the upstream version and lists the local changes.

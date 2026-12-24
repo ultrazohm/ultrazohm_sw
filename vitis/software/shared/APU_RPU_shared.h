@@ -69,6 +69,10 @@ _Static_assert(sizeof(struct APU_to_RPU_user_data_t) <= MEM_SHARED_SIZE_OCM_APU_
 #include "xil_cache.h"
 #include "uz_logging_path.h"
 
+#if UZ_XCP_ENABLE && (USE_A53_AS_ACCELERATOR_FOR_R5_ISR == TRUE)
+#error "USE_A53_AS_ACCELERATOR_FOR_R5_ISR needs UZ_LOGGING_PATH_JAVASCOPE (uz_logging_path.h): the user-data exchange is part of JavaScope_update() on the R5 and of the JavaScope branch of APU_IPI_ISR on the A53"
+#endif
+
 #define UZ_HANDSHAKE_APU_VERSION_ADDR (MEM_SHARED_START_OCM_HANDSHAKE + 0x00U)
 #define UZ_HANDSHAKE_RPU_VERSION_ADDR (MEM_SHARED_START_OCM_HANDSHAKE + 0x40U)
 

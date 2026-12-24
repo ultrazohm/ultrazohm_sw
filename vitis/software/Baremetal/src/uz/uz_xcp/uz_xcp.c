@@ -71,7 +71,6 @@ extern uint8_t __bss_end__;
  * although most are used in one function only (MISRA 8.9): a function-scope
  * static gets a compiler-made symbol name, and the master finds them by name. */
 // cppcheck-suppress-begin misra-c2012-8.9
-static volatile uint32_t uz_xcp_control_cycle_count = 0U;  /**< control cycles with DAQ events triggered */
 static volatile uint32_t uz_xcp_write_denied_count = 0U;   /**< DOWNLOAD / SHORT_DOWNLOAD refused by the write check */
 static volatile uint32_t uz_xcp_daq_budget_bytes = 0U;     /**< DAQ budget per control cycle; writable, a master may raise it */
 static volatile uint32_t uz_xcp_daq_requested_bytes = 0U;  /**< worst control cycle of the last DAQ start request */
@@ -115,7 +114,6 @@ void uz_xcp_init(float control_isr_period_s)
 void uz_xcp_trigger_daq_events(void)
 {
     uz_assert(self.is_ready);
-    uz_xcp_control_cycle_count++;
     /* Every sample of this cycle carries the cycle's start, the timer value
      * uz_SystemTime_ISR_Tic() latched at ISR entry (the DAQ clock). */
     uz_xcp_sample_daq_events(uz_SystemTime_GetIsrStartTicks());

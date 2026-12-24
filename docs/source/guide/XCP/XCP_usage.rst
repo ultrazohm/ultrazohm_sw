@@ -85,8 +85,9 @@ A variable can also be given by its address (``0x...``) instead of its name.
     # connect only: proves Ethernet, gateway, OCM rings and engine
     python tools/xcp_test/xcp_poll.py --ip 192.168.1.233
 
-    # read any R5 variable by name (type u8, i8, u16, i16, u32, i32, f32 or f64)
-    python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --watch uz_xcp_control_cycle_count:u32
+    # read any R5 variable by name, optionally with a byte offset (type u8, i8, u16, i16, u32, i32, f32 or f64);
+    # timingR5+8 is the low word of the interrupt counter and rises by the control rate per second
+    python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --watch timingR5+8:u32
 
     # stream one variable with a real DAQ list, on raster 1 (daq_1ms)
     python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --daq --daq-event 1
@@ -143,7 +144,7 @@ Without CANape
     .. code-block:: bash
 
         python tools/xcp_test/gen_a2l.py --ip 192.168.1.233 --diag --struct Global_Data.av \
-               --symbols uz_xcp_control_cycle_count:u32
+               --symbols uz_xcp_daq_budget_bytes:u32
 
     The addresses in this file are those of the ELF file it was generated from.
     Generate it again after every build.

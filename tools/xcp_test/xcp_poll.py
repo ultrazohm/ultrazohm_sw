@@ -22,7 +22,7 @@ Requirements
 Usage
 -----
     python xcp_poll.py --ip 192.168.1.42                # connectivity: CONNECT only
-    python xcp_poll.py --ip 192.168.1.42 --watch uz_xcp_control_cycle_count:u32
+    python xcp_poll.py --ip 192.168.1.42 --watch timingR5+8:u32   # control cycle counter
     python xcp_poll.py --ip 192.168.1.42 --daq          # DAQ smoke test
     python xcp_poll.py --ip 192.168.1.42 --stress       # DAQ throughput stress
     python xcp_poll.py --ip 192.168.1.42 --stress --stress-bytes 4000 --daq-seconds 60
@@ -125,10 +125,11 @@ def nm_lookup(elf, nm, names):
 
 
 def parse_watch(specs, elf, nm):
-    """'name:u32' or '0xADDR:f32' -> [(label, addr, fmt, size)]. Default type f32.
+    """'name:u32', 'name+OFFSET:u32' or '0xADDR:f32' -> [(label, addr, fmt, size)].
+    Default type f32. OFFSET is a byte offset into the variable (a struct member).
     Names are resolved from `elf`; unresolved names are also tried against the
     workspace Baremetal.elf of the R5 as a convenience."""
-    names = [s.partition(":")[0] for s in specs if not s.lower().startswith("0x")]
+    names = [s.partition(":")[0].partition("+")[0] for s in specs if not s.lower().startswith("0x")]
     syms = nm_lookup(elf, nm, names) if names else {}
     left = [n for n in names if n not in syms]
     if left and os.path.abspath(elf) != os.path.abspath(DEFAULT_ELF_R5):
@@ -145,10 +146,11 @@ def parse_watch(specs, elf, nm):
             print("[!] unknown type '%s' in '%s' (using f32)" % (typ, sp))
             typ = "f32"
         fmt, size = WATCH_TYPES[typ]
+        name, _, offset = body.partition("+")
         if body.lower().startswith("0x"):
             a = int(body, 16)
-        elif body in syms:
-            a = syms[body]
+        elif name in syms:
+            a = syms[name] + (int(offset, 0) if offset else 0)
         else:
             print("[x] cannot resolve '%s' (not 0xADDR and not in --elf)" % body)
             continue
@@ -379,11 +381,18 @@ def run_daq(xcp, item, seconds, event=0):
     return 0
 
 
+# Control cycle counter: timingR5.interrupt_counter (uz_SystemTime.c), one count
+# per ISR_Control. timingR5 starts with isr_period_us f32, isr_execution_time_us
+# f32, interrupt_counter u64; the tools read the low word.
+CYCLE_COUNTER_SYMBOL = "timingR5"
+CYCLE_COUNTER_OFFSET = 8
+CYCLE_COUNTER_WATCH = "%s+%d:u32" % (CYCLE_COUNTER_SYMBOL, CYCLE_COUNTER_OFFSET)
+
 # R5 diagnostic counters sampled before/after a stress run (all u32; resolved
 # from Baremetal.elf). The A53 gateway counters are read through their OCM
 # mirror (A53_DIAG_COUNTERS below).
 R5_DIAG_COUNTERS = [
-    "uz_xcp_control_cycle_count", "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_count",
+    "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_count",
     "uz_xcp_transport_response_lost_count", "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count",
     "uz_xcp_transport_command_corrupt_count", "uz_xcp_daq_refused_count",
 ]
@@ -786,13 +795,15 @@ def main():
     ap.add_argument("--elf", default=DEFAULT_ELF_R5, help="ELF to resolve symbol names from "
                     "(default: the workspace Baremetal.elf of the R5)")
     ap.add_argument("--nm", default=DEFAULT_NM_R5, help="path to nm (default: the Vitis armr5 nm)")
-    ap.add_argument("--watch", action="append", default=[], metavar="NAME|0xADDR[:TYPE]",
+    ap.add_argument("--watch", action="append", default=[], metavar="NAME[+OFFSET]|0xADDR[:TYPE]",
                     help="arbitrary read (repeatable). TYPE in u8/u16/u32/i32/f32/f64 "
                          "(default f32). NAME resolved from --elf, falling back to "
-                         "the workspace Baremetal.elf of the R5.")
+                         "the workspace Baremetal.elf of the R5; OFFSET in bytes selects "
+                         "a struct member.")
     ap.add_argument("--daq", action="store_true",
                     help="DAQ smoke test: stream the first --watch item (default "
-                         "uz_xcp_control_cycle_count:u32) via a real DAQ list on --daq-event")
+                         "the control cycle counter, %s) via a real DAQ list on --daq-event"
+                         % CYCLE_COUNTER_WATCH)
     ap.add_argument("--daq-seconds", type=float, default=None,
                     help="capture duration (default: 3s for --daq, 10s for --stress)")
     ap.add_argument("--daq-event", type=int, default=0, choices=sorted(R5_EVENT_NAMES),
@@ -839,7 +850,7 @@ def main():
             return run_stress(xcp, args, info["max_dto"])
 
         if args.daq:
-            specs = args.watch if args.watch else ["uz_xcp_control_cycle_count:u32"]
+            specs = args.watch if args.watch else [CYCLE_COUNTER_WATCH]
             items = parse_watch(specs, args.elf, args.nm)
             if not items:
                 print("[x] cannot resolve a DAQ target (use --watch NAME:TYPE or 0xADDR:TYPE)")
@@ -866,7 +877,7 @@ def main():
 
         # No mode flag: connectivity test only (already proved the full path:
         # UDP -> gateway -> OCM -> engine -> response). Next: --watch or --daq.
-        print("[i] connect-only OK. Try:  --watch uz_xcp_control_cycle_count:u32   or  --daq")
+        print("[i] connect-only OK. Try:  --watch %s   or  --daq" % CYCLE_COUNTER_WATCH)
     except KeyboardInterrupt:
         print("\n[i] stopping")
     except (TimeoutError, RuntimeError) as e:

@@ -20,7 +20,7 @@ The CANape project in CANape/UZ_XCP uses its own CANape-managed uz.A2L; this
 generator is for a quick stand-alone A2L or for blocks to paste into that file.
 
 Usage:
-    python gen_a2l.py --ip 192.168.1.42 --symbols uz_xcp_control_cycle_count:u32 --diag
+    python gen_a2l.py --ip 192.168.1.42 --symbols uz_xcp_daq_budget_bytes:u32 --diag
     python gen_a2l.py --ip 192.168.1.42 --diag --struct Global_Data.av
     python gen_a2l.py --struct Global_Data.av,Global_Data.aa --struct-out blocks.a2l
 
@@ -56,7 +56,7 @@ R5_EVENT_CYCLES = {0: (0xFA, 0x02), 1: (0x64, 0x04), 2: (0x64, 0x05), 3: (0x64, 
 R5_DIAG_SYMBOLS = [
     "uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_lost_count", "uz_xcp_transport_response_count",
     "uz_xcp_transport_command_count", "uz_xcp_transport_command_wait_count", "uz_xcp_transport_command_corrupt_count",
-    "uz_xcp_write_denied_count", "uz_xcp_control_cycle_count",
+    "uz_xcp_write_denied_count",
 ]
 
 

@@ -24,8 +24,9 @@ Before you start:
 
    .. code-block:: bash
 
-       python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --watch uz_xcp_control_cycle_count:u32
+       python tools/xcp_test/xcp_poll.py --ip 192.168.1.233 --watch timingR5+8:u32
 
+   ``timingR5+8`` is the low word of the interrupt counter of ``uz_SystemTime.c``.
    Expected: ``CONNECTED (MAX_CTO=248 MAX_DTO=1024)``, which proves the whole command path, and a value that rises by the control rate per second.
    A timeout: see the troubleshooting in :ref:`xcp_diagnostics`.
    ``ERR_ACCESS_DENIED``: the ELF file does not belong to the firmware on the board.

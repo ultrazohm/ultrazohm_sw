@@ -30,6 +30,7 @@ To check a recording itself for lost samples, measure ``lifecheck`` (in ``CANape
 It counts the control cycles modulo 1000 and is refreshed right before the sampling, so consecutive samples differ by 1, from 999 back to 0.
 Any other step is a loss, wherever it happened.
 ``javascope/check_lifecheck.py`` finds such steps in a CSV file with ``;`` as separator, ``.`` as decimal point, one header row and a column whose name contains ``lifecheck``.
+A loss of a multiple of 1000 samples does not show in ``lifecheck``; ``interrupt_counter`` (same A2L file) counts the control cycles without wrapping.
 
 Reading the counters
 --------------------
@@ -52,9 +53,6 @@ R5 counters
    * - Counter
      - Expected
      - Meaning
-   * - ``uz_xcp_control_cycle_count``
-     - counts up
-     - One count per call of ``ISR_Control``.
    * - ``uz_xcp_transport_dto_lost_count``
      - 0
      - DTOs lost because the DAQ ring was full: the A53 did not take the data fast enough. After a refused DTO the engine skips the remaining DTOs of that DAQ list for this event; they are counted here as well. This is the loss counter for measurement data on the R5; each loss is also a gap in the transport counter.

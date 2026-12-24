@@ -9,7 +9,7 @@ It runs against the firmware on the board and checks:
 2. Command round trip: SHORT_UPLOAD of 4 bytes, --commands times, no DAQ.
 3. DAQ on event 0 (DAQ_R5, every control cycle) for each load of --loads, in
    bytes per control cycle. Two DAQ lists run on the event:
-   - uz_xcp_control_cycle_count alone, with the time stamp of the event:
+   - the control cycle counter (timingR5.interrupt_counter) alone, with the time stamp of the event:
      every sample must carry the count of the sample before plus 1, and the
      time stamps show the period of the control interrupt,
    - the load: a block of the OCM test area.
@@ -51,7 +51,7 @@ sys.path.insert(0, HERE)
 import xcp_poll as xp  # noqa: E402  (ELF symbols, counter addresses, transport counter check)
 
 DAQ_R5_EVENT = 0
-CYCLE_SYMBOL = "uz_xcp_control_cycle_count"
+CYCLE_SYMBOL = xp.CYCLE_COUNTER_SYMBOL
 CYCLE_DAQ_LIST = 0  # the first DAQ list given to pyxcp
 R5_LOSS = ("uz_xcp_transport_dto_lost_count", "uz_xcp_transport_response_lost_count")
 A53_LOSS = ("uz_xcp_gateway_daq_queue_dropped_dto_count", "uz_xcp_gateway_response_queue_dropped_count",
@@ -142,7 +142,7 @@ def make_daq_lists(load_bytes, cycle_address):
     from pyxcp.daq_stim import DaqList
     words = max(1, min(load_bytes, xp.OCM_TEST_AREA_BYTES) // 8)
     cycle_list = DaqList(name="cycle", event_num=DAQ_R5_EVENT, stim=False, enable_timestamps=True,
-                         measurements=[(CYCLE_SYMBOL, cycle_address, 0, "U32")], priority=0, prescaler=1)
+                         measurements=[("interrupt_counter", cycle_address, 0, "U32")], priority=0, prescaler=1)
     load_list = DaqList(name="load", event_num=DAQ_R5_EVENT, stim=False, enable_timestamps=True,
                         measurements=[("ocm_%05X" % (8 * i), xp.OCM_TEST_AREA + 8 * i, 0, "U64") for i in range(words)],
                         priority=0, prescaler=1)
@@ -193,7 +193,7 @@ def command_round_trips(x, address, count):
 
 
 def run_load(app, master_class, policy_class, args, load, symbols, tick_ns):
-    daq_lists, load_block_bytes = make_daq_lists(load, symbols[CYCLE_SYMBOL])
+    daq_lists, load_block_bytes = make_daq_lists(load, symbols[CYCLE_SYMBOL] + xp.CYCLE_COUNTER_OFFSET)
     policy = policy_class(daq_lists)
     r5_addresses = {name: symbols[name] for name in R5_LOSS if name in symbols}
     print("\n[i] load %d bytes per control cycle (+ 4 bytes cycle count), %g s" % (load_block_bytes, args.seconds))
@@ -273,7 +273,7 @@ def main():
         with Master(app.transport.layer, config=app) as x:
             x.connect()
             tick_ns = show_slave(x)
-            command_round_trips(x, symbols[CYCLE_SYMBOL], args.commands)
+            command_round_trips(x, symbols[CYCLE_SYMBOL] + xp.CYCLE_COUNTER_OFFSET, args.commands)
             x.disconnect()
         results = [run_load(app, Master, policy_class, args, load, symbols, tick_ns) for load in args.loads]
     except Exception as e:  # noqa: BLE001 - report any pyxcp or socket error

@@ -63,7 +63,7 @@ MAX_BUDGET_CHECKED = 50000
 RECONNECT_CYCLES = 30
 RECONNECT_LOAD_BYTES = 1000  # DAQ load per control cycle in the reconnect cycles (if the budget allows)
 
-SYMBOLS = ("uz_xcp_control_cycle_count", "uz_xcp_write_denied_count",
+SYMBOLS = (xp.CYCLE_COUNTER_SYMBOL, "uz_xcp_write_denied_count",
            "Global_Data", "uz_xcp_process_commands", "slices", "_heap_start", "_stack_end",
            "uz_xcp_daq_budget_bytes", "uz_xcp_daq_requested_bytes", "uz_xcp_daq_refused_count",
            *xp.R5_DIAG_ALARMS)
@@ -295,7 +295,7 @@ def check_robustness(c, ip, port, sym, budget):
     time.sleep(0.1)
     name = "session survives datagrams with a frame of length 0, a truncated and a too long frame"
     try:
-        x.read_u32(sym["uz_xcp_control_cycle_count"])
+        x.read_u32(sym[xp.CYCLE_COUNTER_SYMBOL])
         c.check(name, True)
     except (TimeoutError, RuntimeError) as e:
         c.check(name, False, str(e))
@@ -370,11 +370,12 @@ def main():
         info = x.connect()
         command(x, bytes([0xDD, 0x00]))  # stop DAQ that an earlier master left running
         x.drain(quiet_s=0.1, max_s=1.0)
-        first = x.read_u32(sym["uz_xcp_control_cycle_count"])
+        cycle_counter = sym[xp.CYCLE_COUNTER_SYMBOL] + xp.CYCLE_COUNTER_OFFSET
+        first = x.read_u32(cycle_counter)
         time.sleep(0.05)
-        if x.read_u32(sym["uz_xcp_control_cycle_count"]) == first:
-            print("[x] uz_xcp_control_cycle_count does not count: %s does not belong to the firmware "
-                  "on the board" % args.elf)
+        if x.read_u32(cycle_counter) == first:
+            print("[x] the control cycle counter (timingR5.interrupt_counter) does not count: %s does "
+                  "not belong to the firmware on the board" % args.elf)
             return 2
     except (TimeoutError, RuntimeError, OSError) as e:
         print("[x] no XCP connection to %s:%d: %s" % (args.ip, args.port, e))

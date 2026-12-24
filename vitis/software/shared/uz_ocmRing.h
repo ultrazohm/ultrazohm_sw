@@ -121,27 +121,6 @@ typedef struct
 uz_ocmRing_t *uz_ocmRing_init(uz_ocmRing_config_t config);
 
 /**
- * @brief Writes the data cache lines of an address range back to memory
- * (clean). R5: CP15 line operations without the interrupt lock of
- * Xil_DCacheFlushRange, so the producer can run in the control ISR. A53: the
- * BSP function.
- *
- * @param start First byte
- * @param bytes Length of the range
- */
-void uz_ocmRing_clean_cache(const volatile void *start, uint32_t bytes);
-
-/**
- * @brief Discards the data cache lines of an address range, so that the next
- * read comes from memory. On the A53 the BSP function also cleans, which is
- * harmless: a core never holds dirty lines of an area the other core writes.
- *
- * @param start First byte
- * @param bytes Length of the range
- */
-void uz_ocmRing_invalidate_cache(const volatile void *start, uint32_t bytes);
-
-/**
  * @brief Space one record takes in the ring: header plus payload padded to 4
  * bytes.
  *

@@ -23,6 +23,7 @@
 #include "uz_xcp_memory.h"
 #include "uz_xcp_transport.h"
 #include "uz_xcp_ocm.h"
+#include "uz_shared_HAL.h"
 #include "../uz_HAL.h"
 #include "../uz_SystemTime/uz_SystemTime.h"
 #include "../../third_party/xcplite/xcplite.h"
@@ -235,7 +236,7 @@ static void uz_xcp_refresh_gateway_counters(void)
     if (isr_count != self.last_isr_count)
     {
         // cppcheck-suppress misra-c2012-11.6 //. the gateway counters are at a fixed OCM address
-        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_ADDR, UZ_XCP_OCM_GATEWAY_DIAG_BYTES);
+        uz_shared_HAL_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_ADDR, UZ_XCP_OCM_GATEWAY_DIAG_BYTES);
     }
     self.last_isr_count = isr_count;
 }

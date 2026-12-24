@@ -62,6 +62,7 @@
 #include "xlwipconfig.h" /* XLWIP_CONFIG_N_TX_DESC */
 #include "uz_xcp_ocm.h"
 #include "uz_xcp_frame.h"
+#include "uz_shared_HAL.h"
 #include "../../uz/uz_HAL.h"
 
 /* Command codes the gateway reports on the serial console. */
@@ -439,7 +440,7 @@ static void uz_xcp_gateway_publish_diagnostics(void)
     {
         mirror[slot] = counters[slot];
     }
-    uz_ocmRing_clean_cache(mirror, UZ_XCP_OCM_GATEWAY_DIAG_BYTES);
+    uz_shared_HAL_clean_cache(mirror, UZ_XCP_OCM_GATEWAY_DIAG_BYTES);
 }
 
 /*----------------------------------------------------------------------------

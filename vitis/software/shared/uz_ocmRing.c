@@ -18,15 +18,6 @@
 #if UZ_XCP_ENABLE /* only the XCP transport uses the ring so far */
 #include <stddef.h>
 #include "uz_shared_HAL.h"
-#if defined(ARMR5)
-#include "xpseudo_asm.h" /* mtcp(), dsb(), XREG_CP15_* */
-#else
-#include "xil_cache.h"
-#endif
-
-#if defined(ARMR5)
-#define UZ_OCMRING_R5_CACHE_LINE_BYTES 32U
-#endif
 
 typedef enum
 {
@@ -78,55 +69,6 @@ uz_ocmRing_t *uz_ocmRing_init(uz_ocmRing_config_t config)
     return (self);
 }
 
-/*----------------------------------------------------------------------------
- * Cache maintenance by address range.
- * R5: CP15 line operations (32-byte lines) without the interrupt lock of
- * Xil_DCacheFlushRange, so the producer can run in the control ISR and the
- * consumer in the main loop without masking interrupts.
- * A53 (and host unit tests): the BSP functions. Xil_DCacheInvalidateRange also
- * cleans, which is harmless here: a core never holds dirty lines of an area
- * the other core writes.
- *--------------------------------------------------------------------------*/
-#if defined(ARMR5)
-void uz_ocmRing_clean_cache(const volatile void *start, uint32_t bytes)
-{
-    // cppcheck-suppress misra-c2012-11.6 //. cache maintenance works on addresses
-    const uintptr_t first_line = (uintptr_t)start & ~((uintptr_t)UZ_OCMRING_R5_CACHE_LINE_BYTES - 1U);
-    // cppcheck-suppress misra-c2012-11.6 //. cache maintenance works on addresses
-    const uintptr_t end = (uintptr_t)start + bytes;
-    for (uintptr_t line = first_line; line < end; line += UZ_OCMRING_R5_CACHE_LINE_BYTES)
-    {
-        mtcp(XREG_CP15_CLEAN_INVAL_DC_LINE_MVA_POC, line);
-    }
-    dsb(); /* the write-back is complete before anything that follows */
-}
-
-void uz_ocmRing_invalidate_cache(const volatile void *start, uint32_t bytes)
-{
-    // cppcheck-suppress misra-c2012-11.6 //. cache maintenance works on addresses
-    const uintptr_t first_line = (uintptr_t)start & ~((uintptr_t)UZ_OCMRING_R5_CACHE_LINE_BYTES - 1U);
-    // cppcheck-suppress misra-c2012-11.6 //. cache maintenance works on addresses
-    const uintptr_t end = (uintptr_t)start + bytes;
-    for (uintptr_t line = first_line; line < end; line += UZ_OCMRING_R5_CACHE_LINE_BYTES)
-    {
-        mtcp(XREG_CP15_INVAL_DC_LINE_MVA_POC, line);
-    }
-    dsb();
-}
-#else
-void uz_ocmRing_clean_cache(const volatile void *start, uint32_t bytes)
-{
-    // cppcheck-suppress misra-c2012-11.6 //. cache maintenance works on addresses
-    Xil_DCacheFlushRange((INTPTR)(uintptr_t)start, bytes);
-}
-
-void uz_ocmRing_invalidate_cache(const volatile void *start, uint32_t bytes)
-{
-    // cppcheck-suppress misra-c2012-11.6 //. cache maintenance works on addresses
-    Xil_DCacheInvalidateRange((INTPTR)(uintptr_t)start, bytes);
-}
-#endif
-
 uint32_t uz_ocmRing_get_record_bytes(uint32_t payload_bytes)
 {
     return (UZ_OCMRING_HEADER_BYTES + ((payload_bytes + 3U) & ~3U));
@@ -146,7 +88,7 @@ void uz_ocmRing_start_producer(uz_ocmRing_t *self)
     self->write_position = self->read_position_seen;
     self->published_position = self->read_position_seen;
     self->config.producer_line->position = self->write_position;
-    uz_ocmRing_clean_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    uz_shared_HAL_clean_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
 
 uint8_t *uz_ocmRing_reserve(uz_ocmRing_t *self, uint32_t payload_bytes, uint16_t aux)
@@ -192,7 +134,7 @@ uint32_t uz_ocmRing_publish(uz_ocmRing_t *self)
     {
         uz_ocmRing_clean_records(self, self->published_position, self->write_position); /* ends with a barrier */
         self->config.producer_line->position = self->write_position;
-        uz_ocmRing_clean_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+        uz_shared_HAL_clean_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
         self->published_position = self->write_position;
     }
     return (published_bytes);
@@ -230,18 +172,18 @@ void uz_ocmRing_start_consumer(uz_ocmRing_t *self)
     uz_assert(self->is_ready);
     uz_assert(self->side != UZ_OCMRING_SIDE_PRODUCER);
     self->side = UZ_OCMRING_SIDE_CONSUMER;
-    uz_ocmRing_invalidate_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    uz_shared_HAL_invalidate_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
     self->read_position = uz_ocmRing_sanitize_position(self, self->config.producer_line->position);
     self->write_position_seen = self->read_position;
     self->config.consumer_line->position = self->read_position;
-    uz_ocmRing_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    uz_shared_HAL_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
 
 uint32_t uz_ocmRing_poll(uz_ocmRing_t *self)
 {
     uz_assert_not_NULL(self);
     uz_assert(self->side == UZ_OCMRING_SIDE_CONSUMER);
-    uz_ocmRing_invalidate_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    uz_shared_HAL_invalidate_cache(self->config.producer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
     const uint32_t write_position = self->config.producer_line->position;
     uint32_t available_bytes = 0U;
     if (uz_ocmRing_is_valid_position(self, write_position)) /* otherwise it is checked again at the next poll */
@@ -313,7 +255,7 @@ void uz_ocmRing_release(uz_ocmRing_t *self)
     uz_assert_not_NULL(self);
     uz_assert(self->side == UZ_OCMRING_SIDE_CONSUMER);
     self->config.consumer_line->position = self->read_position;
-    uz_ocmRing_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    uz_shared_HAL_clean_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
 }
 
 uint32_t uz_ocmRing_get_resync_count(const uz_ocmRing_t *self)
@@ -368,12 +310,12 @@ static void uz_ocmRing_clean_records(const uz_ocmRing_t *self, uint32_t from, ui
 {
     if (from < to)
     {
-        uz_ocmRing_clean_cache(&self->config.records[from], to - from);
+        uz_shared_HAL_clean_cache(&self->config.records[from], to - from);
     }
     else if (from > to)
     {
-        uz_ocmRing_clean_cache(&self->config.records[from], self->config.size_bytes - from);
-        uz_ocmRing_clean_cache(&self->config.records[0], to);
+        uz_shared_HAL_clean_cache(&self->config.records[from], self->config.size_bytes - from);
+        uz_shared_HAL_clean_cache(&self->config.records[0], to);
     }
     else
     {
@@ -385,12 +327,12 @@ static void uz_ocmRing_invalidate_records(const uz_ocmRing_t *self, uint32_t fro
 {
     if (from < to)
     {
-        uz_ocmRing_invalidate_cache(&self->config.records[from], to - from);
+        uz_shared_HAL_invalidate_cache(&self->config.records[from], to - from);
     }
     else if (from > to)
     {
-        uz_ocmRing_invalidate_cache(&self->config.records[from], self->config.size_bytes - from);
-        uz_ocmRing_invalidate_cache(&self->config.records[0], to);
+        uz_shared_HAL_invalidate_cache(&self->config.records[from], self->config.size_bytes - from);
+        uz_shared_HAL_invalidate_cache(&self->config.records[0], to);
     }
     else
     {
@@ -400,7 +342,7 @@ static void uz_ocmRing_invalidate_records(const uz_ocmRing_t *self, uint32_t fro
 
 static void uz_ocmRing_refresh_read_position(uz_ocmRing_t *self)
 {
-    uz_ocmRing_invalidate_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
+    uz_shared_HAL_invalidate_cache(self->config.consumer_line, (uint32_t)sizeof(uz_ocmRing_line_t));
     self->read_position_seen = uz_ocmRing_sanitize_position(self, self->config.consumer_line->position);
 }
 

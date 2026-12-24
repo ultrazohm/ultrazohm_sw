@@ -122,11 +122,15 @@
 #define UZ_XCP_GATEWAY_IDLE_WAIT_MS 20U
 
 /* One queued item: transport layer messages ([dlc][ctr][packet])+ for one
- * datagram. */
+ * datagram. The bytes come first: the transmit task sends them from here
+ * (uz_xcp_gateway_transmitter_t), and they start word-aligned. */
 typedef struct
 {
-    uint16_t length;
     uint8_t bytes[UZ_XCP_DATAGRAM_MAX_BYTES];
+    uint16_t length;
+    /* DAQ segment closed because the next DTO did not fit: the segment after
+     * it cannot go into the same datagram. */
+    bool is_full;
 } uz_xcp_gateway_frame_t;
 
 /* The master endpoint. Written by the receive task (and invalidated by the
@@ -160,12 +164,14 @@ typedef struct
 /* State of the transmit task (only that task uses it). */
 typedef struct
 {
-    uint8_t buffers[UZ_XCP_GATEWAY_TX_BUFFERS][UZ_XCP_DATAGRAM_MAX_BYTES];
+    /* One buffer per datagram. The first queued item of a datagram is
+     * received straight into its buffer; length is the fill of the datagram. */
+    uz_xcp_gateway_frame_t buffers[UZ_XCP_GATEWAY_TX_BUFFERS];
     uint32_t next_buffer;
     uint32_t master_generation;
     uint32_t failed_sends_in_a_row;
-    uint16_t counter; /* transport layer CTR, in transmission order */
-    uz_xcp_gateway_frame_t frame;
+    uint16_t counter;             /* transport layer CTR, in transmission order */
+    uz_xcp_gateway_frame_t frame; /* further item on its way into the datagram  */
 } uz_xcp_gateway_transmitter_t;
 
 typedef struct
@@ -219,11 +225,10 @@ static void uz_xcp_gateway_transmit_task(void *argument);
 static void uz_xcp_gateway_transmit_next_datagram(uz_xcp_gateway_transmitter_t *self);
 static void uz_xcp_gateway_follow_master_change(uz_xcp_gateway_transmitter_t *self);
 static bool uz_xcp_gateway_take_frame(uz_xcp_gateway_frame_t *frame);
-static QueueHandle_t uz_xcp_gateway_peek_frame(uz_xcp_gateway_frame_t *frame);
-static uint32_t uz_xcp_gateway_append_frame(uz_xcp_gateway_transmitter_t *self, uint32_t fill);
-static uint32_t uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t fill);
-static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self);
-static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length);
+static QueueHandle_t uz_xcp_gateway_peek_frame(uz_xcp_gateway_frame_t *frame, bool include_daq);
+static void uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *self, uz_xcp_gateway_frame_t *datagram);
+static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self, uz_xcp_gateway_frame_t *frame);
+static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, const uz_xcp_gateway_frame_t *datagram);
 static void uz_xcp_gateway_supervise_master(uz_xcp_gateway_transmitter_t *self);
 static void uz_xcp_gateway_close_lost_session(uint32_t generation);
 /* init */
@@ -340,6 +345,7 @@ static bool uz_xcp_gateway_queue_daq_segment(BaseType_t *higher_priority_task_wo
         }
     }
     ipi_handler.daq_segment.length = 0U;
+    ipi_handler.daq_segment.is_full = false;
     ipi_handler.daq_segment_dtos = 0U;
     return (enqueued);
 }
@@ -404,6 +410,7 @@ static bool uz_xcp_gateway_pack_daq_segments(BaseType_t *higher_priority_task_wo
         const uint32_t message_bytes = UZ_XCP_TL_HEADER_BYTES + (uint32_t)record.payload_bytes;
         if (((uint32_t)ipi_handler.daq_segment.length + message_bytes) > UZ_XCP_DATAGRAM_MAX_BYTES)
         {
+            ipi_handler.daq_segment.is_full = true;
             if (uz_xcp_gateway_queue_daq_segment(higher_priority_task_woken))
             {
                 enqueued = true;
@@ -626,14 +633,18 @@ static void uz_xcp_gateway_transmit_task(void *argument)
 static void uz_xcp_gateway_transmit_next_datagram(uz_xcp_gateway_transmitter_t *self)
 {
     uz_xcp_gateway_follow_master_change(self);
-    if (uz_xcp_gateway_take_frame(&self->frame))
+    uz_xcp_gateway_frame_t *const datagram = &self->buffers[self->next_buffer];
+    if (uz_xcp_gateway_take_frame(datagram))
     {
-        uint32_t fill = uz_xcp_gateway_append_frame(self, 0U);
-        fill = uz_xcp_gateway_top_up_datagram(self, fill);
-        const bool master_valid = gateway.master.is_valid;
-        if ((fill != 0U) && master_valid) /* otherwise nothing valid to send, or no master yet (DAQ before CONNECT) */
+        if (!uz_xcp_gateway_stamp_counters(self, datagram))
         {
-            uz_xcp_gateway_send_datagram(self, fill);
+            datagram->length = 0U; /* dropped: the datagram starts with the next item */
+        }
+        uz_xcp_gateway_top_up_datagram(self, datagram);
+        const bool master_valid = gateway.master.is_valid;
+        if ((datagram->length != 0U) && master_valid) /* otherwise nothing valid to send, or no master yet (DAQ before CONNECT) */
+        {
+            uz_xcp_gateway_send_datagram(self, datagram);
             uz_xcp_gateway_supervise_master(self);
             /* Lets lwIP's tcpip thread and the receive task run between
              * datagrams. They run at this task's priority, FreeRTOS does not
@@ -683,73 +694,75 @@ static bool uz_xcp_gateway_take_frame(uz_xcp_gateway_frame_t *frame)
 }
 
 /* The queue whose next frame goes into the datagram next (responses first),
- * or NULL if both are empty. */
-static QueueHandle_t uz_xcp_gateway_peek_frame(uz_xcp_gateway_frame_t *frame)
+ * or NULL if there is none. */
+static QueueHandle_t uz_xcp_gateway_peek_frame(uz_xcp_gateway_frame_t *frame, bool include_daq)
 {
     QueueHandle_t queue = NULL;
     if (xQueuePeek(gateway.response_queue, frame, 0U) == pdTRUE)
     {
         queue = gateway.response_queue;
     }
-    else if (xQueuePeek(gateway.daq_queue, frame, 0U) == pdTRUE)
+    else if (include_daq)
     {
-        queue = gateway.daq_queue;
+        if (xQueuePeek(gateway.daq_queue, frame, 0U) == pdTRUE)
+        {
+            queue = gateway.daq_queue;
+        }
     }
     else
     {
-        /* both empty */
+        /* no response, and no DAQ segment can follow */
     }
     return (queue);
 }
 
-/* Appends self->frame to the datagram being built, if its frames are intact. */
-static uint32_t uz_xcp_gateway_append_frame(uz_xcp_gateway_transmitter_t *self, uint32_t fill)
+/* Fills the datagram without blocking; responses keep priority. After a full
+ * DAQ segment the DAQ queue is not looked at: a peek copies the whole item,
+ * and the segment that follows a full one does not fit. */
+static void uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *self, uz_xcp_gateway_frame_t *datagram)
 {
-    uint32_t new_fill = fill;
-    if (uz_xcp_gateway_stamp_counters(self))
-    {
-        (void)memcpy(&self->buffers[self->next_buffer][fill], &self->frame.bytes[0], self->frame.length);
-        new_fill = fill + self->frame.length;
-    }
-    return (new_fill);
-}
-
-/* Fills the datagram without blocking; responses keep priority. */
-static uint32_t uz_xcp_gateway_top_up_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t fill)
-{
-    uint32_t new_fill = fill;
+    bool include_daq = !datagram->is_full;
     bool fits = true;
     while (fits)
     {
-        const QueueHandle_t queue = uz_xcp_gateway_peek_frame(&self->frame);
-        fits = (queue != NULL) && ((new_fill + self->frame.length) <= UZ_XCP_DATAGRAM_MAX_BYTES);
+        const QueueHandle_t queue = uz_xcp_gateway_peek_frame(&self->frame, include_daq);
+        fits = (queue != NULL) && (((uint32_t)datagram->length + self->frame.length) <= UZ_XCP_DATAGRAM_MAX_BYTES);
         if (fits)
         {
             (void)xQueueReceive(queue, &self->frame, 0U); /* single consumer: the item just peeked */
-            new_fill = uz_xcp_gateway_append_frame(self, new_fill);
+            if (uz_xcp_gateway_stamp_counters(self, &self->frame))
+            {
+                (void)memcpy(&datagram->bytes[datagram->length], &self->frame.bytes[0], self->frame.length);
+                datagram->length = (uint16_t)(datagram->length + self->frame.length);
+            }
+            if (self->frame.is_full)
+            {
+                include_daq = false;
+            }
         }
     }
-    return (new_fill);
 }
 
-/* Stamps the transmission-order counter into every frame of self->frame,
+/* Stamps the transmission-order counter into every frame of a queued item,
  * advanced by the losses each frame reports (gap on the wire). An item whose
- * frames do not chain up exactly is counted and dropped: impossible unless
- * memory is corrupt. */
-static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self)
+ * frames do not chain up exactly is counted and dropped, and the counter
+ * stays as it was: impossible unless memory is corrupt. */
+static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self, uz_xcp_gateway_frame_t *frame)
 {
-    const uz_xcp_datagram_t item = {.bytes = &self->frame.bytes[0], .length = self->frame.length};
-    const bool valid = uz_xcp_frame_is_valid_chain(&item, UZ_XCP_DATAGRAM_MAX_BYTES);
+    const uz_xcp_datagram_t item = {.bytes = &frame->bytes[0], .length = frame->length};
+    uint16_t counter = self->counter;
+    uint32_t offset = 0U;
+    uint16_t dlc = uz_xcp_frame_get_dlc(&item, offset);
+    while (dlc != 0U)
+    {
+        counter = uz_xcp_frame_stamp_counter(&frame->bytes[offset], counter);
+        offset = uz_xcp_frame_get_next_offset(offset, dlc);
+        dlc = uz_xcp_frame_get_dlc(&item, offset);
+    }
+    const bool valid = (item.length != 0U) && (offset == item.length); /* the walk ended at the end of the item */
     if (valid)
     {
-        uint32_t offset = 0U;
-        uint16_t dlc = uz_xcp_frame_get_dlc(&item, offset);
-        while (dlc != 0U)
-        {
-            self->counter = uz_xcp_frame_stamp_counter(&self->frame.bytes[offset], self->counter);
-            offset = uz_xcp_frame_get_next_offset(offset, dlc);
-            dlc = uz_xcp_frame_get_dlc(&item, offset);
-        }
+        self->counter = counter;
     }
     else
     {
@@ -758,7 +771,7 @@ static bool uz_xcp_gateway_stamp_counters(uz_xcp_gateway_transmitter_t *self)
     return (valid);
 }
 
-static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uint32_t length)
+static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, const uz_xcp_gateway_frame_t *datagram)
 {
     struct sockaddr_in destination = {0};
     taskENTER_CRITICAL();
@@ -774,7 +787,7 @@ static void uz_xcp_gateway_send_datagram(uz_xcp_gateway_transmitter_t *self, uin
             vTaskDelay(1U); /* one tick: the GEM drains its TX ring in hardware */
         }
         // cppcheck-suppress misra-c2012-11.3 //. the socket API takes a generic socket address
-        sent = lwip_sendto(gateway.udp_socket, &self->buffers[self->next_buffer][0], length, 0, (struct sockaddr *)&destination, (socklen_t)sizeof(destination));
+        sent = lwip_sendto(gateway.udp_socket, &datagram->bytes[0], datagram->length, 0, (struct sockaddr *)&destination, (socklen_t)sizeof(destination));
         if (sent >= 0)
         {
             done = true;

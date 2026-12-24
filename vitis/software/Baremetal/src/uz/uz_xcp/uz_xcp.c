@@ -235,7 +235,7 @@ static void uz_xcp_refresh_gateway_counters(void)
     if (isr_count != self.last_isr_count)
     {
         // cppcheck-suppress misra-c2012-11.6 //. the gateway counters are at a fixed OCM address
-        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_ADDR, 4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT);
+        uz_ocmRing_invalidate_cache((const volatile void *)UZ_XCP_OCM_GATEWAY_DIAG_ADDR, UZ_XCP_OCM_GATEWAY_DIAG_BYTES);
     }
     self.last_isr_count = isr_count;
 }

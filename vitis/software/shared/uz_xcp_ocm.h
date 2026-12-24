@@ -142,7 +142,10 @@ typedef enum
     UZ_XCP_GATEWAY_DIAG_SLOT_COUNT
 } uz_xcp_gateway_diag_slot_t;
 
-_Static_assert((UZ_XCP_OCM_GATEWAY_DIAG_ADDR + (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT)) <= UZ_XCP_OCM_DAQ_PRODUCER_LINE_ADDR,
+/** Size of the gateway counters at UZ_XCP_OCM_GATEWAY_DIAG_ADDR. */
+#define UZ_XCP_OCM_GATEWAY_DIAG_BYTES (4U * (uint32_t)UZ_XCP_GATEWAY_DIAG_SLOT_COUNT)
+
+_Static_assert((UZ_XCP_OCM_GATEWAY_DIAG_ADDR + UZ_XCP_OCM_GATEWAY_DIAG_BYTES) <= UZ_XCP_OCM_DAQ_PRODUCER_LINE_ADDR,
                "uz_xcp_ocm.h: the gateway counters overlap the ring position lines");
 
 /*----------------------------------------------------------------------------
